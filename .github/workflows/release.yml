@@ -1,0 +1,91 @@
+name: release
+
+# Every push to main runs the test matrix; if it is green and the version in
+# src/opengl_people/__init__.py is not already on PyPI, the sdist and wheel are
+# built and published there by trusted publishing.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  tests:
+    uses: ./.github/workflows/test.yml
+
+  version:
+    name: version
+    needs: tests
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - id: check
+        name: Is this version already on PyPI?
+        run: |
+          VERSION=$(python - <<'EOF'
+          import pathlib, re, sys
+          text = pathlib.Path('src/opengl_people/__init__.py').read_text(encoding='utf-8')
+          match = re.search(r"__version__\s*=\s*['\"]([^'\"]+)['\"]", text)
+          if not match:
+              sys.exit('no __version__ in src/opengl_people/__init__.py')
+          print(match.group(1))
+          EOF
+          )
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' \
+                 "https://pypi.org/pypi/opengl_people/$VERSION/json" || echo 000)
+          if [ "$CODE" = "200" ]; then
+              echo "opengl_people $VERSION is already on PyPI; nothing to publish."
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif [ "$CODE" = "404" ]; then
+              echo "opengl_people $VERSION is not on PyPI; it will be published."
+              echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+              echo "PyPI answered HTTP $CODE for opengl_people $VERSION; refusing to guess."
+              exit 1
+          fi
+
+  build:
+    name: build
+    needs: version
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build
+      - name: Check the metadata renders on PyPI
+        run: python -m twine check --strict dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: ./dist/*
+
+  publish:
+    name: publish to PyPI
+    needs: [tests, version, build]
+    if: >-
+      needs.tests.result == 'success' &&
+      needs.version.outputs.publish == 'true' &&
+      needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true

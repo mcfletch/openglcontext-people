@@ -1,0 +1,84 @@
+"""Generate a figure as a .glb without a window.
+
+    opengl-people person.glb --set gender=1,age=0.6,outfit=male_casualsuit01,hair=short04
+
+``--set`` takes the slider names of ``editor/controls.py``. The file loads as an
+``OpenGLContext.character.model.CharacterModel`` with the Quaternius clips.
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+from typing import Any
+
+from PIL import Image
+
+from .bodyshape import DETAILS, Macros, Shaper
+from .clothing import SLOTS, AssetPack
+from .export import export_glb
+from .figure import Figure
+from .motion import load_or_retarget
+from .paths import cache_directory, write_atomic
+from .rigging import Rig
+from .skins import skin_for
+
+__all__ = ['build_figure', 'generate', 'main', 'parse_values']
+
+
+def parse_values(text: str) -> dict[str, Any]:
+    """``name=value,...`` as a dict: a value that reads as a number is a float, else the text."""
+    values: dict[str, Any] = {}
+    for item in filter(None, text.split(',')):
+        name, _, number = item.partition('=')
+        try:
+            values[name.strip()] = float(number)
+        except ValueError:
+            values[name.strip()] = number.strip()
+    return values
+
+
+def build_figure(
+    values: dict[str, Any],
+    shaper: Shaper | None = None,
+    data: Path | None = None,
+    pack: AssetPack | None = None,
+) -> Figure:
+    """A shaped, dressed figure for slider ``values`` (macro, detail and slot names)."""
+    shaper = shaper or Shaper(data)
+    rig = Rig.load(shaper.data)
+    rest = rig.rest_translations(rig.heads(shaper.shape(Macros())))
+    cache = cache_directory() / 'clips.npz'
+    figure = Figure(shaper, rig, load_or_retarget(rig, rest, cache), pack or AssetPack())
+    figure.dress({slot: str(values.get(slot, 'none')) for slot in SLOTS})
+    macros = Macros(**{name: float(values[name]) for name in Macros.names() if name in values})
+    details = {
+        detail.category: float(values[detail.key])
+        for page in DETAILS.values()
+        for detail in page
+        if detail.key in values
+    }
+    figure.reshape(macros, details)
+    return figure
+
+
+def generate(
+    path: Path, values: dict[str, Any], data: Path | None = None, skin: Image.Image | None = None
+) -> Path:
+    """Write the figure for ``values`` to ``path``; returns it."""
+    figure = build_figure(values, data=data)
+    return write_atomic(path, export_glb(figure, skin))
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--set', default='', help='name=value,... slider values')
+    parser.add_argument('--data', type=Path, help='the MPFB data directory')
+    parser.add_argument('--pack', type=Path, help='the MakeHuman system-assets archive')
+    options = parser.parse_args(argv)
+    values = parse_values(options.set)
+    pack = AssetPack(options.pack) if options.pack else None
+    figure = build_figure(values, data=options.data, pack=pack)
+    write_atomic(options.output, export_glb(figure, skin_for(figure, values, options.pack)))
+    print('wrote', options.output)

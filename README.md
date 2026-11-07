@@ -1,0 +1,86 @@
+# opengl_people
+
+Human figures for games. A body is MakeHuman's base mesh shaped by sliders (age, gender, muscle,
+weight, height, ancestry and 32 detail targets), dressed with MakeHuman garments fitted to that
+body, skinned to a VRM-named skeleton and written as a skinned glTF that OpenGLContext loads as a
+`CharacterModel` with its animation clips.
+
+The data is MakeHuman's, released CC0 1.0. MPFB's Python is GPL-3.0 and is neither read nor run.
+The design, with the population sampler, the clothing rules and the milestones, is
+[openglcontext/plans/PEOPLE-GENERATION.md](../openglcontext/plans/PEOPLE-GENERATION.md).
+
+## Install and run
+
+```bash
+pip install opengl_people[engine]
+opengl-people-fetch                  # once: about 75 MB of CC0 MakeHuman data into the cache directory
+oglc-people-editor                   # sliders on the left, the dressed, animated figure on the right
+oglc-people-editor --set gender=1,age=0.8,outfit=male_elegantsuit01,clip=Walk_Loop
+opengl-people person.glb --set gender=0,outfit=female_casualsuit02
+oglc-view person.glb --animation Walk_Loop
+```
+
+Shaping, dressing, skinning and export need NumPy and Pillow. The `engine` extra adds
+OpenGLContext, which retargets the animation clips and runs the editor.
+
+Two archives are read besides the fetched data:
+
+- `makehuman_system_assets_cc0.zip`: skins, hair, clothes, shoes and hats. It is read from the user
+  cache directory (`~/.cache/opengl-people/` on Linux), else from the workspace's
+  `blender-asset-packs/`. `--pack` names another.
+- The Quaternius Universal Animation Library clips, `grass-clumps/ual/male_character_ual.glb` in the
+  workspace, retargeted by `grass-clumps/retarget.py`.
+
+## The editor
+
+Left drag turns the figure; the wheel zooms; the camera re-frames when the height changes. The
+tabs are Basics (macro sliders and ancestry), Head, Face, Body (detail sliders), Outfit (hair,
+outfit, shoes, hat) and Animation (clip, playing, speed). Turntable spins the figure; Reset returns
+every slider to its default; Export .glb writes `person.glb` in the working directory.
+
+`--set name=value,...` starts from values; the names are the slider keys in
+`editor/controls.py` (`nose_hump_decr_incr=0.8`, `hair=long01`, `clip=Sprint_Loop`). `--page`,
+`--zoom` and `--focus` choose the tab and the camera.
+
+## Modules
+
+| Module | Job |
+|---|---|
+| `bodyshape` | Reads the `hm08` base mesh and MakeHuman targets and applies them in NumPy. The macro scheme comes from `macro.json`, the detail scheme from `target.json`. No GL |
+| `clothing` | Reads `.mhclo` garments and hair: each vertex bound to three base-mesh vertices with weights and an offset, scaled by the body's own dimensions. `fit(positions)` is a gather and a sum. Also the body vertices a garment hides |
+| `rigging` | MakeHuman's `game_engine` rig as VRM-named bones with identity rest rotations; joints are the centres of helper vertex groups, so they follow the shape. Skin weights from the rig's weights file, garments' weights blended from the vertices they are bound to. CPU skinning |
+| `clips` | Keyed rotations and translations per bone, sampled for any body; the hips' travel is scaled by the ratio of hip heights |
+| `motion` | The 43 Quaternius clips retargeted onto the rig once, and cached as `.npz`. Needs the engine |
+| `figure` | A shaped, dressed, posed figure as arrays: parts with rest positions, normals, influences and triangles. No GL |
+| `skins` | Skin pictures by age band, dominant ancestry and gender; shorts and a chest band painted into the skin of an unclothed figure |
+| `export` | A figure as a skinned `.glb` with its textures and clips |
+| `generate` | `opengl-people`: the same figure as a file, with no window |
+| `data` | `opengl-people-fetch`: sparse checkout of MPFB's data directories (targets, base mesh, rigs) |
+| `editor` | `oglc-people-editor`: a non-modal side panel built from a node's fields, and a `PBRMesh` per part rewritten with `set_vertices` |
+
+## Measured
+
+AMD integrated GPU, hidden GLFW window.
+
+| Step | Time |
+|---|---|
+| Shape the body, targets cached | 4.5 ms |
+| Skin body, eyes, hair, outfit and shoes | 5 ms (about 20 ms while the preload thread runs) |
+| Retarget all 43 clips | 0.4 s, cached |
+| Read one target not yet cached | about 40 ms |
+| Read all 348 macro targets | 1.9 s, 200 MB |
+| Read one skin (4 MB PNG, resize to 1,024) | about 150 ms |
+| Load one garment with its texture | about 100 ms |
+| Export a dressed figure with 43 clips | 0.5 s, 8 MB |
+
+## Limits
+
+- Height 0 to 1 spans 1.37 m to 2.44 m for an adult man; the slider is unitless.
+- The three ancestry sliders are independent and normalised behind the scenes.
+- A hat does not trim the hair under it.
+- A garment hides body triangles that have a deleted vertex, which leaves thin skin lines at some hems
+  and at the neck.
+- Garments have no colour variants.
+- Foot contact on bodies with other leg lengths is not measured; `oglc-gait` measures it.
+- Sliders at the extremes of the detail range distort the mesh.
+- The editor has no undo, save, presets or randomise.
