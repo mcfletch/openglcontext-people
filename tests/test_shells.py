@@ -127,12 +127,31 @@ def test_a_panel_stands_clear_of_folds_that_fall_between_its_vertices(figure, bo
     assert (middles[seen, 2] >= z_under[seen] - 0.002).all()
 
 
-def test_cloth_that_hangs_is_bound_to_the_body_where_it_starts_to_hang_not_to_the_legs(figure, body):
+def test_a_panel_that_hangs_reaches_the_hem_it_was_asked_for(figure, body):
     neutral = figure.neutral()
     panel = front_panel(body, neutral, ROWS, rows=12, columns=7, name='panel', hang=(1.0, 0.7))
-    heights = neutral[panel.anchors][:, :, 1]
-    rows = np.repeat(np.linspace(ROWS[0][0], ROWS[-1][0], 12), 7)
-    hanging = rows < 0.9
-    assert hanging.any()
-    assert heights[hanging].min() > 0.85
     assert panel.fit(neutral)[:, 1].min() == pytest.approx(ROWS[-1][0], abs=0.01)
+
+
+def _bone_shares(figure, panel, *names):
+    """The share of each vertex of the panel that moves with the bones called ``names``."""
+    blended = (figure.weights[panel.anchors] * panel.weights[:, :, None]).sum(axis=1)
+    return blended[:, [list(figure.rig.names).index(name) for name in names]].sum(axis=1)
+
+
+def test_a_panel_hangs_from_the_hips_and_below_that_moves_with_the_legs_changing_across_the_middle(figure, body):
+    neutral = figure.neutral()
+    panel = front_panel(body, neutral, ROWS, rows=14, columns=7, name='hung', thickness=0.01, hang=(1.0, 0.8))
+    fitted = panel.fit(neutral)
+    left = _bone_shares(figure, panel, 'leftUpperLeg', 'leftLowerLeg')
+    right = _bone_shares(figure, panel, 'rightUpperLeg', 'rightLowerLeg')
+    hem = fitted[:, 1] < fitted[:, 1].min() + 0.01
+    middle = hem & (np.abs(fitted[:, 0]) < 0.01)
+    outer = hem & (np.abs(fitted[:, 0]) > 0.5 * np.abs(fitted[hem, 0]).max())
+    assert middle.any() and outer.any()
+    # At the middle of the hem both legs take a share, on the outside the nearer one takes most of it.
+    assert (left[middle] > 0.2).all() and (right[middle] > 0.2).all()
+    side = np.sign(fitted[:, 0])
+    assert (np.where(side[outer] > 0, left[outer], right[outer]) > np.where(side[outer] > 0, right[outer], left[outer])).all()
+    top = fitted[:, 1] > fitted[:, 1].max() - 0.01
+    assert (left[top] + right[top]).max() < 0.3

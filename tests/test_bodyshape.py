@@ -138,3 +138,25 @@ def test_the_detail_control_names_a_level_or_full():
     assert controls.level() == 'medium'
     controls.detail = 'full'
     assert controls.level() is None
+
+
+def test_the_muscle_slider_also_drives_the_limb_and_back_muscle_targets(shaper, monkeypatch):
+    from opengl_people import bodyshape
+
+    macros = Macros(gender=1.0, muscle=bodyshape.muscle_from_slider(1.0))
+    with_details = shaper.shape(macros)
+    monkeypatch.setattr(bodyshape, 'MUSCLE_DETAIL_GAIN', 0.0)
+    macro_only = shaper.shape(macros)
+    arms = (np.abs(macro_only[:, 0]) > 0.2) & (macro_only[:, 1] > 1.2)
+    legs = (macro_only[:, 1] > 0.15) & (macro_only[:, 1] < 0.85) & (np.abs(macro_only[:, 0]) < 0.25)
+    moved = np.linalg.norm(with_details - macro_only, axis=1)
+    assert moved[arms].mean() > 0.004 and moved[legs].mean() > 0.004
+    assert np.isfinite(with_details).all()
+
+
+def test_the_muscle_details_leave_the_default_body_as_it_was(shaper, monkeypatch):
+    from opengl_people import bodyshape
+
+    default = shaper.shape(Macros())
+    monkeypatch.setattr(bodyshape, 'MUSCLE_DETAIL_GAIN', 0.0)
+    np.testing.assert_allclose(default, shaper.shape(Macros()))

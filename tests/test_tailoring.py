@@ -262,3 +262,18 @@ def test_the_shortlist_finds_the_same_surface_as_looking_at_every_triangle(pack,
 
     gap = np.linalg.norm(points - at(quick), axis=1) - np.linalg.norm(points - at(exact), axis=1)
     assert gap.max() < 0.003
+
+
+def test_a_point_held_at_two_places_is_reproduced_and_takes_the_shares_of_their_bindings():
+    from opengl_people.tailoring import bind_blended
+
+    garment = sleeve()
+    points = np.array([[0.1, 0.3, 0.1], [-0.15, 0.8, 0.0]])
+    shares = np.array([0.25, 0.75])
+    holds = [(shares, points + [0.0, -0.1, 0.0]), (1.0 - shares, points + [0.0, 0.1, 0.0])]
+    anchors, weights, offsets = bind_blended(garment, BASE, points, holds)
+    assert anchors.shape == (2, 18) and weights.shape == (2, 18)
+    np.testing.assert_allclose(weights.sum(axis=1), 1.0)
+    held = attachment(garment, BASE, 'bead', points, np.array([[0, 1, 0]]), holds=holds)
+    np.testing.assert_allclose(held.fit(BASE)[: len(points)], points, atol=1e-9)
+    assert np.allclose(weights[0, :9].sum(), 0.25) and np.allclose(weights[0, 9:].sum(), 0.75)

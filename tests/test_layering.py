@@ -7,7 +7,7 @@ import pytest
 
 from opengl_people.bodyshape import METRES_PER_UNIT, BaseMesh, Macros
 from opengl_people.clothing import Garment
-from opengl_people.layering import covered_triangles, trimmed_under
+from opengl_people.layering import covered_skin, covered_triangles, trimmed_under
 from opengl_people.tailoring import closest_triangles
 
 #: Eight base-mesh vertices in a rough box, 1 m tall, centred on the origin.
@@ -185,7 +185,7 @@ def tucked(figure, boots='culturalibre_hero_boots_3'):
     return jeans, boot, plain, bridged, neutral
 
 
-def test_trousers_trimmed_under_boots_are_bridged_to_the_skin_so_there_is_no_gap(figure):
+def test_trousers_trimmed_under_boots_are_stitched_so_there_is_no_gap(figure):
     jeans, boot, plain, bridged, neutral = tucked(figure)
     assert len(bridged.mesh.triangles) > len(plain.mesh.triangles)
     assert len(bridged.mesh.source) > len(plain.mesh.source)
@@ -193,7 +193,20 @@ def test_trousers_trimmed_under_boots_are_bridged_to_the_skin_so_there_is_no_gap
     assert bridged.mesh.base_triangles.max() < len(bridged.anchors)
 
 
-def test_the_bridge_ends_on_the_surface_of_the_body_on_every_shape(figure):
+def test_a_trimmed_edge_is_stitched_to_the_open_edge_of_the_garment_over_it():
+    from opengl_people.layering import _nearest_on_segments, _open_edges
+
+    lower = sleeve(0.19, rings=11)
+    upper = replace(sleeve(0.2, slot='shoes', top=0.5, rings=6), ceiling=0.5)
+    stitched = trimmed_under(lower, [upper], BASE, body=sleeve(0.1, slot='body'))
+    plain = trimmed_under(lower, [upper], BASE)
+    new = stitched.fit(BASE)[len(plain.anchors) :]
+    starts, ends = _open_edges(upper, BASE)
+    on_rim, _ = _nearest_on_segments(new, starts, ends)
+    assert len(new) and (on_rim < 1e-6).all()
+
+
+def test_a_stitch_to_the_skin_ends_on_the_surface_of_the_body_on_every_shape(figure):
     jeans, boot, plain, bridged, neutral = tucked(figure)
     first_new = len(plain.anchors)
     body = figure.skin_garment('body')
@@ -210,12 +223,22 @@ def test_the_bridge_ends_on_the_surface_of_the_body_on_every_shape(figure):
         assert np.linalg.norm(new - touch, axis=1).max() < 0.002
 
 
-def test_the_bridge_hangs_below_the_edge_it_closes(figure):
+
+
+def test_the_stitch_stays_near_the_edge_it_closes_on_every_shape(figure):
     jeans, boot, plain, bridged, neutral = tucked(figure)
-    new = bridged.fit(neutral)[len(plain.anchors) :]
-    top = boot.fit(neutral)[:, 1].max()
-    assert new[:, 1].max() <= top + 0.005
-    assert new[:, 1].min() > top - 0.12
+    first_new = len(plain.anchors)
+    # The strip runs from the edge the trimming left to what it was stitched to, a few centimetres at most.
+    edge = bridged.mesh.source[bridged.mesh.triangles[len(plain.mesh.triangles) :]]
+    for macros in (
+        Macros(gender=1.0),
+        Macros(gender=1.0, height=0.9, weight=0.9),
+        Macros(gender=0.0, height=0.1),
+    ):
+        positions = bridged.fit(figure.shaper.shape(macros))
+        spans = np.linalg.norm(positions[edge[:, 0]] - positions[edge[:, 1]], axis=1)
+        assert np.isfinite(positions[first_new:]).all()
+        assert spans.max() < 0.25
 
 
 def test_a_garment_trimmed_with_no_body_to_bridge_to_is_not_bridged(figure):
@@ -259,3 +282,50 @@ def test_trousers_just_below_the_hem_of_a_coat_are_not_covered_by_it(figure):
     assert below.sum() > 100
     assert (covered & below).sum() < 0.05 * below.sum()
     assert (covered & under).sum() > 0.5 * under.sum()
+
+
+def _heights(garment):
+    return garment.fit(BASE)[garment.mesh.base_triangles][:, :, 1].mean(axis=1)
+
+
+def test_skin_against_tight_cloth_is_hidden_and_skin_a_loose_garment_stands_off_is_not():
+    body = sleeve(0.1, slot='body')
+    inside = (_heights(body) > 0.15) & (_heights(body) < 0.85)
+    assert covered_skin(body, [sleeve(0.105, slot='over')], BASE)[inside].all()
+    assert covered_skin(body, [sleeve(0.098, slot='over')], BASE)[inside].all()
+    assert not covered_skin(body, [sleeve(0.2, slot='over')], BASE).any()
+
+
+def test_a_ring_of_skin_stays_at_the_edge_of_the_cloth_and_none_is_hidden_beyond_it():
+    body = sleeve(0.1, slot='body')
+    hidden = covered_skin(body, [sleeve(0.105, slot='over', top=0.5)], BASE)
+    heights = _heights(body)
+    assert hidden[(heights > 0.15) & (heights < 0.3)].all()
+    assert not hidden[heights > 0.4].any()
+    assert not hidden[heights < 0.1].any()
+
+
+def test_skin_a_garment_lists_is_hidden_where_cloth_is_in_front_of_it_and_drawn_where_none_is():
+    body = sleeve(0.1, slot='body')
+    listed = np.ones(len(body.mesh.triangles), dtype=bool)
+    loose = sleeve(0.2, slot='over', top=0.5)
+    hidden = covered_skin(body, [loose], BASE, listed)
+    heights = _heights(body)
+    assert hidden[(heights > 0.15) & (heights < 0.3)].all()
+    assert not hidden[heights > 0.6].any()
+    assert not covered_skin(body, [loose], BASE).any()
+
+
+def test_a_figure_shows_the_skin_of_the_neck_that_a_trimmed_robe_listed_as_hidden(figure):
+    outfit = {'outfit': 'donitz_monk_robe', 'hat': 'donitz_monk_robe_hood', 'shoes': 'none', 'hair': 'none'}
+    if not figure.pack.has('clothes/donitz_monk_robe/donitz_monk_robe.mhclo'):
+        pytest.skip('the monk robe is not installed')
+    figure.dress(outfit)
+    body = next(part for part in figure.parts if part.garment.skin)
+    neutral = figure.neutral()
+    corners = neutral[body.mesh.base_triangles]
+    centres = corners.mean(axis=1)
+    head_height = neutral[:, 1].max()
+    neck = (centres[:, 1] < head_height - 0.17) & (centres[:, 1] > head_height - 0.25)
+    # The robe lists the neck skin as hidden and the hood trims the robe off it: the skin is drawn.
+    assert neck.sum() > 20

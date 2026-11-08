@@ -60,7 +60,8 @@ every slider to its default; Export .glb writes `person.glb` in the working dire
 | `tailoring` | Changes a garment to order: `cut_at` trims it at a height (vertices above the plane are moved onto it, so the rim is clean), `bind_points` and `attachment` bind geometry made on the neutral body to the base mesh through a garment's own anchors, `tube` and `lace_up` make cords and laces |
 | `wardrobe` | Recipes: `Boots` takes a base boot from the packs, cuts it to a named height, tints its leather and laces it. `catalogue` lists the pack's garments and the recipes whose base boot is installed |
 | `lod` | Levels of detail: a triangle budget for a whole figure (`high` 10,000, `medium` 1,000), shared between its parts by surface area and importance, each part reduced with `opengl_decimate` and bound back to the base mesh through the surface it replaces |
-| `layering` | What a garment worn over another hides of it: boots over trousers, a hat over hair. Trousers tucked into boots are cut at the boot's rim and bridged to the skin below it, so no gap shows |
+| `layering` | What a garment worn over another hides of it: boots over trousers, a hat over hair, cloth over skin. A garment is trimmed where the one over it lies against it, and the cut edge is stitched to the open edge of the covering garment (a boot's rim, a lapel) or to the skin, so no gap shows. Skin is hidden where cloth lies against it and drawn where nothing does |
+| `rays` | Rays against triangles on a grid: which rays leave a surface through cloth, and every crossing along them |
 | `wardrobe` (fabrics) | `Dyed` recipes put a garment of the pack in plain woven cloth (`materials.FABRICS`: linen, wool, cotton, canvas, knit, silk; `DYES`: undyed, bleached, madder, woad, weld, walnut, lichen and others) in place of its own print. `OUTFITS` are named sets of garments by slot |
 | `materials` | How a garment is shaded: matte hair with a soft sheen, glossy eyes, cloth by its file's shininess |
 | `skins` | Skin pictures by age band, dominant ancestry and gender; shorts and a chest band painted into the skin of an unclothed figure |
@@ -88,7 +89,8 @@ AMD integrated GPU, hidden GLFW window.
 
 - Muscle runs from 0 to 1 on the slider, and past MakeHuman's maximum at the top: the slider's upper half
   maps to 0.5 to 1.5 of the macro, because the macro's own maximum is a lean, defined look and not a bulky one.
-  Beyond 1.5 the surface tears.
+  Beyond 1.5 the surface tears. The macro changes the chest and belly most, so the slider also applies the arm, shoulder, leg and back
+  muscle targets, at 1.3 times the macro's distance from its middle (`bodyshape.MUSCLE_DETAIL_GAIN`).
 - Breast size and firmness apply to a body in proportion to how female it is; a male body ignores them. The
   breast, nipple, gluteus and hip sliders apply to every body.
 - The three ancestry sliders add up to one: moving one moves the others in proportion. The shape blends the
@@ -99,14 +101,16 @@ AMD integrated GPU, hidden GLFW window.
 - A garment hides body triangles that have a deleted vertex, which leaves thin skin lines at some hems
   and at the neck.
 - Peasant garb: `--set preset=peasant_man` (or `farmhand`, `shepherd`, `peasant_woman`, `village_woman`, `townswoman`,
-  `bodice_and_skirt`, `monk`, `barmaid`, `pirate`, `thief`, `smith`, `baker`, `shepherdess`, `man_at_arms`, `sentry`). A slot named after the preset overrides it. Each garment of a preset is a `Dyed` recipe or a
+  `monk`, `barmaid`, `pirate`, `thief`, `smith`, `baker`, `shepherdess`, `man_at_arms`, `sentry`). A slot named after the preset overrides it. Each garment of a preset is a `Dyed` recipe or a
   pack garment (CC0, or CC-BY with its credit in the exported file).
 - Armour tubes follow the limb they are made on; a skirt worn with greaves is trimmed where the greave stands through it, and armour does not
   articulate with the pose beyond what the bones give it.
 - Generated hair is made at `high` only; at `medium` it is not drawn and the skin under it takes its colour, so its length is lost.
   A hat trims the cards under it but not the cap, which stands 10 mm off the skull.
-- Under a vest the shirt is trimmed along the vest's edges, which leaves a toothed hem where the shirt shows below it.
-- Aprons hang from the hips; with legs far from the rest pose a trouser leg can come through the hem of one.
+- Under a vest the shirt is trimmed along the vest's edges, which leaves a toothed hem where the shirt shows below it. Trimming works on whole
+  triangles, so the edge is as fine as the garment's own triangles.
+- Aprons hang from the hips and below that move with the legs, as a skirt does; a leg swung far forward can still come through the cloth, since
+  the cloth follows both legs equally across the middle.
 - Hair is MakeHuman's hair meshes: bob01 has 8,474 triangles and braid01 5,518, and they fall apart under reduction, so at `high` hair
   is reduced only to 4 mm of deviation. At `medium` it is not drawn: the skin under it is painted in its colour, and its length
   is lost.

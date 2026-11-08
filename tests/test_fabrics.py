@@ -162,9 +162,9 @@ def test_the_none_preset_leaves_what_is_worn_alone():
 
     controls = PersonControls()
     controls.settle_preset()
-    controls.hat = 'cap_wool_grey'
+    controls.hat = 'beanie_knit_grey'
     controls.settle_preset()
-    assert controls.looks()['hat'] == 'cap_wool_grey'
+    assert controls.looks()['hat'] == 'beanie_knit_grey'
 
 
 def test_the_generator_dresses_a_preset_and_explicit_slots_win(figure, pack):

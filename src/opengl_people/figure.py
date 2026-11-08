@@ -18,7 +18,7 @@ import numpy as np
 from .bodyshape import GroupMesh, Macros, Shaper, normals_of
 from .clips import Clips
 from .clothing import SLOTS, AssetPack, Garment
-from .layering import trimmed_under
+from .layering import covered_skin, trimmed_under
 from .lod import LEVELS, Focus, allocate, reduce_garment, scalp_under, surface_area
 from .materials import mean_colour
 from .rigging import Pose, Rig
@@ -194,9 +194,10 @@ class Figure:
         body = self.shaper.base.groups['body']
         neutral = self.neutral()
         worn = self._layered(self.worn(), neutral)
-        hidden = np.zeros(len(body.triangles), dtype=bool)
+        listed = np.zeros(len(body.triangles), dtype=bool)
         for garment in worn:
-            hidden |= garment.hidden_body_triangles(body, neutral)
+            listed |= garment.hidden_body_triangles(body, neutral)
+        hidden = covered_skin(self.skin_garment('body'), self._coverings(worn), neutral, listed)
         visible = GroupMesh(
             body.name, body.source, body.texcoords, body.triangles[~hidden], body.base_triangles[~hidden]
         )
@@ -214,6 +215,11 @@ class Figure:
         if len(self.positions):
             self._refit()
         return True
+
+    @staticmethod
+    def _coverings(worn: list[Garment]) -> list[Garment]:
+        """The garments that hide skin: cloth and leather, not hair, eyes or made geometry such as laces."""
+        return [g for g in worn if g.reducible and g.slot not in ('hair', 'eyes') and len(g.mesh.triangles)]
 
     def _layered(self, worn: list[Garment], neutral: np.ndarray) -> list[Garment]:
         """The garments each without the triangles that lie under a garment worn over it.

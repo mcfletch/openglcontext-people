@@ -38,6 +38,8 @@ __all__ = [
     'Macros',
     'Shaper',
     'default_data_dir',
+    'MUSCLE_DETAILS',
+    'MUSCLE_DETAIL_GAIN',
     'muscle_from_slider',
     'normals_of',
     'rebalance_ancestry',
@@ -47,6 +49,20 @@ __all__ = [
 #: are a lean, defined look; continuing along the same direction to this point is bulk, and further
 #: tears the surface.
 MUSCLE_REACH = 1.5
+
+
+#: The muscle detail targets the muscle macro also drives: the arms, shoulders, legs and back. The macro targets
+#: change the chest and belly most and the limbs by a centimetre or two; these give the limbs and the back their
+#: own definition, in proportion to how far the macro is from its middle.
+MUSCLE_DETAIL_GAIN = 1.3
+MUSCLE_DETAILS = (
+    ('arms', 'upperarm-muscle-decr-incr'),
+    ('arms', 'lowerarm-muscle-decr-incr'),
+    ('arms', 'upperarm-shoulder-muscle-decr-incr'),
+    ('legs', 'upperleg-muscle-decr-incr'),
+    ('legs', 'lowerleg-muscle-decr-incr'),
+    ('torso', 'torso-muscle-dorsi-decr-incr'),
+)
 
 
 def muscle_from_slider(slider: float) -> float:
@@ -441,6 +457,10 @@ class Shaper:
         ``details`` maps a detail category name to its value.
         """
         weights = self.macro_weights(macros)
+        for group, category in MUSCLE_DETAILS:
+            value = MUSCLE_DETAIL_GAIN * (macros.muscle - 0.5)
+            for name, amount in self.detail_weights(Detail(group, category, ''), value).items():
+                weights[name] = weights.get(name, 0.0) + amount
         for page in DETAILS.values():
             for detail in page:
                 value = (details or {}).get(detail.category, 0.0)

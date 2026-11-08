@@ -373,7 +373,7 @@ RECIPES: dict[str, Recipe] = {
     **_dyed(
         'top', 'rehmanpolanski_viking_tunic', 'tunic', 'wool', 'walnut', 'woad', 'lichen', 'grey', 'madder'
     ),
-    **_dyed('top', 'toigo_bodice-style_top', 'bodice', 'wool', 'madder', 'woad', 'walnut', 'black'),
+    **_dyed('top', 'toigo_fisherman_sweater', 'sweater', 'wool', 'undyed', 'grey', 'walnut', 'black'),
     **_dyed('bottom', 'toigo_wool_pants', 'trousers', 'wool', 'walnut', 'grey', 'lichen', 'black'),
     **_dyed('bottom', 'toigo_wool_pants', 'trousers', 'linen', 'undyed', 'bleached'),
     **_dyed('bottom', 'rehmanpolanski_viking_pants', 'breeches', 'wool', 'walnut', 'grey', 'ochre'),
@@ -419,7 +419,6 @@ RECIPES: dict[str, Recipe] = {
     **_dyed('over', 'punkduck_winter_coat', 'coat', 'wool', 'walnut', 'grey', 'black', 'lichen'),
     **_dyed('bottom', 'elvs_male_trouser', 'workpants', 'wool', 'walnut', 'grey', 'lichen', 'black'),
     **_dyed('bottom', 'elvs_male_trouser', 'workpants', 'linen', 'undyed', 'bleached'),
-    **_dyed('hat', 'elvs_male_flat_cap1', 'cap', 'wool', 'grey', 'walnut', 'woad', 'black', 'lichen'),
     **_dyed('hat', 'elvs_slouchy_beanie1', 'beanie', 'knit', 'grey', 'madder', 'walnut'),
 }
 
@@ -430,14 +429,14 @@ OUTFITS: dict[str, dict[str, str]] = {
         'top': 'tunic_wool_walnut',
         'bottom': 'trousers_wool_grey',
         'shoes': 'rehmanpolanski_viking_boots',
-        'hat': 'cap_wool_grey',
+        'hat': 'beanie_knit_walnut',
     },
     'shepherd': {
         'top': 'tunic_wool_lichen',
         'bottom': 'workpants_wool_walnut',
         'over': 'vest_fleece_undyed',
         'shoes': 'rehmanpolanski_viking_boots',
-        'hat': 'cap_wool_walnut',
+        'hat': 'beanie_knit_grey',
     },
     'farmhand': {
         'top': 'tunic_linen_undyed',
@@ -450,7 +449,6 @@ OUTFITS: dict[str, dict[str, str]] = {
         'bottom': 'workpants_wool_walnut',
         'over': 'coat_wool_walnut',
         'shoes': 'rehmanpolanski_viking_boots',
-        'hat': 'cap_wool_walnut',
     },
     'peasant_woman': {
         'top': 'blouse_linen_bleached',
@@ -464,11 +462,6 @@ OUTFITS: dict[str, dict[str, str]] = {
         'shoes': 'ankle_boots_female_brown',
     },
     'townswoman': {'outfit': 'punkduck_medieval_dress', 'shoes': 'ankle_boots_female_brown'},
-    'bodice_and_skirt': {
-        'top': 'bodice_wool_madder',
-        'bottom': 'skirt_wool_walnut',
-        'shoes': 'ankle_boots_female_brown',
-    },
     'monk': {'outfit': 'donitz_monk_robe', 'hat': 'donitz_monk_robe_hood'},
     'barmaid': {
         'top': 'laceup_linen_bleached',
@@ -499,7 +492,7 @@ OUTFITS: dict[str, dict[str, str]] = {
         'bottom': 'workpants_linen_bleached',
         'over': 'apron_bib_cotton_bleached',
         'shoes': 'ankle_boots_male_brown',
-        'hat': 'cap_wool_grey',
+        'hat': 'beanie_knit_grey',
     },
     'man_at_arms': {
         'top': 'tunic_wool_woad',
@@ -508,11 +501,10 @@ OUTFITS: dict[str, dict[str, str]] = {
         'shoes': 'rehmanpolanski_viking_boots',
     },
     'sentry': {
-        'top': 'tunic_linen_undyed',
+        'top': 'tunic_wool_grey',
         'bottom': 'workpants_wool_walnut',
         'over': 'armour_fragments_iron',
         'shoes': 'rehmanpolanski_viking_boots',
-        'hat': 'cap_wool_grey',
     },
     'shepherdess': {
         'top': 'blouse_linen_undyed',

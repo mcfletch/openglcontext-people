@@ -55,8 +55,6 @@ SLOTS: dict[str, tuple[str, list[str]]] = {
             'elvs_ruffle_sleeve_peasant_blouse_1',
             'rehmanpolanski_viking_tunic',
             'toigo_fisherman_sweater',
-            'toigo_bodice-style_top',
-            'toigo_camisole_top',
         ],
     ),
     'bottom': (
@@ -130,7 +128,6 @@ SLOTS: dict[str, tuple[str, list[str]]] = {
     'hat': (
         'clothes',
         [
-            'elvs_male_flat_cap1',
             'elvs_dirty_lil_maid_bonnet',
             'elvs_slouchy_beanie1',
             'elvs_charity_veil1',

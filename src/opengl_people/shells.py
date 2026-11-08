@@ -20,6 +20,11 @@ __all__ = ['HIP_LINE', 'front_panel', 'ring_path']
 
 #: The height of the hips as a share of the body's height: cloth hanging below it is bound to the body there.
 HIP_LINE = 0.55
+#: How far below the top of the hang, in metres, cloth has changed from moving with the hips to moving with the legs.
+LEG_RAMP = 0.15
+#: The half-width of the strip down the middle of a panel, in metres, across which it changes from following the
+#: left leg to following the right: narrower shears the cloth between the legs, wider keeps the legs' swing out.
+LEG_BLEND = 0.07
 
 
 def _smooth(values: np.ndarray) -> np.ndarray:
@@ -104,10 +109,19 @@ def front_panel(
         for c in range(columns - 1)
     ]
     triangles = np.array([t for a, b, c, d in cells for t in ((a, b, c), (a, c, d))])
-    # Cloth that hangs moves with the body at the hips, not with the legs it falls past.
+    # Cloth that hangs moves with the hips where it starts to hang and, lower down, with the legs: a skirt's
+    # share of each leg changes smoothly across the middle, so the hem moves as the legs do without a seam.
+    hips = min(start, HIP_LINE * float(surface[:, 1].max()))
     held = positions.copy()
-    held[:, 1] = np.maximum(held[:, 1], min(start, HIP_LINE * float(surface[:, 1].max())))
-    made = attachment(body, neutral, name, positions, triangles, slot=slot, hold=held)
+    held[:, 1] = np.maximum(held[:, 1], hips)
+    leg = 0.5 * float(np.abs(surface[np.abs(surface[:, 1] - hips) < 0.02][:, 0]).max())
+    legs = np.clip((start - positions[:, 1]) / LEG_RAMP, 0.0, 1.0)
+    right = np.clip((positions[:, 0] + LEG_BLEND) / (2.0 * LEG_BLEND), 0.0, 1.0)
+    right = right * right * (3.0 - 2.0 * right)
+    right_leg, left_leg = positions.copy(), positions.copy()
+    right_leg[:, 0], left_leg[:, 0] = leg, -leg
+    holds = [(1.0 - legs, held), (legs * right, right_leg), (legs * (1.0 - right), left_leg)]
+    made = attachment(body, neutral, name, positions, triangles, slot=slot, holds=holds)
     u = (positions[:, 0] + uv_scale / 2.0) / uv_scale
     v = (positions[:, 1] - bottom) / uv_scale
     uv = np.column_stack([u, v]).astype(np.float32)

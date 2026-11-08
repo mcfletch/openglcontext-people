@@ -8,6 +8,7 @@ buckles, straps) into a garment of its own; ``tube`` makes the geometry cords an
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 
 import numpy as np
@@ -18,6 +19,7 @@ from .clothing import Garment
 __all__ = [
     'RIM_DEPTH',
     'attachment',
+    'bind_blended',
     'bind_points',
     'closest_triangles',
     'cut_at',
@@ -165,6 +167,22 @@ def closest_triangles(
     return chosen, barycentric
 
 
+def bind_blended(
+    garment: Garment, neutral: np.ndarray, points: np.ndarray, holds: Sequence[tuple[np.ndarray, np.ndarray]]
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``bind_points`` with each point bound at several places at once, each place with a share of it.
+
+    ``holds`` are (shares, places): ``shares`` (one per point) say how much of the point goes with the place,
+    and add up to one at every point. A point moves with the shares of the places it is held at, as a skirt's
+    hem moves with the average of two legs. The result is as wide as the binding of every place together.
+    """
+    bound = [(shares, *bind_points(garment, neutral, points, place)) for shares, place in holds]
+    anchors = np.concatenate([a for _, a, _, _ in bound], axis=1)
+    weights = np.concatenate([s[:, None] * w for s, _, w, _ in bound], axis=1)
+    offsets = sum(s[:, None] * o for s, _, _, o in bound)
+    return anchors, weights, offsets
+
+
 def bind_points(
     garment: Garment, neutral: np.ndarray, points: np.ndarray, hold: np.ndarray | None = None
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -200,15 +218,19 @@ def attachment(
     colour: tuple[float, float, float] = (1.0, 1.0, 1.0),
     slot: str | None = None,
     hold: np.ndarray | None = None,
+    holds: Sequence[tuple[np.ndarray, np.ndarray]] | None = None,
 ) -> Garment:
     """A garment of its own made of ``triangles`` over ``positions`` (neutral body, metres), worn with ``base``.
 
     It takes ``base``'s licence and author, since it is made to fit that garment, and its own
     ``colour`` as the base colour of its material. ``slot`` is the slot it is worn in, ``base``'s by default;
     it is never drawn with the skin picture. ``hold`` is where each position is bound to ``base``
-    (see ``bind_points``).
+    (see ``bind_points``), ``holds`` the places and shares for a position held at several (see ``bind_blended``).
     """
-    anchors, weights, offsets = bind_points(base, neutral, positions, hold)
+    if holds is not None:
+        anchors, weights, offsets = bind_blended(base, neutral, positions, holds)
+    else:
+        anchors, weights, offsets = bind_points(base, neutral, positions, hold)
     triangles = np.asarray(triangles)
     mesh = GroupMesh(
         name,
