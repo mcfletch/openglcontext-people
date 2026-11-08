@@ -24,8 +24,9 @@
   `medium`, with neck and waist straps; cloth that hangs moves with the hips where it starts and with the legs below, changing from the left leg
   to the right across the middle.
 - Lace-up blouses (`laceup_*`), balloon pantaloons (`pantaloons_*`) and sleeveless vests in fleece, leather and wool (`vest_*`).
-- Skin is hidden only where cloth lies against it (`layering.covered_skin`, by rays out from the skin), and also where a garment lists it and cloth is
-  in front of it; skin with no cloth over it, a neck under a hood or a chest in a vest's opening, is drawn.
+- Skin is hidden only where cloth encloses it within 8 cm (`layering.covered_skin`, by rays out from the skin in a cone of directions), and also where
+  a garment lists it and cloth is in front of it; skin with no cloth over it, a neck under a hood or a chest in a vest's opening, is drawn.
+- A top is worn over a bottom, so a sweater covers the waist of the trousers.
 - The muscle slider also drives the arm, shoulder, leg and back muscle targets.
 - Fisherman's sweaters in neutral wool (`sweater_wool_*`); the flat cap and the `bodice_*` and `camisole` tops are not offered.
 - Presets `barmaid`, `pirate`, `thief`, `smith`, `baker` and `shepherdess`; `shepherd` wears a fleece vest.

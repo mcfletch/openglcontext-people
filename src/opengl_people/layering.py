@@ -18,7 +18,7 @@ from .clothing import Garment
 from .rays import blocked
 from .tailoring import bind_points, closest_triangles, keep_triangles
 
-__all__ = ['LISTED_REACH', 'REACH', 'SKIN_REACH', 'STITCH', 'TOLERANCE', 'covered_skin', 'covered_triangles', 'trimmed_under']
+__all__ = ['LISTED_REACH', 'REACH', 'SKIN_REACH', 'STITCH', 'TOLERANCE', 'covered_skin', 'covered_triangles', 'trimmed_under', 'vertex_normals']
 
 #: How far outside the upper surface cloth can stand and still be tucked under it, in metres. Cloth cut for a
 #: body stands a few millimetres to several centimetres off the skin (a flared leg more), and everything
@@ -30,10 +30,11 @@ REACH = 0.08
 #: How far from a trimmed edge the open edge of the garment covering it can be and still be what the edge is
 #: stitched to, in metres. Beyond that the edge is stitched to the skin.
 STITCH = 0.06
-#: How far outside the skin cloth can lie and still hide it, in metres. Skin further under cloth than this is
-#: left to be hidden by the depth test: it cannot fight cloth that far off, and hiding it opens a gap through
-#: the body at every edge of a loose garment.
-SKIN_REACH = 0.02
+#: How far outside the skin cloth can lie and still hide it, in metres: a boot, a sleeve or a coat enclosing
+#: what it covers. Skin further under cloth than this is left to the depth test, and a ring of skin stays where
+#: the cone of directions it is hidden from is not all blocked, which is what keeps a slit from opening at the
+#: edge of a loose garment.
+SKIN_REACH = 0.08
 #: How far inside the cloth skin can be and still be hidden by it, in metres: skin that has come through.
 SKIN_SUNK = 0.04
 #: How far from its normal, in degrees, skin has to be covered to be hidden: a view of the skin from any side
@@ -55,7 +56,7 @@ def _edge_vertices(triangles: np.ndarray, vertices: int) -> np.ndarray:
     return on_edge
 
 
-def _normals(positions: np.ndarray, triangles: np.ndarray) -> np.ndarray:
+def vertex_normals(positions: np.ndarray, triangles: np.ndarray) -> np.ndarray:
     """Unit normals at the vertices, each face weighted by the angle it makes there.
 
     The angle weighting makes a vertex's normal the same whichever way its quads were split into
@@ -199,7 +200,7 @@ def covered_skin(
     """
     surface = body.fit(neutral)
     triangles = body.mesh.base_triangles
-    normals = _normals(surface, triangles)
+    normals = vertex_normals(surface, triangles)
     used = np.unique(triangles)
     slants = _cone(normals, SKIN_CONE)
     against = np.zeros(len(surface), dtype=bool)

@@ -29,7 +29,7 @@ __all__ = ['Figure', 'Part']
 #: The fewest triangles a reduction leaves a part, by kind: a figure's own body, an eye, anything worn.
 FLOORS = {'body': 100, 'eye': 24, 'garment': 30}
 #: Which garments are worn over which: a garment hides what it covers of those in a lower layer.
-LAYERS = {'top': 0, 'bottom': 0, 'outfit': 0, 'hair': 0, 'over': 1, 'shoes': 1, 'hat': 1}
+LAYERS = {'bottom': 0, 'hair': 0, 'top': 1, 'outfit': 1, 'over': 2, 'shoes': 2, 'hat': 2}
 #: The deviation, in metres, hair is reduced to at most at each level.
 HAIR_ERROR = {'high': 0.004, 'medium': 0.03}
 #: The deviation, in metres, any other garment is reduced to at most: below the count that reaches it a garment

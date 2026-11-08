@@ -329,3 +329,33 @@ def test_a_figure_shows_the_skin_of_the_neck_that_a_trimmed_robe_listed_as_hidde
     neck = (centres[:, 1] < head_height - 0.17) & (centres[:, 1] > head_height - 0.25)
     # The robe lists the neck skin as hidden and the hood trims the robe off it: the skin is drawn.
     assert neck.sum() > 20
+
+
+def test_a_top_is_worn_over_the_bottom_and_trims_it(figure):
+    outfit = {'outfit': 'none', 'shoes': 'none', 'hair': 'none', 'hat': 'none', 'over': 'none'}
+    from opengl_people.wardrobe import RECIPES
+
+    for name in ('tunic_wool_walnut', 'workpants_wool_walnut'):
+        if not figure.pack.has('clothes/%s/%s.mhclo' % (RECIPES[name].base, RECIPES[name].base)):
+            pytest.skip('%s is not installed' % name)
+    figure.dress({**outfit, 'top': 'none', 'bottom': 'workpants_wool_walnut'})
+    bare = next(part for part in figure.parts if part.name != 'body' and not part.name.startswith('eye'))
+    count = len(bare.triangles)
+    figure.dress({**outfit, 'top': 'tunic_wool_walnut', 'bottom': 'workpants_wool_walnut'})
+    trousers = next(part for part in figure.parts if part.name == bare.name)
+    assert len(trousers.triangles) < count
+
+
+def test_the_skin_of_a_foot_inside_a_boot_is_not_drawn(figure):
+    outfit = {'outfit': 'none', 'top': 'none', 'bottom': 'none', 'hair': 'none', 'hat': 'none', 'over': 'none'}
+    figure.dress({**outfit, 'shoes': 'none'})
+    neutral = figure.neutral()
+
+    def feet():
+        body = next(part for part in figure.parts if part.garment.skin)
+        centres = neutral[body.mesh.base_triangles].mean(axis=1)
+        return int((centres[:, 1] < 0.08).sum())
+
+    bare = feet()
+    figure.dress({**outfit, 'shoes': 'rehmanpolanski_viking_boots'})
+    assert bare > 100 and feet() < 0.25 * bare

@@ -102,7 +102,9 @@ def hits(
         count = high - low
         ray = np.repeat(np.arange(len(cell_keys)) // steps, count)
         place = np.arange(int(count.sum())) - np.repeat(np.cumsum(count) - count, count) + np.repeat(low, count)
-        pairs = np.unique(ray.astype(np.int64) * len(triangles) + owner[place])
+        pairs = ray.astype(np.int64) * len(triangles) + owner[place]
+        pairs.sort()
+        pairs = pairs[np.concatenate([[True], pairs[1:] != pairs[:-1]])] if len(pairs) else pairs
         local, tri = pairs // len(triangles), pairs % len(triangles)
         crossing, t, leaving = _crossings(origins[rows], directions[rows], corners, face, local, tri, -behind, reach)
         found.append((local[crossing] + first, tri[crossing], t[crossing], leaving[crossing]))
