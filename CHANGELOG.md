@@ -25,6 +25,9 @@
 - Lace-up blouses (`laceup_*`), balloon pantaloons (`pantaloons_*`) and sleeveless vests in fleece, leather and wool (`vest_*`).
 - Presets `barmaid`, `pirate`, `thief`, `smith`, `baker` and `shepherdess`; `shepherd` wears a fleece vest.
 - `tailoring.cut_below` cuts a garment off at a height with a level hem.
+- Generated hair (`opengl_people.hair`): `flowing`, `flowing_long`, `pigtails`, `pigtails_low`, `coiled_braids`, `crown_braid` and
+  `plait`, each in black, brown, blonde, red and grey, as `hair=<style>_<colour>`. A scalp cap, alpha-cut ribbon cards and braided
+  ropes on one strand picture, measured from the head they are made for and bound to the scalp where each lock grows.
 - Cloth past the hem of a garment worn over it is not hidden under it.
 - The body takes the triangles the other parts leave of a level's budget.
 - `opengl-people`, `opengl-people-fetch` and `oglc-people-editor`.

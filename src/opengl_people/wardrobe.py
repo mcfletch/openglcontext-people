@@ -17,6 +17,7 @@ from PIL import Image
 from .bodyshape import Macros, Shaper
 from .clothing import AssetPack, Garment
 from .clothing import catalogue as plain_catalogue
+from .hair import COLOURS, build_style
 from .materials import DYES, cloth_texture
 from .shells import front_panel, ring_path
 from .tailoring import attachment, cut_at, cut_below, keep_triangles, lace_up, tube
@@ -292,6 +293,32 @@ class Vest(Recipe):
         ]
 
 
+@dataclass(frozen=True)
+class Hair(Recipe):
+    """Hair made for the head: one of the styles of ``hair.STYLES`` in one of the colours of ``hair.COLOURS``."""
+
+    style: str
+    colour: str
+    slot: str = 'hair'
+    base: str = ''
+
+    def build(
+        self,
+        pack: AssetPack,
+        neutral: np.ndarray,
+        level: str | None = None,
+        body: Garment | None = None,
+        under: Sequence[Garment] = (),
+    ) -> list[Garment]:
+        if body is None:
+            raise ValueError('hair is made for the head: pass the body as a garment')
+        return [build_style(self.style, self.colour, body, neutral)]
+
+
+def _hair(*styles: str) -> dict[str, Recipe]:
+    return {'%s_%s' % (style, colour): Hair(style, colour) for style in styles for colour in COLOURS}
+
+
 def _vests(fabric: str, *dyes: str) -> dict[str, Recipe]:
     return {'vest_%s_%s' % (fabric, dye): Vest('elvs_crude_t-shirt_male', fabric, dye) for dye in dyes}
 
@@ -307,6 +334,7 @@ def _dyed(slot: str, base: str, kind: str, fabric: str, *dyes: str) -> dict[str,
 
 #: Catalogue names for made-to-order garments.
 RECIPES: dict[str, Recipe] = {
+    **_hair('flowing', 'flowing_long', 'pigtails', 'pigtails_low', 'coiled_braids', 'crown_braid', 'plait'),
     'boots_calf_laced': Boots('madmanny_tight_leather_boots', height='calf', leather='brown', laces=True),
     'ankle_boots_female_brown': Boots('toigo_ankle_boots_female', leather='brown'),
     'ankle_boots_female_black': Boots('toigo_ankle_boots_female', leather='black'),

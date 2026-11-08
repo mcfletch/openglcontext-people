@@ -101,6 +101,8 @@ AMD integrated GPU, hidden GLFW window.
 - Peasant garb: `--set preset=peasant_man` (or `farmhand`, `shepherd`, `peasant_woman`, `village_woman`, `townswoman`,
   `bodice_and_skirt`, `monk`, `barmaid`, `pirate`, `thief`, `smith`, `baker`, `shepherdess`). A slot named after the preset overrides it. Each garment of a preset is a `Dyed` recipe or a
   pack garment (CC0, or CC-BY with its credit in the exported file).
+- Generated hair is made at `high` only; at `medium` it is not drawn and the skin under it takes its colour, so its length is lost.
+  A hat trims the cards under it but not the cap, which stands 10 mm off the skull.
 - Under a vest the shirt is trimmed along the vest's edges, which leaves a toothed hem where the shirt shows below it.
 - Aprons hang from the hips; with legs far from the rest pose a trouser leg can come through the hem of one.
 - Hair is MakeHuman's hair meshes: bob01 has 8,474 triangles and braid01 5,518, and they fall apart under reduction, so at `high` hair
