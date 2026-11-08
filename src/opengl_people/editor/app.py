@@ -116,7 +116,7 @@ class PeopleEditor(Context):
         rest = rig.rest_translations(rig.heads(self.shaper.shape(Macros())))
         cache = cache_directory() / 'clips.npz'
         clips = load_or_retarget(rig, rest, cache)
-        self.figure = Figure(self.shaper, rig, clips, AssetPack(pack))
+        self.figure = Figure(self.shaper, rig, clips, AssetPack(self.pack))
 
         self.shown: tuple | None = None
         self.worn: dict[str, str] | None = None
@@ -186,7 +186,7 @@ class PeopleEditor(Context):
             appearance = Appearance(material=self.material)
         else:
             material = PhysicalMaterial(
-                baseColor=(1.0, 1.0, 1.0), metallic=0.0, roughness=max(0.35, 1.0 - garment.shininess)
+                baseColor=garment.colour, metallic=0.0, roughness=max(0.35, 1.0 - garment.shininess)
             )
             if garment.texture is not None:
                 picture = garment.texture if garment.transparent else garment.texture.convert('RGB')

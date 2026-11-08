@@ -1,10 +1,12 @@
 """Garments from the MakeHuman pack, fitted to shaped bodies."""
 
+import zipfile
+
 import numpy as np
 import pytest
 
 from opengl_people.bodyshape import Macros
-from opengl_people.clothing import SLOTS, Garment
+from opengl_people.clothing import SLOTS, AssetPack, Garment, LicenceError, catalogue, licence_of
 
 
 def every_garment():
@@ -13,6 +15,8 @@ def every_garment():
 
 @pytest.mark.parametrize('slot,name', every_garment())
 def test_every_garment_in_the_catalogue_loads_and_fits_the_default_body(shaper, pack, slot, name):
+    if name not in catalogue(pack)[slot]:
+        pytest.skip('%s is in an archive that is not installed' % name)
     garment = Garment.load(pack, slot, name)
     fitted = garment.fit(shaper.shape(Macros()))
     assert fitted.shape == (len(garment.anchors), 3)
@@ -55,3 +59,86 @@ def test_garment_skin_weights_are_normalised_and_follow_the_bound_bones(figure, 
     names = np.asarray(rig.names)
     top = np.argmax(garment.fit(figure.positions)[:, 1])
     assert names[bones[top, 0]] in ('neck', 'head', 'upperChest', 'leftShoulder', 'rightShoulder')
+
+
+HEADERS = {
+    'a license line': (['# header', 'license CC-0', 'author someone'], 'cc0'),
+    'a license line naming a restriction': (['license AGPL3 (see also http://example.org)'], 'agpl3'),
+    'a licence in the comments': (['# Cortu Johnstone - CC0'], 'cc0'),
+    'the release notice of the system assets': (
+        ['# This asset was explicitly released as CC0 in september 2020.'],
+        'cc0',
+    ),
+    'attribution required': (['# licensed CC BY 4.0'], 'cc-by'),
+    'nothing': (['name x', 'obj_file x.obj'], 'unknown'),
+}
+
+
+@pytest.mark.parametrize('lines,expected', HEADERS.values(), ids=HEADERS.keys())
+def test_the_licence_of_a_header_is_read_from_the_file(lines, expected):
+    assert licence_of(lines) == expected
+
+
+def make_archive(tmp_path, name, members):
+    path = tmp_path / name
+    with zipfile.ZipFile(path, 'w') as archive:
+        for member, text in members.items():
+            archive.writestr(member, text)
+    return path
+
+
+def test_a_garment_whose_header_says_agpl_is_refused_whatever_its_pack_says(tmp_path):
+    path = make_archive(tmp_path, 'pack_cc0.zip', {'clothes/boots/boots.mhclo': 'license AGPL3\nauthor x\n'})
+    with pytest.raises(LicenceError, match="'agpl3'"):
+        Garment.load(AssetPack(path, extras=[]), 'shoes', 'boots')
+
+
+def test_a_garment_with_no_licence_is_refused(tmp_path):
+    path = make_archive(tmp_path, 'pack.zip', {'clothes/boots/boots.mhclo': 'name boots\n'})
+    with pytest.raises(LicenceError, match="'unknown'"):
+        Garment.load(AssetPack(path, extras=[]), 'shoes', 'boots')
+
+
+def test_an_asset_pack_reads_members_across_its_archives(tmp_path):
+    first = make_archive(tmp_path, 'first.zip', {'a.txt': 'one', 'both.txt': 'first'})
+    second = make_archive(tmp_path, 'second.zip', {'b.txt': 'two', 'both.txt': 'second'})
+    pack = AssetPack(first, extras=[second])
+    assert (pack.read('a.txt'), pack.read('b.txt'), pack.read('both.txt')) == (b'one', b'two', b'first')
+    assert pack.has('b.txt') and not pack.has('c.txt')
+    with pytest.raises(KeyError):
+        pack.read('c.txt')
+
+
+def test_the_catalogue_offers_only_the_garments_the_archives_hold(tmp_path):
+    path = make_archive(
+        tmp_path, 'pack.zip', {'clothes/shoes01/shoes01.mhclo': '', 'hair/bob01/bob01.mhclo': ''}
+    )
+    offered = catalogue(AssetPack(path, extras=[]))
+    assert offered['shoes'] == ['none', 'shoes01']
+    assert offered['hair'] == ['none', 'bob01']
+    assert offered['hat'] == ['none']
+
+
+def test_every_garment_the_catalogue_offers_is_cc0(pack):
+    for slot, names in catalogue(pack).items():
+        for name in names[1:]:
+            assert Garment.load(pack, slot, name, texture_size=8).licence == 'cc0', (slot, name)
+
+
+def test_a_material_naming_a_missing_picture_gives_the_garment_its_diffuse_colour(tmp_path, shaper):
+    members = {
+        'clothes/boots/boots.mhclo': (
+            '# author tester\n# license CC0\nobj_file boots.obj\nmaterial boots.mhmat\n'
+            'x_scale 0 1 1.0\ny_scale 0 1 1.0\nz_scale 0 1 1.0\nverts 0\n 0 1 2 1.0 0.0 0.0 0.0 0.0 0.0\n'
+        ),
+        'clothes/boots/boots.obj': 'v 0 0 0\nvt 0 0\nvt 1 0\nvt 0 1\nf 1/1 1/2 1/3\n',
+        'clothes/boots/boots.mhmat': 'diffuseColor 0.5 0.25 0.125\ndiffuseTexture missing.png\n',
+    }
+    garment = Garment.load(AssetPack(make_archive(tmp_path, 'p.zip', members), extras=[]), 'shoes', 'boots')
+    assert garment.texture is None
+    assert garment.colour == (0.5, 0.25, 0.125)
+    assert garment.author == 'tester'
+
+
+def test_a_textured_garment_keeps_a_white_base_colour(pack):
+    assert Garment.load(pack, 'outfit', 'male_casualsuit01', texture_size=8).colour == (1.0, 1.0, 1.0)

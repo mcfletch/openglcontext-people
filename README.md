@@ -28,6 +28,9 @@ Two archives are read besides the fetched data:
 - `makehuman_system_assets_cc0.zip`: skins, hair, clothes, shoes and hats. It is read from the user
   cache directory (`~/.cache/opengl-people/` on Linux), else from the workspace's
   `blender-asset-packs/`. `--pack` names another.
+- Further CC0 asset packs named in `clothing.EXTRA_PACKS` (`shoes01_cc0.zip`), found in the same two places.
+  A garment's licence is the one in its own `.mhclo` header; `Garment.load` raises `LicenceError` for a
+  file that is not CC0, whatever the pack's download page says.
 - The Quaternius Universal Animation Library clips, `grass-clumps/ual/male_character_ual.glb` in the
   workspace, retargeted by `grass-clumps/retarget.py`.
 

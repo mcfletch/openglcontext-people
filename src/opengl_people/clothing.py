@@ -15,6 +15,8 @@ the files and metres in the results.
 from __future__ import annotations
 
 import io
+import logging
+import re
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,7 +27,7 @@ from PIL import Image
 from .bodyshape import METRES_PER_UNIT, BaseMesh, GroupMesh
 from .paths import cache_directory
 
-__all__ = ['AssetPack', 'Garment', 'SLOTS', 'catalogue', 'default_pack']
+__all__ = ['LicenceError', 'licence_of', 'AssetPack', 'Garment', 'SLOTS', 'catalogue', 'default_pack']
 
 
 #: Slot name -> (pack folder prefix, the names it offers). The names are folders of the pack.
@@ -62,7 +64,31 @@ SLOTS: dict[str, tuple[str, list[str]]] = {
             'male_worksuit01',
         ],
     ),
-    'shoes': ('clothes', ['shoes01', 'shoes02', 'shoes03', 'shoes04', 'shoes05', 'shoes06']),
+    'shoes': (
+        'clothes',
+        [
+            'shoes01',
+            'shoes02',
+            'shoes03',
+            'shoes04',
+            'shoes05',
+            'shoes06',
+            'culturalibre_hero_boots_1',
+            'culturalibre_hero_boots_2',
+            'culturalibre_hero_boots_3',
+            'culturalibre_hero_boots_4',
+            'culturalibre_hero_boots_5',
+            'culturalibre_heroine_boots_1',
+            'culturalibre_heroine_boots_2',
+            'culturalibre_heroine_boots_3',
+            'culturalibre_heroine_boots_4',
+            'culturalibre_male_boots',
+            'cortu_floppy_overknee_shoes',
+            'toigo_ankle_boots_female',
+            'toigo_ankle_boots_male',
+            'toigo_stiletto_booties',
+        ],
+    ),
     'hat': ('clothes', ['fedora01', 'fedora_cocked']),
 }
 
@@ -81,26 +107,68 @@ def default_pack() -> Path:
     return cached if cached.exists() or not workspace.exists() else workspace
 
 
-def catalogue() -> dict[str, list[str]]:
-    """Slot -> option values, with 'none' first."""
-    return {slot: ['none'] + names for slot, (_, names) in SLOTS.items()}
+#: Further archives of the MakeHuman asset packs the catalogue draws on, read after the system assets.
+EXTRA_PACKS = ('shoes01_cc0.zip',)
+
+
+def default_extras() -> list[Path]:
+    """The archives of ``EXTRA_PACKS`` that exist, in the user's cache directory or the workspace."""
+    found = []
+    for name in EXTRA_PACKS:
+        for folder in (cache_directory(), Path(__file__).resolve().parents[3] / 'blender-asset-packs'):
+            if (folder / name).exists():
+                found.append(folder / name)
+                break
+    return found
+
+
+def catalogue(pack: AssetPack | None = None) -> dict[str, list[str]]:
+    """Slot -> option values, ``none`` first, of the garments the archives hold."""
+    pack = pack or AssetPack()
+    return {
+        slot: ['none'] + [name for name in names if pack.has('%s/%s/%s.mhclo' % (prefix, name, name))]
+        for slot, (prefix, names) in SLOTS.items()
+    }
 
 
 class AssetPack:
-    """Reads members of the system-assets archive."""
+    """Reads members of the system-assets archive and of any further asset-pack archives."""
 
-    def __init__(self, path: Path | None = None) -> None:
+    def __init__(self, path: Path | None = None, extras: list[Path] | None = None) -> None:
         self.path = Path(path) if path else default_pack()
-        self._archive: zipfile.ZipFile | None = None
+        self.extras = list(extras) if extras is not None else (default_extras() if path is None else [])
+        self._archives: dict[Path, zipfile.ZipFile] = {}
+        self._where: dict[str, Path] | None = None
 
     @property
     def available(self) -> bool:
         return self.path.exists()
 
+    def _locate(self, member: str) -> Path:
+        """The archive that holds ``member``; the first of the archives that has it."""
+        if self._where is None:
+            self._where = {}
+            for path in [self.path, *self.extras]:
+                if not path.exists():
+                    continue
+                archive = self._archives.setdefault(path, zipfile.ZipFile(path))
+                for name in archive.namelist():
+                    self._where.setdefault(name, path)
+        try:
+            return self._where[member]
+        except KeyError:
+            raise KeyError('There is no item named %r in the asset archives' % member) from None
+
+    def has(self, member: str) -> bool:
+        """Whether any archive holds ``member``."""
+        try:
+            self._locate(member)
+        except KeyError:
+            return False
+        return True
+
     def read(self, member: str) -> bytes:
-        if self._archive is None:
-            self._archive = zipfile.ZipFile(self.path)
-        return self._archive.read(member)
+        return self._archives[self._locate(member)].read(member)
 
     def image(self, member: str, size: int | None = None) -> Image.Image:
         picture: Image.Image = Image.open(io.BytesIO(self.read(member)))
@@ -126,6 +194,41 @@ def _ranges(lines: list[str]) -> np.ndarray:
     return np.asarray(sorted(set(out)), dtype=np.int64)
 
 
+log = logging.getLogger(__name__)
+
+
+class LicenceError(ValueError):
+    """A garment's own header names a licence this package does not accept."""
+
+
+_LICENCE = re.compile(r'\b(CC[- ]?0|CC[- ]BY(?:[- ]SA)?|AGPL ?3?|LGPL ?3?|GPL ?3?)\b', re.IGNORECASE)
+
+
+def _canonical(name: str) -> str:
+    """A licence name as ``cc0``, ``cc-by``, ``agpl3``: lower case, no stray spaces, ``CC-0`` as ``cc0``."""
+    name = name.lower()
+    if name.startswith('cc'):
+        name = name.replace(' ', '-')
+        return 'cc0' if name in ('cc0', 'cc-0') else name
+    return name.replace(' ', '')
+
+
+def licence_of(lines: list[str]) -> str:
+    """The licence a ``.mhclo`` file declares (``cc0``, ``agpl3``), or ``unknown``.
+
+    A ``license`` line says it; failing that, the first licence named in the header comments.
+    """
+    for line in lines:
+        tokens = line.split()
+        if len(tokens) >= 2 and tokens[0] == 'license':
+            return _canonical(tokens[1])
+    for line in lines:
+        found = _LICENCE.search(line) if line.startswith('#') else None
+        if found:
+            return _canonical(found.group(1))
+    return 'unknown'
+
+
 @dataclass
 class Garment:
     """One piece of clothing or hair: its binding to the base mesh, its faces and its picture."""
@@ -144,12 +247,42 @@ class Garment:
     texture: Image.Image | None = None
     transparent: bool = False
     shininess: float = 0.4
+    author: str = ''
+    #: The base colour when there is no picture: the material's ``diffuseColor``.
+    colour: tuple[float, float, float] = (1.0, 1.0, 1.0)
+    #: ``cc0``, or the licence the file names; ``load`` refuses any that is not allowed.
+    licence: str = 'unknown'
 
     # -- reading -------------------------------------------------------------
     @classmethod
-    def load(cls, pack: AssetPack, slot: str, name: str, texture_size: int = 1024) -> Garment:
+    def load(
+        cls,
+        pack: AssetPack,
+        slot: str,
+        name: str,
+        texture_size: int = 1024,
+        allowed: tuple[str, ...] = ('cc0',),
+    ) -> Garment:
+        """Read a garment, refusing one whose own header names a licence not in ``allowed``.
+
+        The licence is read from the file, not from the pack's page: a pack sold as CC0 can hold
+        files that say AGPL3, and those are refused with ``LicenceError``.
+        """
         folder = '%s/%s' % (SLOTS[slot][0], name)
         lines = pack.read('%s/%s.mhclo' % (folder, name)).decode('utf-8').splitlines()
+        licence = licence_of(lines)
+        if licence not in allowed:
+            raise LicenceError(
+                '%s declares licence %r; this load allows %s' % (name, licence, ', '.join(allowed))
+            )
+        author = next(
+            (
+                line.lstrip('# ')[len('author ') :]
+                for line in lines
+                if line.lstrip('# ').startswith('author ')
+            ),
+            '',
+        )
         scales: dict[str, tuple[int, int, float]] = {}
         obj_file = ''
         material = ''
@@ -199,11 +332,20 @@ class Garment:
         texture = None
         transparent = False
         shininess = 0.4
+        colour = (1.0, 1.0, 1.0)
         if material:
             for line in pack.read('%s/%s' % (folder, material)).decode('utf-8').splitlines():
                 tokens = line.split()
                 if len(tokens) >= 2 and tokens[0] == 'diffuseTexture':
-                    texture = pack.image('%s/%s' % (folder, tokens[1]), texture_size)
+                    member = '%s/%s' % (folder, tokens[1])
+                    if pack.has(member):
+                        texture = pack.image(member, texture_size)
+                    else:
+                        log.warning(
+                            '%s names the texture %s, which its archive does not hold', name, tokens[1]
+                        )
+                elif len(tokens) >= 4 and tokens[0] == 'diffuseColor':
+                    colour = (float(tokens[1]), float(tokens[2]), float(tokens[3]))
                 elif len(tokens) >= 2 and tokens[0] == 'transparent':
                     transparent = tokens[1].lower() == 'true'
                 elif len(tokens) >= 2 and tokens[0] == 'shininess':
@@ -220,6 +362,9 @@ class Garment:
             texture,
             transparent,
             shininess,
+            author,
+            colour if texture is None else (1.0, 1.0, 1.0),
+            licence,
         )
 
     # -- fitting -------------------------------------------------------------
