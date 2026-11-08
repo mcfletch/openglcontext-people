@@ -59,16 +59,21 @@ class Head:
     """
 
     centre: np.ndarray
-    vertices: np.ndarray
+    corners: np.ndarray
 
     @classmethod
-    def of(cls, surface: np.ndarray) -> Head:
-        """The head of ``surface``, the body's vertices in metres: those within a head's height of the top."""
+    def of(cls, surface: np.ndarray, triangles: np.ndarray) -> Head:
+        """The head of ``surface``, the body's vertices in metres, whose faces are ``triangles``.
+
+        The head is the triangles within a head's height of the top; its middle is at eye level, halfway
+        between the front and the back of the cranium.
+        """
         top = float(surface[:, 1].max())
         height = top / 7.5
-        head = surface[surface[:, 1] > top - height]
+        corners = surface[triangles]
+        head = corners[(corners[:, :, 1] > top - height).all(axis=1)]
         eyes = top - 0.52 * height
-        cranium = head[head[:, 1] > eyes]
+        cranium = head[head[:, :, 1].mean(axis=1) > eyes].reshape(-1, 3)
         front, back = np.percentile(cranium[:, 2], [3, 97])
         return cls(np.array([0.0, eyes, 0.5 * (front + back)]), head)
 
@@ -78,23 +83,27 @@ class Head:
         theta, phi = np.broadcast_arrays(np.asarray(theta, float), np.asarray(phi, float))
         return np.stack([np.sin(theta) * np.sin(phi), np.cos(theta), np.sin(theta) * np.cos(phi)], axis=-1)
 
-    def radius(self, directions: np.ndarray, window: float = np.radians(5.0)) -> np.ndarray:
-        """How far the head's surface is from the centre along each of ``directions``.
-
-        The surface is the largest reach along the direction of the vertices within ``window`` of it, or of
-        the vertex nearest in angle where the vertices are too sparse to have one in the window.
-        """
-        offsets = self.vertices - self.centre
-        distance = np.linalg.norm(offsets, axis=1)
-        facing = offsets / np.maximum(distance[:, None], 1e-9)
-        flat = np.asarray(directions).reshape(-1, 3)
-        out = np.empty(len(flat))
-        for start in range(0, len(flat), 512):
-            cosine = flat[start : start + 512] @ facing.T
-            along = cosine * distance[None, :]
-            inside = np.where(cosine > np.cos(window), along, 0.0).max(axis=1)
-            nearest = np.take_along_axis(along, cosine.argmax(axis=1)[:, None], axis=1)[:, 0]
-            out[start : start + 512] = np.where(inside > 0.0, inside, nearest)
+    def radius(self, directions: np.ndarray) -> np.ndarray:
+        """How far the head's surface is from the centre along each of ``directions``: where a ray from the centre leaves it."""
+        a, b, c = self.corners[:, 0], self.corners[:, 1], self.corners[:, 2]
+        edge1, edge2 = b - a, c - a
+        offset = self.centre - a
+        flat = np.asarray(directions, dtype=float).reshape(-1, 3)
+        out = np.zeros(len(flat))
+        for start in range(0, len(flat), 32):
+            rays = flat[start : start + 32, None, :]
+            p = np.cross(rays, edge2[None, :, :])
+            determinant = (edge1[None] * p).sum(axis=2)
+            usable = np.abs(determinant) > 1e-12
+            inverse = np.where(usable, 1.0 / np.where(usable, determinant, 1.0), 0.0)
+            u = (offset[None] * p).sum(axis=2) * inverse
+            q = np.cross(offset, edge1)[None, :, :]
+            v = (rays * q).sum(axis=2) * inverse
+            t = (edge2[None] * q).sum(axis=2) * inverse
+            hit = usable & (u >= -1e-4) & (v >= -1e-4) & (u + v <= 1.0 + 1e-4) & (t > 0.0)
+            out[start : start + 32] = np.where(hit, t, 0.0).max(axis=1)
+        mean = np.linalg.norm(self.corners.reshape(-1, 3) - self.centre, axis=1).mean()
+        out[out == 0.0] = mean
         return out.reshape(np.shape(directions)[:-1])
 
     def point(self, theta: npt.ArrayLike, phi: npt.ArrayLike, clearance: float = 0.0) -> np.ndarray:
@@ -265,7 +274,7 @@ def lock_path(
     wave: float = 0.012,
     flare: float = 0.02,
     phase: float = 0.0,
-    arc: int = 5,
+    arc: int = 9,
     fall: int = 6,
 ) -> np.ndarray:
     """A lock from the scalp at (``theta``, ``phi``) over the head to above the ear, then down ``length`` metres.
@@ -571,7 +580,7 @@ def atlas(colour: str, size: int = 1024) -> Image.Image:
 def build_style(style: str, colour: str, body: Garment, neutral: np.ndarray) -> Garment:
     """The hair of ``style`` in ``colour``, made for the head of ``body`` (the body as a garment bound to itself)."""
     surface = body.fit(neutral)
-    head = Head.of(surface)
+    head = Head.of(surface, body.mesh.base_triangles)
     rng = np.random.default_rng(sorted(STYLES).index(style) + 101)
     pieces = STYLES[style](head, surface, rng)
     positions = np.concatenate(pieces.positions)

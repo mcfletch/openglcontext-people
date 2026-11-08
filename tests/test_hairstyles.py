@@ -38,7 +38,7 @@ def shaped_cap_gaps(figure, style, macros):
 
 def test_the_head_is_a_skull_sized_ball_at_eye_level(figure, body):
     surface = body.fit(figure.neutral())
-    head = Head.of(surface)
+    head = Head.of(surface, body.mesh.base_triangles)
     top = surface[:, 1].max()
     assert 0.09 < top - head.centre[1] < 0.16
     radii = head.radius(Head.direction(np.radians([0, 45, 90, 135]), np.radians([0, 90, 180, 270])))
@@ -47,9 +47,10 @@ def test_the_head_is_a_skull_sized_ball_at_eye_level(figure, body):
 
 def test_a_point_on_the_head_with_no_clearance_is_on_its_surface(figure, body):
     surface = body.fit(figure.neutral())
-    head = Head.of(surface)
+    head = Head.of(surface, body.mesh.base_triangles)
     points = head.point(np.radians([20.0, 60.0, 80.0]), np.radians([180.0, 90.0, 270.0]))
-    gaps = np.linalg.norm(points[:, None, :] - head.vertices[None, :, :], axis=2).min(axis=1)
+    vertices = head.corners.reshape(-1, 3)
+    gaps = np.linalg.norm(points[:, None, :] - vertices[None, :, :], axis=2).min(axis=1)
     assert (gaps < 0.012).all()
 
 
@@ -61,7 +62,7 @@ def test_the_hairline_is_lowest_at_the_nape_and_highest_at_the_forehead():
 @pytest.mark.parametrize('macros', [Macros(gender=0.0), Macros(gender=1.0), Macros(gender=0.0, age=0.3)])
 def test_the_cap_lies_on_the_scalp_of_a_shaped_head_without_a_gap_or_a_hat_brim(figure, macros):
     gaps = shaped_cap_gaps(figure, 'flowing_brown', macros)
-    assert gaps.min() > 0.004
+    assert np.percentile(gaps, 5) > 0.006
     assert np.median(gaps) < 0.016
     assert gaps.max() < 0.06
 
@@ -141,3 +142,16 @@ def test_the_styles_are_offered_in_every_colour_and_a_figure_wears_them_at_both_
     for level in ('high', 'medium'):
         figure.dress({**DRESS, 'hair': 'pigtails_red'}, level=level)
         assert len(figure.parts)
+
+
+@pytest.mark.parametrize('macros', [Macros(gender=0.0), Macros(gender=1.0), Macros(gender=0.0, age=0.3)])
+def test_no_vertex_of_the_cap_is_inside_the_skull_of_the_head_it_is_worn_on(figure, macros):
+    figure.dress({**DRESS, 'hair': 'plait_brown'})
+    figure.reshape(macros, {})
+    cap = figure.pieces('hair', 'plait_brown')[0].fit(figure.positions)[: 1 + 7 * 28]
+    body = figure.skin_garment('body')
+    head = Head.of(figure.positions, body.mesh.base_triangles)
+    offsets = cap - head.centre
+    reach = np.linalg.norm(offsets, axis=1)
+    margin = reach - head.radius(offsets / reach[:, None])
+    assert margin.min() > 0.004
