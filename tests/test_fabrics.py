@@ -82,7 +82,7 @@ def test_a_dyed_recipe_is_offered_where_its_garment_is_installed(pack, shaper):
     assert any(isinstance(recipe, Dyed) for recipe in RECIPES.values())
     offered = catalogue(pack)
     for name, recipe in RECIPES.items():
-        installed = pack.has('clothes/%s/%s.mhclo' % (recipe.base, recipe.base))
+        installed = not recipe.base or pack.has('clothes/%s/%s.mhclo' % (recipe.base, recipe.base))
         assert (name in offered[recipe.slot]) == installed, name
 
 
@@ -104,7 +104,7 @@ from opengl_people.wardrobe import OUTFITS  # noqa: E402
 def available(pack, slot, name):
     recipe = RECIPES.get(name)
     base = recipe.base if recipe is not None else name
-    return pack.has('clothes/%s/%s.mhclo' % (base, base))
+    return not base or pack.has('clothes/%s/%s.mhclo' % (base, base))
 
 
 @pytest.mark.parametrize('outfit', sorted(OUTFITS))
@@ -175,3 +175,75 @@ def test_the_generator_dresses_a_preset_and_explicit_slots_win(figure, pack):
     assert looks['hat'] == 'none' and looks['eyes'] == 'blue'
     assert looks['outfit'] == 'none'
     assert looks_for({})['eyes'] == 'brown'
+
+
+# -- aprons -------------------------------------------------------------------
+
+
+def neck_to_floor(figure):
+    return figure.neutral()[figure.shaper.base.groups['body'].source][:, 1].max()
+
+
+@pytest.mark.parametrize(
+    'name', ['apron_bib_linen_bleached', 'apron_smith_leather_walnut', 'apron_waist_canvas_undyed']
+)
+def test_an_apron_is_a_panel_and_its_straps_made_for_the_body(figure, name):
+    pieces = RECIPES[name].build(figure.pack, figure.neutral(), 'high', figure.skin_garment('body'))
+    panel = pieces[0]
+    assert panel.slot == 'over' and not panel.skin and panel.texture is not None
+    assert 100 < len(panel.mesh.triangles) < 400
+    assert panel.licence == 'cc0' and panel.credit == ''
+
+
+def test_a_bib_and_a_smiths_apron_have_straps_and_a_waist_apron_has_a_tie_only(figure):
+    body, neutral = figure.skin_garment('body'), figure.neutral()
+    bib = RECIPES['apron_bib_linen_bleached'].build(figure.pack, neutral, 'high', body)
+    smith = RECIPES['apron_smith_leather_walnut'].build(figure.pack, neutral, 'high', body)
+    waist = RECIPES['apron_waist_canvas_undyed'].build(figure.pack, neutral, 'high', body)
+    assert len(bib) == 2 and len(smith) == 2 and len(waist) == 2
+    neck = lambda straps: straps.fit(neutral)[:, 1].max()  # noqa: E731 - a one-use measure
+    assert neck(bib[1]) > neutral[:, 1].max() * 0.8 and neck(smith[1]) > neutral[:, 1].max() * 0.8
+    assert neck(waist[1]) < neutral[:, 1].max() * 0.7
+
+
+def test_an_apron_has_far_fewer_triangles_at_medium_and_no_straps(figure):
+    body, neutral = figure.skin_garment('body'), figure.neutral()
+    high = RECIPES['apron_bib_linen_bleached'].build(figure.pack, neutral, 'high', body)
+    medium = RECIPES['apron_bib_linen_bleached'].build(figure.pack, neutral, 'medium', body)
+    assert len(medium) == 1
+    assert len(medium[0].mesh.triangles) < len(high[0].mesh.triangles) / 3
+    assert len(medium[0].mesh.triangles) < 80
+
+
+def test_the_smiths_apron_is_leather_and_the_bakers_is_cotton_or_linen():
+    assert RECIPES['apron_smith_leather_walnut'].fabric == 'leather'
+    assert RECIPES['apron_bib_linen_bleached'].fabric == 'linen'
+
+
+def test_an_aprons_picture_is_the_cloth_it_is_made_of(figure):
+    piece = RECIPES['apron_smith_leather_black'].build(
+        figure.pack, figure.neutral(), 'high', figure.skin_garment('body')
+    )[0]
+    assert piece.fabric == 'leather'
+    assert mean(piece.texture).mean() < 0.25
+
+
+def test_the_apron_of_the_pack_is_not_offered_any_more():
+    assert not any(
+        isinstance(recipe, Dyed) and recipe.base == 'elvs_ladies_apron' for recipe in RECIPES.values()
+    )
+    assert 'elvs_ladies_apron' not in SLOTS['over'][1]
+
+
+def test_an_apron_worn_over_a_skirt_and_blouse_dresses_the_figure_inside_the_budget(figure):
+    figure.dress(
+        {
+            **dict.fromkeys(SLOTS, 'none'),
+            'top': 'blouse_linen_bleached',
+            'bottom': 'skirt_wool_woad',
+            'over': 'apron_bib_linen_undyed',
+        },
+        'high',
+    )
+    assert any(part.name.startswith('apron') for part in figure.parts)
+    assert sum(len(part.triangles) for part in figure.parts) <= 10_000 * 1.05

@@ -61,6 +61,7 @@ def covered_triangles(
     on_edge = _edge_vertices(triangles, len(surface))
 
     def under(points: np.ndarray) -> np.ndarray:
+        """Which points are under the upper garment."""
         covered = np.zeros(len(points), dtype=bool)
         near = np.all((points >= low) & (points <= high), axis=1) & (points[:, 1] < ceiling)
         if near.any():
@@ -71,17 +72,23 @@ def covered_triangles(
             direction /= np.maximum(np.linalg.norm(direction, axis=1, keepdims=True), 1e-12)
             offset = points[near] - touch
             outside = (offset * direction).sum(axis=1)
+            close = np.linalg.norm(offset, axis=1) < reach
             # A point whose nearest place is the edge of the garment (a hem) is past the garment, not under it.
             held = weights > 1e-6
             at_edge = (held.sum(axis=1) < 3) & (on_edge[corners] | ~held).all(axis=1)
-            covered[near] = (np.linalg.norm(offset, axis=1) < reach) & (outside < tolerance) & ~at_edge
+            # Behind the cloth the way to it is across the cloth; below a hem it is mostly up.
+            across = np.hypot(offset[:, 0], offset[:, 2])
+            beyond = np.abs(offset[:, 1]) > 0.02 + 1.2 * across
+            covered[near] = close & (outside < tolerance) & ~at_edge & ~beyond
         return covered
 
     fitted = lower.fit(neutral)
     corners_of = lower.mesh.source[lower.mesh.triangles]
-    corner_covered = under(fitted)[corners_of].sum(axis=1) >= 2
+    covered_points = under(fitted)
+    middle_covered = under(fitted[corners_of].mean(axis=1))
+    corner_covered = covered_points[corners_of].sum(axis=1) >= 2
     reaches_above = fitted[corners_of][:, :, 1].max(axis=1) > ceiling
-    return (corner_covered | under(fitted[corners_of].mean(axis=1))) & ~reaches_above
+    return (corner_covered | middle_covered) & ~reaches_above
 
 
 def _widen(array: np.ndarray, width: int) -> np.ndarray:

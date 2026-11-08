@@ -7,7 +7,9 @@ body. ``RECIPES`` are offered in the editor's slots beside the pack's own garmen
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from typing import ClassVar
 
 import numpy as np
 from PIL import Image
@@ -15,8 +17,9 @@ from PIL import Image
 from .bodyshape import Macros, Shaper
 from .clothing import AssetPack, Garment
 from .clothing import catalogue as plain_catalogue
-from .materials import cloth_texture
-from .tailoring import attachment, cut_at, lace_up
+from .materials import DYES, cloth_texture
+from .shells import front_panel, ring_path
+from .tailoring import attachment, cut_at, lace_up, tube
 
 __all__ = [
     'BOOT_HEIGHTS',
@@ -64,8 +67,16 @@ class Recipe:
     #: The garment the recipe starts from, whose licence its pieces carry.
     base: str
 
+    #: Made against what is worn beneath it: ``build`` is given those garments as ``under``.
+    layered: ClassVar[bool] = False
+
     def build(
-        self, pack: AssetPack, neutral: np.ndarray, level: str | None = None
+        self,
+        pack: AssetPack,
+        neutral: np.ndarray,
+        level: str | None = None,
+        body: Garment | None = None,
+        under: Sequence[Garment] = (),
     ) -> list[Garment]:  # pragma: no cover - interface
         raise NotImplementedError
 
@@ -89,7 +100,14 @@ class Boots(Recipe):
         wanted = BOOT_HEIGHTS[self.height] if isinstance(self.height, str) else float(self.height)
         return min(wanted, own)
 
-    def build(self, pack: AssetPack, neutral: np.ndarray, level: str | None = None) -> list[Garment]:
+    def build(
+        self,
+        pack: AssetPack,
+        neutral: np.ndarray,
+        level: str | None = None,
+        body: Garment | None = None,
+        under: Sequence[Garment] = (),
+    ) -> list[Garment]:
         boot = Garment.load(pack, self.slot, self.base)
         top = self.top(boot, neutral)
         boot = cut_at(boot, neutral, top)
@@ -115,7 +133,14 @@ class Dyed(Recipe):
     fabric: str
     dye: str
 
-    def build(self, pack: AssetPack, neutral: np.ndarray, level: str | None = None) -> list[Garment]:
+    def build(
+        self,
+        pack: AssetPack,
+        neutral: np.ndarray,
+        level: str | None = None,
+        body: Garment | None = None,
+        under: Sequence[Garment] = (),
+    ) -> list[Garment]:
         garment = Garment.load(pack, self.slot, self.base)
         return [
             replace(
@@ -126,6 +151,94 @@ class Dyed(Recipe):
                 fabric=self.fabric,
             )
         ]
+
+
+#: Aprons by style: the outline as (height, half-width) in shares of the body's height and metres, the heights
+#: between which the cloth stops following the body and hangs, how far it stands off it, whether it has a strap
+#: round the neck, and the height of the tie round the waist.
+APRONS = {
+    'bib': (
+        [(0.80, 0.13), (0.72, 0.15), (0.62, 0.19), (0.50, 0.22), (0.30, 0.24)],
+        (0.60, 0.46),
+        0.012,
+        True,
+        0.62,
+    ),
+    'smith': (
+        [(0.80, 0.16), (0.70, 0.18), (0.58, 0.20), (0.40, 0.22), (0.22, 0.23)],
+        (0.74, 0.58),
+        0.016,
+        True,
+        0.60,
+    ),
+    'waist': ([(0.60, 0.19), (0.50, 0.22), (0.32, 0.24)], (0.56, 0.50), 0.012, False, 0.60),
+}
+
+
+@dataclass(frozen=True)
+class Apron(Recipe):
+    """An apron made for the body: a panel hung in front of it, and the straps that hold it, in one cloth.
+
+    The panel has 14 rows of 9 vertices at ``high`` and no straps at ``medium``.
+    """
+
+    style: str
+    fabric: str
+    dye: str
+    slot: str = 'over'
+    base: str = ''
+    layered: ClassVar[bool] = True
+
+    def build(
+        self,
+        pack: AssetPack,
+        neutral: np.ndarray,
+        level: str | None = None,
+        body: Garment | None = None,
+        under: Sequence[Garment] = (),
+    ) -> list[Garment]:
+        if body is None:
+            raise ValueError('an apron is made from the body: pass the body as a garment')
+        outline, hang, thickness, neck, tie = APRONS[self.style]
+        height = float(body.fit(neutral)[:, 1].max())
+        medium = level == 'medium'
+        panel = front_panel(
+            body, neutral, [(share * height, width) for share, width in outline],
+            rows=6 if medium else 14, columns=5 if medium else 9, name='apron-%s' % self.style,
+            thickness=thickness, hang=(hang[0] * height, hang[1] * height), under=under,
+        )  # fmt: skip
+        panel = replace(
+            panel, texture=cloth_texture(self.fabric, self.dye), colour=(1.0, 1.0, 1.0), fabric=self.fabric
+        )
+        if medium:
+            return [panel]
+        surface = body.fit(neutral)
+        paths = [ring_path(surface, tie * height, offset=thickness)]
+        if neck:
+            ring = ring_path(surface, 0.855 * height, offset=0.012, torso=0.1)
+            back = ring[ring[:, 2] < 0.0]
+            back = back[np.argsort(back[:, 0])]
+            front_left, front_right = (
+                ring[ring[:, 2] >= 0.0][np.argmin(ring[ring[:, 2] >= 0.0][:, 0])],
+                ring[ring[:, 2] >= 0.0][np.argmax(ring[ring[:, 2] >= 0.0][:, 0])],
+            )
+            top = panel.fit(neutral)[:9, :]
+            paths.append(np.vstack([top[0], front_left, back, front_right, top[-1]]))
+        positions, triangles, offset = [], [], 0
+        for path in paths:
+            ring_positions, ring_triangles = tube(path, 0.008)
+            positions.append(ring_positions)
+            triangles.append(ring_triangles + offset)
+            offset += len(ring_positions)
+        straps = attachment(
+            body, neutral, 'apron-%s-straps' % self.style, np.concatenate(positions), np.concatenate(triangles),
+            colour=DYES[self.dye], slot=self.slot,
+        )  # fmt: skip
+        return [panel, replace(straps, fabric=self.fabric)]
+
+
+def _aprons(style: str, fabric: str, *dyes: str) -> dict[str, Recipe]:
+    return {'apron_%s_%s_%s' % (style, fabric, dye): Apron(style, fabric, dye) for dye in dyes}
 
 
 def _dyed(slot: str, base: str, kind: str, fabric: str, *dyes: str) -> dict[str, Recipe]:
@@ -173,8 +286,11 @@ RECIPES: dict[str, Recipe] = {
         'madder',
         'woad',
     ),
-    **_dyed('over', 'elvs_ladies_apron', 'apron', 'linen', 'undyed', 'bleached'),
-    **_dyed('over', 'elvs_ladies_apron', 'apron', 'canvas', 'undyed', 'walnut'),
+    **_aprons('bib', 'linen', 'bleached', 'undyed'),
+    **_aprons('bib', 'cotton', 'bleached', 'woad'),
+    **_aprons('smith', 'leather', 'walnut', 'black', 'ochre'),
+    **_aprons('waist', 'linen', 'undyed', 'bleached'),
+    **_aprons('waist', 'canvas', 'undyed', 'walnut', 'grey'),
     **_dyed('over', 'punkduck_winter_coat', 'coat', 'wool', 'walnut', 'grey', 'black', 'lichen'),
     **_dyed('bottom', 'elvs_male_trouser', 'workpants', 'wool', 'walnut', 'grey', 'lichen', 'black'),
     **_dyed('bottom', 'elvs_male_trouser', 'workpants', 'linen', 'undyed', 'bleached'),
@@ -207,7 +323,7 @@ OUTFITS: dict[str, dict[str, str]] = {
     'peasant_woman': {
         'top': 'blouse_linen_bleached',
         'bottom': 'skirt_wool_woad',
-        'over': 'apron_linen_undyed',
+        'over': 'apron_bib_linen_undyed',
         'shoes': 'ankle_boots_female_brown',
     },
     'village_woman': {
@@ -230,6 +346,6 @@ def catalogue(pack: AssetPack | None = None) -> dict[str, list[str]]:
     pack = pack or AssetPack()
     offered = plain_catalogue(pack)
     for name, recipe in RECIPES.items():
-        if pack.has('clothes/%s/%s.mhclo' % (recipe.base, recipe.base)):
+        if not recipe.base or pack.has('clothes/%s/%s.mhclo' % (recipe.base, recipe.base)):
             offered[recipe.slot].append(name)
     return offered

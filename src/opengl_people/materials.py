@@ -86,6 +86,9 @@ FABRICS: dict[str, Fabric] = {
     'canvas': Fabric('plain', 6.0, 0.50, 0.25, 0.90),
     'knit': Fabric('knit', 6.0, 0.50, 0.10, 0.92),
     'silk': Fabric('satin', 2.5, 0.08, 0.02, 0.55, sheen=0.35),
+    # Hide, with a grain of pebbles, and a fleece of curls that takes the light softly.
+    'leather': Fabric('grain', 24.0, 0.40, 0.0, 0.65, sheen=0.12),
+    'fleece': Fabric('fleece', 8.0, 0.55, 0.0, 1.0, sheen=0.5),
 }
 
 #: Colours cloth is dyed: what a village had to hand (madder, woad, weld, walnut, lichen) and the natural fibre.
@@ -115,6 +118,8 @@ def _weave_pattern(spec: Fabric, size: int, rng: np.random.Generator) -> np.ndar
     whole, fraction = np.floor(coordinate).astype(int), coordinate % 1.0
     ix, iy = whole[None, :], whole[:, None]
     fx, fy = fraction[None, :], fraction[:, None]
+    if spec.weave in ('grain', 'fleece'):
+        return _grain_pattern(spec, size, rng)
     if spec.weave == 'twill':
         over = ((ix - iy) % 4) < 2
     elif spec.weave == 'knit':
@@ -133,6 +138,26 @@ def _weave_pattern(spec: Fabric, size: int, rng: np.random.Generator) -> np.ndar
     warp_thread = 1.0 + spec.slub * 2.0 * (rng.random(threads) - 0.5)
     weft_thread = 1.0 + spec.slub * 2.0 * (rng.random(threads) - 0.5)
     pattern = pattern * warp_thread[ix % threads] * weft_thread[iy % threads]
+    return pattern / pattern.mean()
+
+
+def _grain_pattern(spec: Fabric, size: int, rng: np.random.Generator) -> np.ndarray:
+    """Pebbles (leather) or curls (fleece) as a sum of waves of whole numbers of cycles, so that it tiles; mean 1."""
+    axis = np.arange(size) / size
+    out = np.zeros((size, size))
+    cycles = size / spec.period
+    count = 14 if spec.weave == 'grain' else 10
+    for index in range(count):
+        scale = cycles * (0.6 + 0.8 * rng.random()) * (1.0 if spec.weave == 'grain' else 0.5 + index / count)
+        kx, ky = (
+            np.round(scale * np.cos(rng.random() * np.pi)),
+            np.round(scale * np.sin(rng.random() * np.pi)),
+        )
+        out += np.sin(2.0 * np.pi * (kx * axis[None, :] + ky * axis[:, None]) + rng.random() * 2.0 * np.pi)
+    out = out / np.abs(out).max()
+    if spec.weave == 'fleece':
+        out = np.abs(out) ** 0.6 * 2.0 - 1.0
+    pattern = 1.0 + 0.6 * out
     return pattern / pattern.mean()
 
 

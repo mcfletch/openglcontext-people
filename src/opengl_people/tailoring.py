@@ -178,11 +178,13 @@ def attachment(
     positions: np.ndarray,
     triangles: np.ndarray,
     colour: tuple[float, float, float] = (1.0, 1.0, 1.0),
+    slot: str | None = None,
 ) -> Garment:
     """A garment of its own made of ``triangles`` over ``positions`` (neutral body, metres), worn with ``base``.
 
     It takes ``base``'s licence and author, since it is made to fit that garment, and its own
-    ``colour`` as the base colour of its material.
+    ``colour`` as the base colour of its material. ``slot`` is the slot it is worn in, ``base``'s by default;
+    it is never drawn with the skin picture.
     """
     anchors, weights, offsets = bind_points(base, neutral, positions)
     triangles = np.asarray(triangles)
@@ -206,6 +208,8 @@ def attachment(
         colour=colour,
         ceiling=None,
         reducible=False,
+        skin=False,
+        slot=slot or base.slot,
     )
     return made
 
@@ -241,21 +245,25 @@ def tube(path: np.ndarray, radius: float, sides: int = 4) -> tuple[np.ndarray, n
     return positions, np.asarray(triangles, dtype=np.int64)
 
 
-def surface_z(positions: np.ndarray, triangles: np.ndarray, xy: np.ndarray) -> np.ndarray:
+def surface_z(positions: np.ndarray, triangles: np.ndarray, xy: np.ndarray, chunk: int = 128) -> np.ndarray:
     """The largest z of the triangles over each (x, y) point, ``nan`` where none covers it."""
     corners = positions[triangles]
     a, b, c = corners[:, 0], corners[:, 1], corners[:, 2]
     edge1, edge2 = (b - a)[:, :2], (c - a)[:, :2]
     determinant = edge1[:, 0] * edge2[:, 1] - edge1[:, 1] * edge2[:, 0]
     usable = np.abs(determinant) > 1e-12
-    relative = xy[:, None, :] - a[None, :, :2]
     safe = np.where(usable, determinant, 1.0)
-    u = (relative[..., 0] * edge2[:, 1] - relative[..., 1] * edge2[:, 0]) / safe
-    v = (edge1[:, 0] * relative[..., 1] - edge1[:, 1] * relative[..., 0]) / safe
-    inside = usable & (u >= -1e-9) & (v >= -1e-9) & (u + v <= 1 + 1e-9)
-    z = a[None, :, 2] + u * (b - a)[None, :, 2] + v * (c - a)[None, :, 2]
-    best = np.where(inside, z, -np.inf).max(axis=1)
-    return np.where(np.isfinite(best), best, np.nan)
+    out = np.empty(len(xy))
+    for start in range(0, len(xy), chunk):
+        points = xy[start : start + chunk]
+        relative = points[:, None, :] - a[None, :, :2]
+        u = (relative[..., 0] * edge2[:, 1] - relative[..., 1] * edge2[:, 0]) / safe
+        v = (edge1[:, 0] * relative[..., 1] - edge1[:, 1] * relative[..., 0]) / safe
+        inside = usable & (u >= -1e-9) & (v >= -1e-9) & (u + v <= 1 + 1e-9)
+        z = a[None, :, 2] + u * (b - a)[None, :, 2] + v * (c - a)[None, :, 2]
+        best = np.where(inside, z, -np.inf).max(axis=1)
+        out[start : start + chunk] = np.where(np.isfinite(best), best, np.nan)
+    return out
 
 
 def _cylinder_front(

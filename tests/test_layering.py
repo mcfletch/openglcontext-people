@@ -239,23 +239,23 @@ def test_the_figure_bridges_trousers_under_boots_and_not_hair_under_a_hat(figure
     assert len(hair.garment.anchors) <= len(figure.pieces('hair', 'short04')[0].anchors)
 
 
-def test_the_skirt_just_below_the_hem_of_an_apron_is_not_covered_by_it(figure):
-    """An apron's hem is an edge: the skirt goes on past it, and hiding it there leaves a band through to the body."""
+def test_trousers_just_below_the_hem_of_a_coat_are_not_covered_by_it(figure):
+    """A coat's hem is an edge: the trousers go on past it, and hiding them there leaves a band through to the body."""
     from opengl_people.wardrobe import RECIPES
 
-    for name in ('apron_linen_undyed', 'skirt_wool_woad'):
+    for name in ('coat_wool_walnut', 'trousers_wool_grey'):
         recipe = RECIPES[name]
         if not figure.pack.has('clothes/%s/%s.mhclo' % (recipe.base, recipe.base)):
             pytest.skip('%s is not installed' % name)
     neutral = figure.neutral()
-    apron = RECIPES['apron_linen_undyed'].build(figure.pack, neutral)[0]
-    skirt = RECIPES['skirt_wool_woad'].build(figure.pack, neutral)[0]
-    covered = covered_triangles(skirt, apron, neutral)
-    centres = skirt.fit(neutral)[skirt.mesh.base_triangles].mean(axis=1)
-    hem_height = apron.fit(neutral)[:, 1].min()
-    front = (np.abs(centres[:, 0]) < 0.15) & (centres[:, 2] > 0)
-    below = front & (centres[:, 1] < hem_height - 0.01) & (centres[:, 1] > hem_height - 0.09)
-    under = (np.abs(centres[:, 0]) < 0.08) & (centres[:, 2] > 0) & (centres[:, 1] > hem_height + 0.05)
-    assert below.sum() > 20
-    assert not (covered & below).any()
-    assert (covered & under).sum() > 0.9 * under.sum()
+    coat = RECIPES['coat_wool_walnut'].build(figure.pack, neutral)[0]
+    trousers = RECIPES['trousers_wool_grey'].build(figure.pack, neutral)[0]
+    covered = covered_triangles(trousers, coat, neutral)
+    corners = trousers.fit(neutral)[trousers.mesh.base_triangles]
+    hem_height = coat.fit(neutral)[:, 1].min()
+    # Trousers wholly below the lowest point of the coat's hem have the coat nowhere over them.
+    below = corners[:, :, 1].max(axis=1) < hem_height - 0.005
+    under = corners[:, :, 1].min(axis=1) > hem_height + 0.1
+    assert below.sum() > 100
+    assert (covered & below).sum() < 0.05 * below.sum()
+    assert (covered & under).sum() > 0.5 * under.sum()

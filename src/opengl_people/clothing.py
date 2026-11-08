@@ -94,7 +94,7 @@ SLOTS: dict[str, tuple[str, list[str]]] = {
             'male_worksuit01',
         ],
     ),
-    'over': ('clothes', ['elvs_ladies_apron', 'punkduck_winter_coat']),
+    'over': ('clothes', ['punkduck_winter_coat']),
     'shoes': (
         'clothes',
         [

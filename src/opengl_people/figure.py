@@ -67,7 +67,7 @@ class Figure:
         self.pack = pack
         self.hips = rig.names.index('hips')
         self.weights = rig.dense_weights()
-        self.garments: dict[tuple[str, str, str | None], list[Garment]] = {}
+        self.garments: dict[tuple[str, str, str | None, tuple[str, ...]], list[Garment]] = {}
         self._skins: dict[str, Garment] = {}
         self.level: str | None = None
         #: Where the skin picture takes the colour of hair that is not drawn: (mask over the body's
@@ -124,7 +124,7 @@ class Figure:
             weights = np.zeros((count, 3))
             weights[:, 0] = 1.0
             self._skins[group] = Garment(
-                group, 'body', anchors, weights, np.zeros((count, 3)), [(0, 1, 1.0)] * 3,
+                group, 'body', anchors, weights, np.zeros((count, 3)), [None, None, None],
                 np.zeros(0, dtype=np.int64), mesh, licence='cc0', skin=True,
             )  # fmt: skip
         return self._skins[group]
@@ -134,10 +134,15 @@ class Figure:
 
         A recipe is made for the figure's level of detail: laces are drawn at ``high`` and above.
         """
-        key = (slot, name, self.level if name in RECIPES else None)
+        layered = name in RECIPES and RECIPES[name].layered
+        under = self._underlay(slot) if layered else []
+        beneath = tuple(sorted(garment.name for garment in under))
+        key = (slot, name, self.level if name in RECIPES else None, beneath)
         if key not in self.garments:
             if name in RECIPES:
-                self.garments[key] = RECIPES[name].build(self.pack, self.neutral(), self.level)
+                self.garments[key] = RECIPES[name].build(
+                    self.pack, self.neutral(), self.level, self.skin_garment('body'), under
+                )
             elif slot == 'eyes':
                 self.garments[key] = [
                     Garment.load(
@@ -153,6 +158,15 @@ class Figure:
         worn = {slot for slot, name in self.outfit.items() if name != 'none'}
         covers = {'top': {'top', 'outfit', 'over'}, 'shorts': {'bottom', 'outfit', 'over'}}
         return tuple(part for part, slots in covers.items() if not worn & slots)
+
+    def _underlay(self, slot: str) -> list[Garment]:
+        """The garments worn beneath one in ``slot``, which it is made to stand clear of."""
+        return [
+            piece
+            for under, name in self.outfit.items()
+            if under != slot and name != 'none' and under in ('top', 'bottom', 'outfit')
+            for piece in self.pieces(under, name)
+        ]
 
     def credits(self) -> list[str]:
         """The credit lines the worn garments ask for, one each, sorted."""
