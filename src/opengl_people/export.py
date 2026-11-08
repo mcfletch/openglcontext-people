@@ -96,19 +96,19 @@ def export_glb(
     meshes: list[dict] = []
 
     def material_for(part: Part) -> int:
-        picture = skin if part.garment is None else part.garment.texture
+        picture = skin if part.garment.skin else part.garment.texture
         spec: dict = {
             'name': part.name,
-            'doubleSided': bool(part.garment and part.garment.transparent),
+            'doubleSided': part.garment.transparent,
             'pbrMetallicRoughness': {'metallicFactor': 0.0, 'roughnessFactor': 0.7},
         }
         if picture is not None:
             images.append({'bufferView': build.view(_png(picture)), 'mimeType': 'image/png'})
             textures.append({'source': len(images) - 1})
             spec['pbrMetallicRoughness']['baseColorTexture'] = {'index': len(textures) - 1}
-        elif part.garment is not None:
+        elif not part.garment.skin:
             spec['pbrMetallicRoughness']['baseColorFactor'] = [*part.garment.colour, 1.0]
-        if part.garment is not None and part.garment.transparent:
+        if part.garment.transparent:
             spec['alphaMode'] = 'MASK'
             spec['alphaCutoff'] = 0.5
         materials.append(spec)

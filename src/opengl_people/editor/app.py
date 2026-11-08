@@ -109,7 +109,7 @@ class PeopleEditor(Context):
         for name, value in self.start.items():
             setattr(self.controls, name, value)
         pack = self.pack or default_pack()
-        self.skins = SkinLibrary(pack, swimwear_mask(self.shaper))
+        self.skins = SkinLibrary(pack, swimwear_mask(self.shaper), swimwear_mask(self.shaper, top=False))
         # Reading a target costs about 40 ms; a drag that meets a new one stutters. All 348
         # macro targets take about two seconds on a thread of their own, and the 18 skins a few more.
         self.preloaded = threading.Event()
@@ -122,7 +122,7 @@ class PeopleEditor(Context):
         self.figure = Figure(self.shaper, rig, clips, AssetPack(self.pack))
 
         self.shown: tuple | None = None
-        self.worn: dict[str, str] | None = None
+        self.worn: tuple | None = None
         self.skin_folder = ''
         self.turned = self.start_turn
         self.grabbed: tuple[float, float] | None = None
@@ -186,7 +186,7 @@ class PeopleEditor(Context):
     def _mesh_for(self, part: Part) -> Shape:
         """A shape drawing one part, wearing the skin or the garment's own picture."""
         garment = part.garment
-        if garment is None:
+        if garment.skin:
             appearance = Appearance(material=self.material)
         else:
             material = PhysicalMaterial(
@@ -212,7 +212,7 @@ class PeopleEditor(Context):
             indices=part.triangles,
             unique=True,
             appearance=appearance,
-            solid=garment is None or not garment.transparent,
+            solid=not garment.transparent,
         )
         self.meshes[part.name] = mesh
         return Shape(geometry=mesh, appearance=appearance)
@@ -220,10 +220,11 @@ class PeopleEditor(Context):
     def _apply(self) -> None:
         """Bring the figure up to date with the sliders: its clothes, its shape, its skin."""
         started = time.perf_counter()
-        looks = self.controls.looks()
+        self.controls.settle_ancestry()
+        looks = (self.controls.looks(), self.controls.level())
         rebuilt = False
         if looks != self.worn:
-            self.figure.dress(looks)
+            self.figure.dress(*looks)
             self.meshes = {}
             self.node.children = [self._mesh_for(part) for part in self.figure.parts]
             self.worn = looks
@@ -257,8 +258,9 @@ class PeopleEditor(Context):
             if mesh is not None:
                 mesh.set_vertices(positions, normals)
         self.pose_ms = (time.perf_counter() - started) * 1000.0
-        self.status.text = 'Height %.2f m   shape %.0f ms   pose %.1f ms' % (
+        self.status.text = 'Height %.2f m   %s triangles   shape %.0f ms   pose %.1f ms' % (
             self.figure.height,
+            format(sum(len(part.triangles) for part in self.figure.parts), ','),
             self.update_ms,
             self.pose_ms,
         )

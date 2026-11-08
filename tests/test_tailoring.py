@@ -7,7 +7,15 @@ import pytest
 
 from opengl_people.bodyshape import METRES_PER_UNIT, BaseMesh
 from opengl_people.clothing import Garment
-from opengl_people.tailoring import attachment, bind_points, cut_at, lace_up, surface_z, tube
+from opengl_people.tailoring import (
+    attachment,
+    bind_points,
+    closest_triangles,
+    cut_at,
+    lace_up,
+    surface_z,
+    tube,
+)
 
 #: Eight base-mesh vertices in a rough box, 1 m tall, centred on the origin.
 BASE = np.array(
@@ -74,7 +82,7 @@ def test_bind_points_reproduces_the_points_on_the_body_they_were_made_on():
     anchors, weights, offsets = bind_points(garment, BASE, points)
     held = attachment(garment, BASE, 'bead', points, np.array([[0, 1, 0]]))
     np.testing.assert_allclose(held.fit(BASE)[: len(points)], points, atol=1e-9)
-    assert anchors.shape == (2, 3) and weights.shape == (2, 3) and offsets.shape == (2, 3)
+    assert anchors.shape == (2, 9) and weights.shape == (2, 9) and offsets.shape == (2, 3)
 
 
 def test_bound_points_move_with_the_body():
@@ -194,3 +202,45 @@ def test_a_body_triangle_reaching_above_the_ceiling_is_not_hidden():
     assert both.tolist() == [True, True]  # no ceiling is given: any deleted corner hides the triangle
     low = garment.hidden_body_triangles(body, BASE)
     assert low.tolist() == [True, False]  # the second reaches y = 1.0, above the ceiling of 0.6
+
+
+def test_a_point_on_a_garments_surface_stays_on_it_on_every_body():
+    garment = sleeve()
+    fitted = garment.fit(BASE)
+    corners = garment.mesh.base_triangles[3]
+    on_surface = fitted[corners].mean(axis=0)
+    held = attachment(garment, BASE, 'bead', on_surface[None, :], np.array([[0, 0, 0]]))
+    for body in (BASE * np.array([2.0, 1.0, 1.0]), BASE * np.array([1.0, 3.0, 0.5])):
+        expected = garment.fit(body)[corners].mean(axis=0)
+        np.testing.assert_allclose(held.fit(body)[0], expected, atol=1e-9)
+
+
+def test_closest_triangles_picks_the_nearest_triangle_and_its_weights():
+    positions = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 5], [1, 0, 5], [0, 1, 5]], dtype=float)
+    triangles = np.array([[0, 1, 2], [3, 4, 5]])
+    chosen, weights = closest_triangles(
+        np.array([[0.25, 0.25, 1.0], [0.25, 0.25, 4.0]]), positions, triangles
+    )
+    assert chosen.tolist() == [0, 1]
+    np.testing.assert_allclose(weights[0], [0.5, 0.25, 0.25])
+
+
+def test_the_shortlist_finds_the_same_surface_as_looking_at_every_triangle(pack, shaper):
+    from opengl_people.clothing import Garment
+    from opengl_people.wardrobe import neutral_body
+
+    if not pack.has('clothes/male_casualsuit03/male_casualsuit03.mhclo'):
+        pytest.skip('the system assets are not installed')
+    garment = Garment.load(pack, 'outfit', 'male_casualsuit03', texture_size=8)
+    fitted = garment.fit(neutral_body(shaper))
+    rng = np.random.default_rng(3)
+    points = fitted[rng.integers(0, len(fitted), 200)] + rng.normal(0, 0.01, (200, 3))
+    triangles = garment.mesh.base_triangles
+    exact = closest_triangles(points, fitted, triangles, near=0)
+    quick = closest_triangles(points, fitted, triangles)
+
+    def at(found):
+        return (fitted[triangles[found[0]]] * found[1][:, :, None]).sum(axis=1)
+
+    gap = np.linalg.norm(points - at(quick), axis=1) - np.linalg.norm(points - at(exact), axis=1)
+    assert gap.max() < 0.003

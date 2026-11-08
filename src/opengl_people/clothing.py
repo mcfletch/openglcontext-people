@@ -270,6 +270,10 @@ class Garment:
     #: A height on the neutral body above which no body triangle is hidden: the lowest point of a
     #: cut garment's rim, so that the skin shows right up to it.
     ceiling: float | None = None
+    #: Drawn with the skin picture rather than one of its own: the body and the eyes.
+    skin: bool = False
+    #: False for made geometry (laces) that a level of detail keeps or drops but does not decimate.
+    reducible: bool = True
 
     # -- reading -------------------------------------------------------------
     @classmethod

@@ -21,6 +21,7 @@ from __future__ import annotations
 import gzip
 import itertools
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
@@ -29,6 +30,7 @@ import numpy as np
 from .paths import cache_directory
 
 __all__ = [
+    'MUSCLE_REACH',
     'BaseMesh',
     'Detail',
     'DETAILS',
@@ -36,8 +38,44 @@ __all__ = [
     'Macros',
     'Shaper',
     'default_data_dir',
+    'muscle_from_slider',
     'normals_of',
+    'rebalance_ancestry',
 ]
+
+#: How far past MakeHuman's own maximum the muscle slider goes. The muscle targets at their maximum
+#: are a lean, defined look; continuing along the same direction to this point is bulk, and further
+#: tears the surface.
+MUSCLE_REACH = 1.5
+
+
+def muscle_from_slider(slider: float) -> float:
+    """The muscle macro for a slider from 0 to 1: unchanged to the middle, then twice as steep to ``MUSCLE_REACH``."""
+    if slider <= 0.5:
+        return slider
+    return 0.5 + (slider - 0.5) * (MUSCLE_REACH - 0.5) / 0.5
+
+
+def rebalance_ancestry(previous: Mapping[str, float], current: Mapping[str, float]) -> dict[str, float]:
+    """The ancestry weights after one of them has been moved, so that they still add up to one.
+
+    ``current`` is ``previous`` with one weight changed. The others share what is left in the
+    proportion they had, or equally when they had none.
+    """
+    names = list(previous)
+    moved = max(names, key=lambda name: abs(current[name] - previous[name]))
+    if abs(current[moved] - previous[moved]) < 1e-12:
+        return {name: float(previous[name]) for name in names}
+    value = min(1.0, max(0.0, float(current[moved])))
+    others = [name for name in names if name != moved]
+    held = sum(max(0.0, previous[name]) for name in others)
+    result = {moved: value}
+    for name in others:
+        result[name] = (1.0 - value) * (
+            max(0.0, previous[name]) / held if held > 1e-12 else 1.0 / len(others)
+        )
+    return {name: result[name] for name in names}
+
 
 #: MakeHuman's unit is the decimetre.
 METRES_PER_UNIT = 0.1
@@ -63,6 +101,21 @@ class Macros:
     african: float = 1 / 3
     asian: float = 1 / 3
     caucasian: float = 1 / 3
+    #: Breast size and firmness: the targets exist for the female body only, and apply to a body
+    #: between the genders in proportion to how female it is.
+    cupsize: float = 0.5
+    firmness: float = 0.5
+
+    @classmethod
+    def from_sliders(cls, values: Mapping[str, float]) -> Macros:
+        """The macros for slider values by name, where the muscle slider has its longer range.
+
+        Names that are not macros are ignored, and macros not named keep their defaults.
+        """
+        wanted = {name: float(values[name]) for name in cls.names() if name in values}
+        if 'muscle' in wanted:
+            wanted['muscle'] = muscle_from_slider(wanted['muscle'])
+        return cls(**wanted)
 
     def ancestry(self) -> dict[str, float]:
         """The three ancestry weights, normalised to sum to one."""
@@ -120,6 +173,22 @@ DETAILS: dict[str, list[Detail]] = {
         _d('ears', 'ear-scale-decr-incr', 'Ear size'),
         _d('ears', 'ear-wing-decr-incr', 'Ear stick-out'),
         _d('ears', 'ear-shape-pointed-triangle', 'Ear point'),
+    ],
+    'Chest': [
+        _d('breast', 'breast-dist-decr-incr', 'Breast spacing'),
+        _d('breast', 'breast-point-decr-incr', 'Breast point'),
+        _d('breast', 'breast-volume-vert-down-up', 'Breast upper fullness'),
+        _d('breast', 'breast-trans-down-up', 'Breast height'),
+        _d('breast', 'nipple-size-decr-incr', 'Nipple size'),
+        _d('breast', 'nipple-point-decr-incr', 'Nipple point'),
+    ],
+    'Hips': [
+        _d('buttocks', 'buttocks-volume-decr-incr', 'Gluteus size'),
+        _d('hip', 'hip-trans-backward-forward', 'Gluteus projection'),
+        _d('hip', 'hip-scale-depth-decr-incr', 'Gluteus depth'),
+        _d('hip', 'hip-scale-vert-decr-incr', 'Hip height'),
+        _d('hip', 'hip-waist-down-up', 'Waist height'),
+        _d('hip', 'hip-trans-in-out', 'Hip spread'),
     ],
     'Body': [
         _d('torso', 'torso-scale-horiz-decr-incr', 'Torso width'),
@@ -278,13 +347,22 @@ class Shaper:
             path.relative_to(root).as_posix()[: -len('.target.gz')]
             for path in (root / 'macrodetails').rglob('*.target.gz')
         )
+        # The breast targets at the default age, muscle and weight: the ones a breast slider meets first.
+        names += sorted(
+            path.relative_to(root).as_posix()[: -len('.target.gz')]
+            for path in (root / 'breast').glob('female-young-averagemuscle-averageweight-*.target.gz')
+        )
         for name in names:
             self.target(name)
         return len(names)
 
     # -- weights ----------------------------------------------------------
-    def _segment(self, macro: str, value: float) -> dict[str, float]:
-        """The named states a slider value sits between, with their weights."""
+    def _segment(self, macro: str, value: float, overshoot: bool = False) -> dict[str, float]:
+        """The named states a slider value sits between, with their weights.
+
+        With ``overshoot`` a value beyond 0 or 1 continues along the line through the two states at the
+        end, so the weights of the outer state go past 1 and the inner one below 0.
+        """
         parts = self.macro[macro]['parts']
         chosen = parts[-1]
         for part in parts:
@@ -295,26 +373,28 @@ class Shaper:
         # fall inside a segment. The named states sit at the bounds clamped to 0 and 1.
         lowest = max(0.0, chosen['lowest'])
         span = max(min(1.0, chosen['highest']) - lowest, 1e-9)
-        high = min(1.0, max(0.0, (value - lowest) / span))
+        high = (value - lowest) / span
+        if not overshoot:
+            high = min(1.0, max(0.0, high))
         states: dict[str, float] = {}
         if chosen['low']:
             states[chosen['low']] = 1.0 - high
         if chosen['high']:
             states[chosen['high']] = high
-        return {name: weight for name, weight in states.items() if weight > NEGLIGIBLE}
+        return {name: weight for name, weight in states.items() if abs(weight) > NEGLIGIBLE}
 
     def macro_weights(self, macros: Macros) -> dict[str, float]:
         """Every macro target to apply, by path, with its weight."""
         gender = self._segment('gender', macros.gender)
         age = self._segment('age', macros.age)
-        muscle = self._segment('muscle', macros.muscle)
+        muscle = self._segment('muscle', macros.muscle, overshoot=True)
         weight = self._segment('weight', macros.weight)
         proportions = self._segment('proportions', macros.proportions)
         height = self._segment('height', macros.height)
         found: dict[str, float] = {}
 
         def add(name: str, amount: float) -> None:
-            if amount > NEGLIGIBLE:
+            if abs(amount) > NEGLIGIBLE:
                 found[name] = found.get(name, 0.0) + amount
 
         for (g, gw), (a, aw), (m, mw), (w, ww) in itertools.product(
@@ -326,6 +406,15 @@ class Shaper:
                 add('macrodetails/proportions/%s-%s-%s-%s-%s' % (g, a, m, w, p), base * pw)
             for h, hw in height.items():
                 add('macrodetails/height/%s-%s-%s-%s-%s' % (g, a, m, w, h), base * hw)
+        female = gender.get('female', 0.0)
+        if female:
+            cup = self._segment('cupsize', macros.cupsize)
+            firmness = self._segment('firmness', macros.firmness)
+            for (a, aw), (m, mw), (w, ww), (c, cw), (f, fw) in itertools.product(
+                age.items(), muscle.items(), weight.items(), cup.items(), firmness.items()
+            ):
+                if (c, f) != ('averagecup', 'averagefirmness'):
+                    add('breast/female-%s-%s-%s-%s-%s' % (a, m, w, c, f), female * aw * mw * ww * cw * fw)
         for race, rw in macros.ancestry().items():
             for (g, gw), (a, aw) in itertools.product(gender.items(), age.items()):
                 add('macrodetails/%s-%s-%s' % (race, g, a), rw * gw * aw)

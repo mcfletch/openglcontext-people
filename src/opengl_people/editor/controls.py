@@ -11,8 +11,9 @@ from __future__ import annotations
 
 from vrml import field, node
 
-from ..bodyshape import DETAILS, Macros
+from ..bodyshape import DETAILS, Macros, rebalance_ancestry
 from ..clothing import SLOTS
+from ..lod import LEVELS
 from ..wardrobe import catalogue
 
 __all__ = ['PersonControls', 'PAGES']
@@ -21,9 +22,11 @@ __all__ = ['PersonControls', 'PAGES']
 PAGES: dict[str, list[str]] = {
     'Basics': ['gender', 'age', 'height', 'weight', 'muscle', 'proportions', 'african', 'asian', 'caucasian'],
     **{name: [detail.key for detail in details] for name, details in DETAILS.items()},
-    'Outfit': list(SLOTS),
+    'Outfit': [*SLOTS, 'detail'],
     'Animation': ['clip', 'playing', 'speed'],
 }
+
+PAGES['Chest'] = ['cupsize', 'firmness', *PAGES['Chest']]
 
 #: What the figure can wear: slot -> options.
 OUTFIT = catalogue()
@@ -38,6 +41,8 @@ _MACRO_HINTS = {
     'african': ('Ancestry: African', 0.0, 1.0),
     'asian': ('Ancestry: Asian', 0.0, 1.0),
     'caucasian': ('Ancestry: Caucasian', 0.0, 1.0),
+    'cupsize': ('Breast size', 0.0, 1.0),
+    'firmness': ('Breast firmness', 0.0, 1.0),
 }
 
 
@@ -63,6 +68,13 @@ def _declare() -> dict:
             'options': options,
             'optionLabels': [name.replace('_', ' ') for name in options],
         }
+    body['detail'] = field.newField('detail', 'SFString', 1, 'high')
+    hints['detail'] = {
+        'label': 'Detail',
+        'options': [*LEVELS, 'full'],
+        'optionLabels': ['%s (%s triangles)' % (name, format(size, ',')) for name, size in LEVELS.items()]
+        + ['full'],
+    }
     body['clip'] = field.newField('clip', 'SFString', 1, 'Idle_Loop')
     hints['clip'] = {'label': 'Clip', 'options': ['Idle_Loop']}
     body['playing'] = field.newField('playing', 'SFBool', 1, True)
@@ -76,8 +88,11 @@ def _declare() -> dict:
 class _Base(node.Node):
     """Reads the sliders back as the shaper's arguments."""
 
+    #: A key of ``lod.LEVELS`` or ``full``; declared as a field below.
+    detail: str
+
     def macros(self) -> Macros:
-        return Macros(**{name: float(getattr(self, name)) for name in Macros.names()})
+        return Macros.from_sliders({name: float(getattr(self, name)) for name in Macros.names()})
 
     def details(self) -> dict[str, float]:
         return {
@@ -97,6 +112,21 @@ class _Base(node.Node):
         """What is worn, by slot."""
         return {slot: str(getattr(self, slot)) for slot in SLOTS}
 
+    def settle_ancestry(self) -> None:
+        """Keep the three ancestry sliders adding up to one: the others give way to the one just moved."""
+        names = ('african', 'asian', 'caucasian')
+        current = {name: float(getattr(self, name)) for name in names}
+        previous = self.__dict__.get('_ancestry') or Macros().ancestry()
+        settled = rebalance_ancestry(previous, current)
+        for name in names:
+            if abs(current[name] - settled[name]) > 1e-9:
+                setattr(self, name, settled[name])
+        self.__dict__['_ancestry'] = settled
+
+    def level(self) -> str | None:
+        """The level of detail to dress the figure at, or ``None`` for every part at full resolution."""
+        return None if str(self.detail) == 'full' else str(self.detail)
+
     def reset(self) -> None:
         defaults = Macros()
         for name in Macros.names():
@@ -104,6 +134,7 @@ class _Base(node.Node):
         for details in DETAILS.values():
             for detail in details:
                 setattr(self, detail.key, 0.0)
+        self.__dict__['_ancestry'] = defaults.ancestry()
 
 
 PersonControls = type('PersonControls', (_Base,), _declare())

@@ -15,7 +15,18 @@ import numpy as np
 from .bodyshape import METRES_PER_UNIT, GroupMesh
 from .clothing import Garment
 
-__all__ = ['RIM_DEPTH', 'attachment', 'bind_points', 'cut_at', 'lace_up', 'surface_z', 'tube']
+__all__ = [
+    'RIM_DEPTH',
+    'attachment',
+    'bind_points',
+    'closest_triangles',
+    'cut_at',
+    'keep_triangles',
+    'lace_up',
+    'rim_height',
+    'surface_z',
+    'tube',
+]
 
 #: How far below a garment's highest point its rim is looked for, in metres.
 RIM_DEPTH = 0.06
@@ -33,34 +44,41 @@ def cut_at(garment: Garment, neutral: np.ndarray, top: float) -> Garment:
     factor = garment.scale_factors(neutral)
     offsets = garment.offsets.copy()
     offsets[above, 1] -= (fitted[above, 1] - top) / (METRES_PER_UNIT * factor[1])
+    moved = replace(garment, offsets=offsets)
+    cut = keep_triangles(moved, ~above[garment.mesh.source][garment.mesh.triangles].all(axis=1))
+    return replace(cut, ceiling=rim_height(cut, neutral))
+
+
+def keep_triangles(garment: Garment, keep: np.ndarray) -> Garment:
+    """The garment with only the triangles ``keep`` (a mask over ``mesh.triangles``) and the vertices they use."""
     mesh = garment.mesh
-    keep = ~above[mesh.source][mesh.triangles].all(axis=1)
-    kept_base = ~above[mesh.base_triangles].all(axis=1)
     used = np.unique(mesh.triangles[keep])
     local = np.unique(mesh.source[used])
     gl_map = np.full(len(mesh.source), -1, dtype=np.int64)
     gl_map[used] = np.arange(len(used))
     local_map = np.full(len(garment.anchors), -1, dtype=np.int64)
     local_map[local] = np.arange(len(local))
-    trimmed = GroupMesh(
+    kept = GroupMesh(
         mesh.name,
         local_map[mesh.source[used]],
         mesh.texcoords[used],
         gl_map[mesh.triangles[keep]].astype(np.uint32),
-        local_map[mesh.base_triangles[kept_base]],
+        local_map[mesh.base_triangles[keep]],
     )
-    cut = replace(
+    return replace(
         garment,
         anchors=garment.anchors[local],
         weights=garment.weights[local],
-        offsets=offsets[local],
-        mesh=trimmed,
+        offsets=garment.offsets[local],
+        mesh=kept,
     )
-    return replace(cut, ceiling=_rim_height(cut, neutral))
 
 
-def _rim_height(garment: Garment, neutral: np.ndarray) -> float:
-    """The lowest point of the open edge at the top of the garment, in metres on the neutral body."""
+def rim_height(garment: Garment, neutral: np.ndarray) -> float:
+    """The lowest point of the open edge at the top of the garment, in metres on the neutral body.
+
+    A garment with no open edge, a hat's crown for one, has no rim and the answer is infinite.
+    """
     fitted = garment.fit(neutral)
     triangles = garment.mesh.base_triangles
     edges = np.sort(
@@ -69,7 +87,64 @@ def _rim_height(garment: Garment, neutral: np.ndarray) -> float:
     pairs, counts = np.unique(edges, axis=0, return_counts=True)
     open_edge = np.unique(pairs[counts == 1])
     rim = open_edge[fitted[open_edge, 1] > fitted[:, 1].max() - RIM_DEPTH]
-    return float(fitted[rim, 1].min())
+    return float(fitted[rim, 1].min()) if len(rim) else float('inf')
+
+
+def _incident(triangles: np.ndarray, vertices: int) -> np.ndarray:
+    """(vertices, most) triangle numbers around each vertex, ``-1`` where a vertex has fewer."""
+    owner = triangles.reshape(-1)
+    order = np.argsort(owner, kind='stable')
+    counts = np.bincount(owner, minlength=vertices)
+    table = np.full((vertices, max(int(np.max(counts)), 1)), -1, dtype=np.int64)
+    starts = np.concatenate([[0], np.cumsum(counts)[:-1]])
+    within = np.arange(len(owner)) - np.repeat(starts, counts)
+    table[owner[order], within] = order // 3
+    return table
+
+
+def closest_triangles(
+    points: np.ndarray, positions: np.ndarray, triangles: np.ndarray, near: int = 8, chunk: int = 256
+) -> tuple[np.ndarray, np.ndarray]:
+    """For each point, the triangle nearest it and the barycentric weights of its nearest point on it.
+
+    The triangles looked at are those around the ``near`` vertices nearest the point. Each one's
+    plane is projected onto and the weights clamped to the triangle, which is exact where the point
+    projects inside it and a close approximation at an edge. ``near=0`` looks at every triangle.
+    """
+    used = np.unique(triangles)
+    table = _incident(triangles, int(triangles.max()) + 1)
+    a_all, b_all, c_all = (positions[triangles[:, k]] for k in range(3))
+    chosen = np.zeros(len(points), dtype=np.int64)
+    barycentric = np.zeros((len(points), 3))
+    for start in range(0, len(points), chunk):
+        p = points[start : start + chunk]
+        if near and near < len(used):
+            apart = ((p[:, None, :] - positions[used][None, :, :]) ** 2).sum(axis=2)
+            vertices = used[np.argpartition(apart, near - 1, axis=1)[:, :near]]
+            candidates = table[vertices].reshape(len(p), -1)
+        else:
+            candidates = np.broadcast_to(np.arange(len(triangles)), (len(p), len(triangles)))
+        present = candidates >= 0
+        index = np.where(present, candidates, 0)
+        a, b, c = a_all[index], b_all[index], c_all[index]
+        e0, e1 = b - a, c - a
+        d00, d01, d11 = (e0 * e0).sum(2), (e0 * e1).sum(2), (e1 * e1).sum(2)
+        denominator = d00 * d11 - d01 * d01
+        usable = present & (np.abs(denominator) > 1e-18)
+        safe = np.where(usable, denominator, 1.0)
+        relative = p[:, None, :] - a
+        d20, d21 = (relative * e0).sum(2), (relative * e1).sum(2)
+        v = (d11 * d20 - d01 * d21) / safe
+        w = (d00 * d21 - d01 * d20) / safe
+        weights = np.clip(np.stack([1.0 - v - w, v, w], axis=2), 0.0, None)
+        weights /= np.maximum(weights.sum(axis=2, keepdims=True), 1e-12)
+        nearest = weights[..., 0:1] * a + weights[..., 1:2] * b + weights[..., 2:3] * c
+        distance = np.where(usable, np.linalg.norm(p[:, None, :] - nearest, axis=2), np.inf)
+        best = np.argmin(distance, axis=1)
+        rows = np.arange(len(p))
+        chosen[start : start + chunk] = index[rows, best]
+        barycentric[start : start + chunk] = weights[rows, best]
+    return chosen, barycentric
 
 
 def bind_points(
@@ -77,16 +152,22 @@ def bind_points(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Anchors, weights and offsets that put ``points`` (metres, neutral body) on any body ``garment`` fits.
 
-    Each point takes the binding of the garment vertex nearest it on the neutral body, with the offset
-    that reproduces the point exactly there.
+    Each point is bound through the triangle of the garment nearest it, to the base-mesh vertices
+    that triangle's three vertices are bound to, with their weights combined by the point's barycentric
+    weights, and the offset that reproduces the point exactly on the neutral body. A point on the
+    garment's surface therefore moves with the garment on every body, as the garment's own vertices do.
+    The result is three times as wide as the garment's own binding.
     """
+    triangles = garment.mesh.base_triangles
     fitted = garment.fit(neutral)
-    nearest = np.argmin(((points[:, None, :] - fitted[None, :, :]) ** 2).sum(axis=2), axis=1)
-    anchors = garment.anchors[nearest]
-    weights = garment.weights[nearest]
-    bound = (neutral[anchors] * weights[:, :, None]).sum(axis=1)
+    chosen, weights = closest_triangles(points, fitted, triangles)
+    corners = triangles[chosen]
+    anchors = garment.anchors[corners].reshape(len(points), -1)
+    combined = (garment.weights[corners] * weights[:, :, None]).reshape(len(points), -1)
+    surface = (fitted[corners] * weights[:, :, None]).sum(axis=1)
     factor = garment.scale_factors(neutral)
-    return anchors, weights, (points - bound) / (METRES_PER_UNIT * factor)
+    inherited = (garment.offsets[corners] * weights[:, :, None]).sum(axis=1)
+    return anchors, combined, inherited + (points - surface) / (METRES_PER_UNIT * factor)
 
 
 def attachment(
@@ -123,6 +204,7 @@ def attachment(
         transparent=False,
         colour=colour,
         ceiling=None,
+        reducible=False,
     )
     return made
 

@@ -2,24 +2,39 @@
 
 ``Figure`` owns the arrays the window copies into meshes. ``reshape`` recomputes
 the body, the joints and every garment for new slider values; ``dress`` swaps
-garments; ``posed`` skins every part for a clip at a time. Parts are the body,
+garments and, given a level of detail, brings the whole figure down to that
+level's triangle budget; ``posed`` skins every part for a clip at a time. Parts are the body,
 the eyes and each garment: each has rest positions and normals, skin
-influences, and the triangles to draw.
+influences, and the triangles to draw. The body and the eyes are garments bound to
+themselves (``Garment.skin``), so every part is fitted, reduced and skinned the same way.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
 from .bodyshape import GroupMesh, Macros, Shaper, normals_of
 from .clips import Clips
 from .clothing import SLOTS, AssetPack, Garment
+from .layering import trimmed_under
+from .lod import LEVELS, allocate, reduce_garment, surface_area
 from .rigging import Pose, Rig
 from .wardrobe import RECIPES, neutral_body
 
 __all__ = ['Figure', 'Part']
+
+#: The fewest triangles a reduction leaves a part, by kind: a figure's own body, an eye, anything worn.
+FLOORS = {'body': 100, 'eye': 24, 'garment': 30}
+#: Which garments are worn over which: a garment hides what it covers of those in a lower layer.
+LAYERS = {'outfit': 0, 'hair': 0, 'shoes': 1, 'hat': 1}
+#: An eye is kept whole where the budget is ten thousand: the iris is mapped over the sphere, and a
+#: reduced sphere smears it.
+EYE_KEPT_FROM = 5_000
+#: How much more a square metre of each kind of part is worth to the eye than one of clothing: skin carries
+#: the face and hands, and hair is drawn in fine strands.
+IMPORTANCE = {'skin': 8.0, 'hair': 4.0, 'garment': 1.0}
 
 
 @dataclass
@@ -28,7 +43,7 @@ class Part:
 
     name: str
     mesh: GroupMesh
-    garment: Garment | None
+    garment: Garment
     triangles: np.ndarray
     bones: np.ndarray
     weights: np.ndarray
@@ -48,7 +63,9 @@ class Figure:
         self.pack = pack
         self.hips = rig.names.index('hips')
         self.weights = rig.dense_weights()
-        self.garments: dict[tuple[str, str], list[Garment]] = {}
+        self.garments: dict[tuple[str, str, str | None], list[Garment]] = {}
+        self._skins: dict[str, Garment] = {}
+        self.level: str | None = None
         self._neutral: np.ndarray | None = None
         self.outfit: dict[str, str] = dict.fromkeys(SLOTS, 'none')
         self.positions = np.zeros((0, 3))
@@ -69,13 +86,9 @@ class Figure:
 
     def _refit(self) -> None:
         for part in self.parts:
-            if part.garment is None:
-                positions = self.positions[part.mesh.source]
-                normals = normals_of(self.positions, part.mesh.base_triangles)[part.mesh.source]
-            else:
-                fitted = part.garment.fit(self.positions)
-                positions = fitted[part.mesh.source]
-                normals = normals_of(fitted, part.mesh.base_triangles)[part.mesh.source]
+            fitted = part.garment.fit(self.positions)
+            positions = fitted[part.mesh.source]
+            normals = normals_of(fitted, part.mesh.base_triangles)[part.mesh.source]
             part.rest_positions = positions.astype(np.float32)
             part.rest_normals = normals.astype(np.float32)
 
@@ -86,12 +99,29 @@ class Figure:
             self._neutral = neutral_body(self.shaper)
         return self._neutral
 
+    def skin_garment(self, group: str) -> Garment:
+        """A base-mesh group (the body, an eye) as a garment bound to itself, drawn with the skin picture."""
+        if group not in self._skins:
+            mesh = self.shaper.base.groups[group]
+            count = len(self.shaper.base.positions)
+            anchors = np.repeat(np.arange(count)[:, None], 3, axis=1)
+            weights = np.zeros((count, 3))
+            weights[:, 0] = 1.0
+            self._skins[group] = Garment(
+                group, 'body', anchors, weights, np.zeros((count, 3)), [(0, 1, 1.0)] * 3,
+                np.zeros(0, dtype=np.int64), mesh, licence='cc0', skin=True,
+            )  # fmt: skip
+        return self._skins[group]
+
     def pieces(self, slot: str, name: str) -> list[Garment]:
-        """The garments a catalogue name stands for: one from the pack, or what a recipe makes of it."""
-        key = (slot, name)
+        """The garments a catalogue name stands for: one from the pack, or what a recipe makes of it.
+
+        A recipe is made for the figure's level of detail: laces are drawn at ``high`` and above.
+        """
+        key = (slot, name, self.level if name in RECIPES else None)
         if key not in self.garments:
             if name in RECIPES:
-                self.garments[key] = RECIPES[name].build(self.pack, self.neutral())
+                self.garments[key] = RECIPES[name].build(self.pack, self.neutral(), self.level)
             else:
                 self.garments[key] = [Garment.load(self.pack, slot, name)]
         return self.garments[key]
@@ -106,38 +136,104 @@ class Figure:
             piece for slot, name in self.outfit.items() if name != 'none' for piece in self.pieces(slot, name)
         ]
 
-    def dress(self, outfit: dict[str, str]) -> bool:
-        """Put on the named garments ('none' for none); True if the set of parts changed."""
+    def dress(self, outfit: dict[str, str], level: str | None = None) -> bool:
+        """Put on the named garments ('none' for none) at a level of detail; True if the parts changed.
+
+        ``level`` is a key of ``lod.LEVELS``, a budget of triangles for the whole figure, or ``None``
+        for every part at its full resolution.
+        """
         wanted = {slot: outfit.get(slot, 'none') for slot in SLOTS}
-        if wanted == self.outfit and self.parts:
+        if level is not None and level not in LEVELS:
+            raise ValueError('level %r is not one of %s' % (level, ', '.join(LEVELS)))
+        if wanted == self.outfit and level == self.level and self.parts:
             return False
-        self.outfit = wanted
-        worn = self.worn()
+        self.outfit, self.level = wanted, level
         body = self.shaper.base.groups['body']
-        hidden = np.zeros(len(body.triangles), dtype=bool)
         neutral = self.neutral()
+        worn = self._layered(self.worn(), neutral)
+        hidden = np.zeros(len(body.triangles), dtype=bool)
         for garment in worn:
             hidden |= garment.hidden_body_triangles(body, neutral)
-        parts = [self._part('body', body, None, body.triangles[~hidden])]
-        for group in self.EYES:
-            mesh = self.shaper.base.groups[group]
-            parts.append(self._part(group, mesh, None, mesh.triangles))
-        for garment in worn:
-            parts.append(self._part(garment.name, garment.mesh, garment, garment.mesh.triangles))
-        self.parts = parts
+        visible = GroupMesh(
+            body.name, body.source, body.texcoords, body.triangles[~hidden], body.base_triangles[~hidden]
+        )
+        entries = [replace(self.skin_garment('body'), mesh=visible)]
+        entries += [self.skin_garment(group) for group in self.EYES]
+        entries += worn
+        if level is not None:
+            entries = self._reduced(entries, neutral, LEVELS[level])
+        self.parts = [self._part(garment) for garment in entries]
         if len(self.positions):
             self._refit()
         return True
 
-    def _part(self, name: str, mesh: GroupMesh, garment: Garment | None, triangles: np.ndarray) -> Part:
-        if garment is None:
-            bones = self.rig.skin_bones[mesh.source]
-            weights = self.rig.skin_weights[mesh.source]
-        else:
-            bones, weights = garment.influences(self.weights)
-            bones, weights = bones[mesh.source], weights[mesh.source]
+    @staticmethod
+    def _layered(worn: list[Garment], neutral: np.ndarray) -> list[Garment]:
+        """The garments each without the triangles that lie under a garment worn over it.
+
+        Made geometry (laces) is not a covering, and a garment is not trimmed by one in its own layer.
+        """
+        return [
+            trimmed_under(
+                garment,
+                [
+                    over
+                    for over in worn
+                    if over.reducible and LAYERS.get(over.slot, 0) > LAYERS.get(garment.slot, 0)
+                ],
+                neutral,
+            )
+            for garment in worn
+        ]
+
+    def _reduced(self, entries: list[Garment], neutral: np.ndarray, total: int) -> list[Garment]:
+        """The garments each brought down to its share of ``total`` triangles.
+
+        Made geometry (laces) is kept as it is and counted first. The rest share what is left in
+        proportion to their surface area times what a square metre of that kind of part is worth.
+        """
+        free = [garment for garment in entries if garment.reducible]
+        kinds = {
+            garment.name: 'skin' if garment.skin else 'hair' if garment.slot == 'hair' else 'garment'
+            for garment in free
+        }
+        weights = {
+            garment.name: IMPORTANCE[kinds[garment.name]]
+            * surface_area(garment.fit(neutral), garment.mesh.base_triangles)
+            for garment in free
+        }
+        counts = {garment.name: len(garment.mesh.triangles) for garment in free}
+        floors = {garment.name: self._floor(garment, total) for garment in free}
+        spent = sum(len(garment.mesh.triangles) for garment in entries if not garment.reducible)
+        shares = allocate(weights, counts, max(total - spent, 0), floors)
+        return [
+            reduce_garment(garment, neutral, shares[garment.name]) if garment.reducible else garment
+            for garment in entries
+        ]
+
+    @staticmethod
+    def _floor(garment: Garment, total: int) -> int:
+        """The fewest triangles ``garment`` is left at a budget of ``total``."""
+        if garment.name == 'body':
+            return FLOORS['body']
+        if garment.skin:
+            return len(garment.mesh.triangles) if total >= EYE_KEPT_FROM else FLOORS['eye']
+        return FLOORS['garment']
+
+    def _part(self, garment: Garment) -> Part:
+        bones, weights = garment.influences(self.weights)
+        mesh = garment.mesh
         empty = np.zeros((len(mesh.source), 3), dtype=np.float32)
-        return Part(name, mesh, garment, triangles, bones, weights, empty, empty.copy())
+        return Part(
+            garment.name,
+            mesh,
+            garment,
+            mesh.triangles,
+            bones[mesh.source],
+            weights[mesh.source],
+            empty,
+            empty.copy(),
+        )
 
     # -- pose ----------------------------------------------------------------
     def posed(self, clip: str, when: float) -> list[tuple[Part, np.ndarray, np.ndarray]]:

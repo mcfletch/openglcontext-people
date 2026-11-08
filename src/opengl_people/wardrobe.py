@@ -52,7 +52,9 @@ class Recipe:
     #: The garment the recipe starts from, whose licence its pieces carry.
     base = ''
 
-    def build(self, pack: AssetPack, neutral: np.ndarray) -> list[Garment]:  # pragma: no cover - interface
+    def build(
+        self, pack: AssetPack, neutral: np.ndarray, level: str | None = None
+    ) -> list[Garment]:  # pragma: no cover - interface
         raise NotImplementedError
 
 
@@ -75,14 +77,14 @@ class Boots(Recipe):
         wanted = BOOT_HEIGHTS[self.height] if isinstance(self.height, str) else float(self.height)
         return min(wanted, own)
 
-    def build(self, pack: AssetPack, neutral: np.ndarray) -> list[Garment]:
+    def build(self, pack: AssetPack, neutral: np.ndarray, level: str | None = None) -> list[Garment]:
         boot = Garment.load(pack, self.slot, self.base)
         top = self.top(boot, neutral)
         boot = cut_at(boot, neutral, top)
         if self.leather is not None and boot.texture is not None:
             boot = replace(boot, texture=tint(boot.texture, LEATHER[self.leather]))
         pieces = [boot]
-        if self.laces:
+        if self.laces and level in (None, 'high'):
             fitted = boot.fit(neutral)
             positions, triangles = lace_up(fitted, boot.mesh.base_triangles, top=top)
             if len(positions):

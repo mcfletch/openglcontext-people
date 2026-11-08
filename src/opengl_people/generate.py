@@ -50,8 +50,11 @@ def build_figure(
     rest = rig.rest_translations(rig.heads(shaper.shape(Macros())))
     cache = cache_directory() / 'clips.npz'
     figure = Figure(shaper, rig, load_or_retarget(rig, rest, cache), pack or AssetPack())
-    figure.dress({slot: str(values.get(slot, 'none')) for slot in SLOTS})
-    macros = Macros(**{name: float(values[name]) for name in Macros.names() if name in values})
+    detail = str(values.get('detail', 'high'))
+    figure.dress(
+        {slot: str(values.get(slot, 'none')) for slot in SLOTS}, None if detail == 'full' else detail
+    )
+    macros = Macros.from_sliders(values)
     details = {
         detail.category: float(values[detail.key])
         for page in DETAILS.values()

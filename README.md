@@ -37,8 +37,10 @@ Two archives are read besides the fetched data:
 ## The editor
 
 Left drag turns the figure; the wheel zooms; the camera re-frames when the height changes. The
-tabs are Basics (macro sliders and ancestry), Head, Face, Body (detail sliders), Outfit (hair,
-outfit, shoes, hat) and Animation (clip, playing, speed). Turntable spins the figure; Reset returns
+tabs are Basics (macro sliders and ancestry), Head, Face, Chest (breast size and firmness, and the
+shape of the breasts and nipples), Hips (gluteus size, projection and depth, hip and waist height,
+hip spread), Body, Outfit (hair, outfit, shoes, hat and the level of detail) and Animation (clip,
+playing, speed). Turntable spins the figure; Reset returns
 every slider to its default; Export .glb writes `person.glb` in the working directory.
 
 `--set name=value,...` starts from values; the names are the slider keys in
@@ -57,6 +59,8 @@ every slider to its default; Export .glb writes `person.glb` in the working dire
 | `figure` | A shaped, dressed, posed figure as arrays: parts with rest positions, normals, influences and triangles. No GL |
 | `tailoring` | Changes a garment to order: `cut_at` trims it at a height (vertices above the plane are moved onto it, so the rim is clean), `bind_points` and `attachment` bind geometry made on the neutral body to the base mesh through a garment's own anchors, `tube` and `lace_up` make cords and laces |
 | `wardrobe` | Recipes: `Boots` takes a base boot from the packs, cuts it to a named height, tints its leather and laces it. `catalogue` lists the pack's garments and the recipes whose base boot is installed |
+| `lod` | Levels of detail: a triangle budget for a whole figure (`high` 10,000, `medium` 1,000), shared between its parts by surface area and importance, each part reduced with `opengl_decimate` and bound back to the base mesh through the surface it replaces |
+| `layering` | What a garment worn over another hides of it: boots over trousers, a hat over hair |
 | `skins` | Skin pictures by age band, dominant ancestry and gender; shorts and a chest band painted into the skin of an unclothed figure |
 | `export` | A figure as a skinned `.glb` with its textures and clips |
 | `generate` | `opengl-people`: the same figure as a file, with no window |
@@ -80,9 +84,16 @@ AMD integrated GPU, hidden GLFW window.
 
 ## Limits
 
+- Muscle runs from 0 to 1 on the slider, and past MakeHuman's maximum at the top: the slider's upper half
+  maps to 0.5 to 1.5 of the macro, because the macro's own maximum is a lean, defined look and not a bulky one.
+  Beyond 1.5 the surface tears.
+- Breast size and firmness apply to a body in proportion to how female it is; a male body ignores them. The
+  breast, nipple, gluteus and hip sliders apply to every body.
+- The three ancestry sliders add up to one: moving one moves the others in proportion. The shape blends the
+  three ancestries' targets, and the skin picture blends their skins in steps of 5%. The skin switches from
+  female to male at gender 0.5.
 - Height 0 to 1 spans 1.37 m to 2.44 m for an adult man; the slider is unitless.
 - The three ancestry sliders are independent and normalised behind the scenes.
-- A hat does not trim the hair under it.
 - A garment hides body triangles that have a deleted vertex, which leaves thin skin lines at some hems
   and at the neck.
 - Garments other than boots have no colour variants.
@@ -90,4 +101,6 @@ AMD integrated GPU, hidden GLFW window.
   child, say) they drift from the leather by a centimetre or two.
 - Foot contact on bodies with other leg lengths is not measured; `oglc-gait` measures it.
 - Sliders at the extremes of the detail range distort the mesh.
+- Painted swimwear: a figure with nothing worn has trunks (male skin) or trunks and a top (female skin) painted
+  into its skin picture, with a jagged edge.
 - The editor has no undo, save, presets or randomise.
