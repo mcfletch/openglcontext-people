@@ -19,15 +19,18 @@ from .clothing import AssetPack, Garment
 from .clothing import catalogue as plain_catalogue
 from .materials import DYES, cloth_texture
 from .shells import front_panel, ring_path
-from .tailoring import attachment, cut_at, lace_up, tube
+from .tailoring import attachment, cut_at, cut_below, keep_triangles, lace_up, tube
 
 __all__ = [
+    'APRONS',
     'BOOT_HEIGHTS',
     'OUTFITS',
     'RECIPES',
+    'Apron',
     'Boots',
     'Dyed',
     'Recipe',
+    'Vest',
     'catalogue',
     'neutral_body',
     'tint',
@@ -167,7 +170,7 @@ APRONS = {
     'smith': (
         [(0.80, 0.16), (0.70, 0.18), (0.58, 0.20), (0.40, 0.22), (0.22, 0.23)],
         (0.74, 0.58),
-        0.016,
+        0.026,
         True,
         0.60,
     ),
@@ -237,6 +240,62 @@ class Apron(Recipe):
         return [panel, replace(straps, fabric=self.fabric)]
 
 
+@dataclass(frozen=True)
+class Vest(Recipe):
+    """A sleeveless, open-fronted vest cut from a plain shirt, in one cloth, standing clear of what is worn under it.
+
+    The sleeves are cut away at the shoulder (a torso is 0.105 of the body's height to a side), the front is
+    opened in a V from the neck to just above the hem, and the shirt is cut off at ``hem``, a share of the
+    body's height. ``clearance`` is how far it stands off the body, for the shirt or blouse beneath.
+    """
+
+    base: str
+    fabric: str
+    dye: str
+    hem: float = 0.54
+    clearance: float = 0.022
+    slot: str = 'over'
+
+    def build(
+        self,
+        pack: AssetPack,
+        neutral: np.ndarray,
+        level: str | None = None,
+        body: Garment | None = None,
+        under: Sequence[Garment] = (),
+    ) -> list[Garment]:
+        garment = Garment.load(pack, 'top', self.base)
+        height = float(neutral[:, 1].max())
+        hem = self.hem * height
+        fitted = garment.fit(neutral)
+        corners = fitted[garment.mesh.base_triangles]
+        centres = corners.mean(axis=1)
+        top = float(fitted[:, 1].max())
+        opening = 0.010 + 0.052 * np.clip((centres[:, 1] - hem) / max(top - hem, 1e-9), 0.0, 1.0)
+        keep = (
+            (np.abs(corners[:, :, 0]).max(axis=1) <= 0.105 * height)
+            & (centres[:, 1] > hem - 0.03)
+            & ~((np.abs(centres[:, 0]) < opening) & (centres[:, 2] > 0.0) & (centres[:, 1] < top - 0.05))
+        )
+        vest = cut_below(keep_triangles(garment, keep), neutral, hem)
+        return [
+            replace(
+                vest,
+                texture=cloth_texture(self.fabric, self.dye),
+                colour=(1.0, 1.0, 1.0),
+                transparent=False,
+                fabric=self.fabric,
+                lift=self.clearance,
+                ceiling=None,
+                slot=self.slot,
+            )
+        ]
+
+
+def _vests(fabric: str, *dyes: str) -> dict[str, Recipe]:
+    return {'vest_%s_%s' % (fabric, dye): Vest('elvs_crude_t-shirt_male', fabric, dye) for dye in dyes}
+
+
 def _aprons(style: str, fabric: str, *dyes: str) -> dict[str, Recipe]:
     return {'apron_%s_%s_%s' % (style, fabric, dye): Apron(style, fabric, dye) for dye in dyes}
 
@@ -286,6 +345,15 @@ RECIPES: dict[str, Recipe] = {
         'madder',
         'woad',
     ),
+    **_dyed('top', 'punkduck_lace_up_blouse', 'laceup', 'linen', 'bleached', 'undyed', 'madder', 'black'),
+    **_dyed('top', 'punkduck_lace_up_blouse', 'laceup', 'cotton', 'bleached', 'woad', 'madder'),
+    **_dyed(
+        'bottom', 'toigo_harem_pants', 'pantaloons', 'cotton', 'bleached', 'madder', 'woad', 'black', 'ochre'
+    ),
+    **_dyed('bottom', 'toigo_harem_pants', 'pantaloons', 'silk', 'madder', 'tyrian', 'indigo', 'black'),
+    **_vests('fleece', 'undyed', 'bleached'),
+    **_vests('leather', 'walnut', 'black', 'ochre'),
+    **_vests('wool', 'walnut', 'grey', 'woad', 'madder', 'lichen'),
     **_aprons('bib', 'linen', 'bleached', 'undyed'),
     **_aprons('bib', 'cotton', 'bleached', 'woad'),
     **_aprons('smith', 'leather', 'walnut', 'black', 'ochre'),
@@ -307,13 +375,20 @@ OUTFITS: dict[str, dict[str, str]] = {
         'shoes': 'rehmanpolanski_viking_boots',
         'hat': 'cap_wool_grey',
     },
+    'shepherd': {
+        'top': 'tunic_wool_lichen',
+        'bottom': 'workpants_wool_walnut',
+        'over': 'vest_fleece_undyed',
+        'shoes': 'rehmanpolanski_viking_boots',
+        'hat': 'cap_wool_walnut',
+    },
     'farmhand': {
         'top': 'tunic_linen_undyed',
         'bottom': 'breeches_wool_walnut',
         'shoes': 'rehmanpolanski_viking_boots',
         'hat': 'beanie_knit_walnut',
     },
-    'shepherd': {
+    'drover': {
         'top': 'tunic_wool_lichen',
         'bottom': 'workpants_wool_walnut',
         'over': 'coat_wool_walnut',
@@ -338,6 +413,43 @@ OUTFITS: dict[str, dict[str, str]] = {
         'shoes': 'ankle_boots_female_brown',
     },
     'monk': {'outfit': 'donitz_monk_robe', 'hat': 'donitz_monk_robe_hood'},
+    'barmaid': {
+        'top': 'laceup_linen_bleached',
+        'bottom': 'skirt_wool_woad',
+        'over': 'apron_waist_linen_undyed',
+        'shoes': 'ankle_boots_female_brown',
+    },
+    'pirate': {
+        'top': 'laceup_linen_undyed',
+        'bottom': 'pantaloons_cotton_madder',
+        'over': 'vest_leather_walnut',
+        'shoes': 'rehmanpolanski_viking_boots',
+    },
+    'thief': {
+        'top': 'laceup_linen_black',
+        'bottom': 'pantaloons_cotton_black',
+        'shoes': 'ankle_boots_male_black',
+        'hat': 'donitz_monk_robe_hood',
+    },
+    'smith': {
+        'top': 'tunic_linen_undyed',
+        'bottom': 'breeches_wool_walnut',
+        'over': 'apron_smith_leather_walnut',
+        'shoes': 'rehmanpolanski_viking_boots',
+    },
+    'baker': {
+        'top': 'tunic_linen_bleached',
+        'bottom': 'workpants_linen_bleached',
+        'over': 'apron_bib_cotton_bleached',
+        'shoes': 'ankle_boots_male_brown',
+        'hat': 'cap_wool_grey',
+    },
+    'shepherdess': {
+        'top': 'blouse_linen_undyed',
+        'bottom': 'skirt_wool_lichen',
+        'over': 'vest_fleece_undyed',
+        'shoes': 'ankle_boots_female_brown',
+    },
 }
 
 

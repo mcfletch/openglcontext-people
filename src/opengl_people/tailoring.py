@@ -21,6 +21,7 @@ __all__ = [
     'bind_points',
     'closest_triangles',
     'cut_at',
+    'cut_below',
     'keep_triangles',
     'lace_up',
     'rim_height',
@@ -47,6 +48,22 @@ def cut_at(garment: Garment, neutral: np.ndarray, top: float) -> Garment:
     moved = replace(garment, offsets=offsets)
     cut = keep_triangles(moved, ~above[garment.mesh.source][garment.mesh.triangles].all(axis=1))
     return replace(cut, ceiling=rim_height(cut, neutral))
+
+
+def cut_below(garment: Garment, neutral: np.ndarray, bottom: float) -> Garment:
+    """The garment with everything below height ``bottom`` (metres on the neutral body) cut away.
+
+    Vertices below the plane are moved onto it, so the hem is a level edge whatever the garment's rings
+    were; triangles wholly below the plane are dropped. The vertices keep their binding, so the cut follows
+    any body the garment is fitted to.
+    """
+    fitted = garment.fit(neutral)
+    below = fitted[:, 1] < bottom
+    factor = garment.scale_factors(neutral)
+    offsets = garment.offsets.copy()
+    offsets[below, 1] += (bottom - fitted[below, 1]) / (METRES_PER_UNIT * factor[1])
+    moved = replace(garment, offsets=offsets)
+    return keep_triangles(moved, ~below[garment.mesh.source][garment.mesh.triangles].all(axis=1))
 
 
 def keep_triangles(garment: Garment, keep: np.ndarray) -> Garment:
@@ -149,7 +166,7 @@ def closest_triangles(
 
 
 def bind_points(
-    garment: Garment, neutral: np.ndarray, points: np.ndarray
+    garment: Garment, neutral: np.ndarray, points: np.ndarray, hold: np.ndarray | None = None
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Anchors, weights and offsets that put ``points`` (metres, neutral body) on any body ``garment`` fits.
 
@@ -157,11 +174,14 @@ def bind_points(
     that triangle's three vertices are bound to, with their weights combined by the point's barycentric
     weights, and the offset that reproduces the point exactly on the neutral body. A point on the
     garment's surface therefore moves with the garment on every body, as the garment's own vertices do.
-    The result is three times as wide as the garment's own binding.
+    The result is three times as wide as the garment's own binding. ``hold`` is where each point is bound
+    to the garment, ``points`` by default: a point bound at a place other than its own moves with that place,
+    as cloth hanging from the waist moves with the waist and not with the legs it falls past.
     """
     triangles = garment.mesh.base_triangles
     fitted = garment.fit(neutral)
-    chosen, weights = closest_triangles(points, fitted, triangles)
+    held = points if hold is None else hold
+    chosen, weights = closest_triangles(held, fitted, triangles)
     corners = triangles[chosen]
     anchors = garment.anchors[corners].reshape(len(points), -1)
     combined = (garment.weights[corners] * weights[:, :, None]).reshape(len(points), -1)
@@ -179,14 +199,16 @@ def attachment(
     triangles: np.ndarray,
     colour: tuple[float, float, float] = (1.0, 1.0, 1.0),
     slot: str | None = None,
+    hold: np.ndarray | None = None,
 ) -> Garment:
     """A garment of its own made of ``triangles`` over ``positions`` (neutral body, metres), worn with ``base``.
 
     It takes ``base``'s licence and author, since it is made to fit that garment, and its own
     ``colour`` as the base colour of its material. ``slot`` is the slot it is worn in, ``base``'s by default;
-    it is never drawn with the skin picture.
+    it is never drawn with the skin picture. ``hold`` is where each position is bound to ``base``
+    (see ``bind_points``).
     """
-    anchors, weights, offsets = bind_points(base, neutral, positions)
+    anchors, weights, offsets = bind_points(base, neutral, positions, hold)
     triangles = np.asarray(triangles)
     mesh = GroupMesh(
         name,

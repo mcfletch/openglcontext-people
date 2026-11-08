@@ -51,6 +51,7 @@ SLOTS: dict[str, tuple[str, list[str]]] = {
     'top': (
         'clothes',
         [
+            'punkduck_lace_up_blouse',
             'elvs_ruffle_sleeve_peasant_blouse_1',
             'rehmanpolanski_viking_tunic',
             'toigo_fisherman_sweater',
@@ -173,6 +174,9 @@ EXTRA_PACKS = (
     'dress01_cc0.zip',
     'skirts01_cc0.zip',
     'pants01_cc0.zip',
+    'shirts02_ccby.zip',
+    'hats02_cc0.zip',
+    'hats04_cc-by.zip',
     'shirts01_cc0.zip',
     'hats01_cc0.zip',
     'shirts03_ccby.zip',

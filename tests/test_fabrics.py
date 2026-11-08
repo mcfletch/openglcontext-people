@@ -247,3 +247,49 @@ def test_an_apron_worn_over_a_skirt_and_blouse_dresses_the_figure_inside_the_bud
     )
     assert any(part.name.startswith('apron') for part in figure.parts)
     assert sum(len(part.triangles) for part in figure.parts) <= 10_000 * 1.05
+
+
+# -- vests --------------------------------------------------------------------
+from opengl_people.wardrobe import Vest  # noqa: E402
+
+
+@pytest.fixture
+def vest(figure):
+    recipe = RECIPES['vest_fleece_undyed']
+    if not figure.pack.has('clothes/%s/%s.mhclo' % (recipe.base, recipe.base)):
+        pytest.skip('the shirt it is cut from is not installed')
+    return recipe.build(figure.pack, figure.neutral(), 'high', figure.skin_garment('body'))[0]
+
+
+def test_a_vest_has_no_sleeves_and_stays_inside_the_width_of_the_torso(figure, vest):
+    neutral = figure.neutral()
+    height = neutral[:, 1].max()
+    assert np.abs(vest.fit(neutral)[:, 0]).max() < 0.105 * height + 0.03
+
+
+def test_a_vest_is_open_at_the_front_and_ends_at_the_hip(figure, vest):
+    neutral = figure.neutral()
+    height = neutral[:, 1].max()
+    fitted = vest.fit(neutral)
+    assert fitted[:, 1].min() == pytest.approx(RECIPES['vest_fleece_undyed'].hem * height, abs=0.02)
+    centres = fitted[vest.mesh.base_triangles].mean(axis=1)
+    front_middle = (
+        (np.abs(centres[:, 0]) < 0.006) & (centres[:, 2] > 0.0) & (centres[:, 1] > fitted[:, 1].min() + 0.06)
+    )
+    assert not front_middle.any()
+
+
+def test_a_vest_is_a_garment_over_the_others_in_fleece_standing_clear_of_them(vest):
+    assert vest.slot == 'over' and vest.fabric == 'fleece' and vest.lift >= 0.015
+    assert vest.texture is not None and finish_of(vest).roughness >= 0.9
+
+
+def test_a_vest_is_lighter_than_the_shirt_it_is_cut_from(figure, vest, pack):
+    base = Garment.load(pack, 'top', RECIPES['vest_fleece_undyed'].base)
+    assert len(vest.mesh.triangles) < len(base.mesh.triangles) * 0.85
+
+
+def test_the_vests_are_offered_in_fleece_leather_and_wool():
+    kinds = {name.split('_')[1] for name in RECIPES if name.startswith('vest_')}
+    assert {'fleece', 'leather', 'wool'} <= kinds
+    assert all(isinstance(recipe, Vest) for name, recipe in RECIPES.items() if name.startswith('vest_'))

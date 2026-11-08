@@ -125,3 +125,14 @@ def test_a_panel_stands_clear_of_folds_that_fall_between_its_vertices(figure, bo
     seen = ~np.isnan(z_under)
     assert seen.sum() > 10
     assert (middles[seen, 2] >= z_under[seen] - 0.002).all()
+
+
+def test_cloth_that_hangs_is_bound_to_the_body_where_it_starts_to_hang_not_to_the_legs(figure, body):
+    neutral = figure.neutral()
+    panel = front_panel(body, neutral, ROWS, rows=12, columns=7, name='panel', hang=(1.0, 0.7))
+    heights = neutral[panel.anchors][:, :, 1]
+    rows = np.repeat(np.linspace(ROWS[0][0], ROWS[-1][0], 12), 7)
+    hanging = rows < 0.9
+    assert hanging.any()
+    assert heights[hanging].min() > 0.85
+    assert panel.fit(neutral)[:, 1].min() == pytest.approx(ROWS[-1][0], abs=0.01)

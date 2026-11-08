@@ -16,7 +16,10 @@ import numpy as np
 from .clothing import Garment
 from .tailoring import attachment, surface_z
 
-__all__ = ['front_panel', 'ring_path']
+__all__ = ['HIP_LINE', 'front_panel', 'ring_path']
+
+#: The height of the hips as a share of the body's height: cloth hanging below it is bound to the body there.
+HIP_LINE = 0.55
 
 
 def _smooth(values: np.ndarray) -> np.ndarray:
@@ -101,7 +104,10 @@ def front_panel(
         for c in range(columns - 1)
     ]
     triangles = np.array([t for a, b, c, d in cells for t in ((a, b, c), (a, c, d))])
-    made = attachment(body, neutral, name, positions, triangles, slot=slot)
+    # Cloth that hangs moves with the body at the hips, not with the legs it falls past.
+    held = positions.copy()
+    held[:, 1] = np.maximum(held[:, 1], min(start, HIP_LINE * float(surface[:, 1].max())))
+    made = attachment(body, neutral, name, positions, triangles, slot=slot, hold=held)
     u = (positions[:, 0] + uv_scale / 2.0) / uv_scale
     v = (positions[:, 1] - bottom) / uv_scale
     uv = np.column_stack([u, v]).astype(np.float32)

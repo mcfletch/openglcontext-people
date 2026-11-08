@@ -20,6 +20,11 @@
 - Peasant garb: top, bottom and over slots; plain woven fabrics and period dyes (`Dyed` recipes); eight outfit presets; a Preset control and `preset=`.
 - Leather ankle boots, tunics, skirts, shifts, blouse, apron, coat, cap, beanie and trousers in dyed cloth from the CC0 and CC-BY packs.
 - Underwear is painted into the skin only where nothing is worn over it, top and shorts apart.
+- Aprons made from the body (`apron_bib_*`, `apron_smith_*`, `apron_waist_*`): a grid of 14 by 9 vertices at `high`, 6 by 5 at
+  `medium`, with neck and waist straps; cloth that hangs is bound to the body at the hips.
+- Lace-up blouses (`laceup_*`), balloon pantaloons (`pantaloons_*`) and sleeveless vests in fleece, leather and wool (`vest_*`).
+- Presets `barmaid`, `pirate`, `thief`, `smith`, `baker` and `shepherdess`; `shepherd` wears a fleece vest.
+- `tailoring.cut_below` cuts a garment off at a height with a level hem.
 - Cloth past the hem of a garment worn over it is not hidden under it.
 - The body takes the triangles the other parts leave of a level's budget.
 - `opengl-people`, `opengl-people-fetch` and `oglc-people-editor`.

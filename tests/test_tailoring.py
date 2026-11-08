@@ -12,6 +12,7 @@ from opengl_people.tailoring import (
     bind_points,
     closest_triangles,
     cut_at,
+    cut_below,
     lace_up,
     surface_z,
     tube,
@@ -61,6 +62,23 @@ def test_cut_at_flattens_the_top_onto_a_plane_and_drops_what_is_above_it():
     assert fitted[:, 1].min() == pytest.approx(0.0)
     assert len(cut.mesh.source) < len(garment.mesh.source)
     assert cut.mesh.triangles.max() < len(cut.mesh.source)
+
+
+def test_cut_below_flattens_the_bottom_onto_a_plane_and_drops_what_is_under_it():
+    garment = sleeve()
+    cut = cut_below(garment, BASE, 0.4)
+    fitted = cut.fit(BASE)
+    assert fitted[:, 1].min() == pytest.approx(0.4)
+    assert fitted[:, 1].max() == pytest.approx(garment.fit(BASE)[:, 1].max())
+    assert len(cut.mesh.source) < len(garment.mesh.source)
+    assert cut.mesh.triangles.max() < len(cut.mesh.source)
+
+
+def test_cut_below_leaves_a_garment_above_the_plane_as_it_was():
+    garment = sleeve()
+    cut = cut_below(garment, BASE, -5.0)
+    np.testing.assert_allclose(cut.fit(BASE), garment.fit(BASE))
+    assert len(cut.mesh.triangles) == len(garment.mesh.triangles)
 
 
 def test_cut_at_leaves_a_garment_below_the_plane_as_it_was():

@@ -99,10 +99,10 @@ AMD integrated GPU, hidden GLFW window.
 - A garment hides body triangles that have a deleted vertex, which leaves thin skin lines at some hems
   and at the neck.
 - Peasant garb: `--set preset=peasant_man` (or `farmhand`, `shepherd`, `peasant_woman`, `village_woman`, `townswoman`,
-  `bodice_and_skirt`, `monk`). A slot named after the preset overrides it. Each garment of a preset is a `Dyed` recipe or a
+  `bodice_and_skirt`, `monk`, `barmaid`, `pirate`, `thief`, `smith`, `baker`, `shepherdess`). A slot named after the preset overrides it. Each garment of a preset is a `Dyed` recipe or a
   pack garment (CC0, or CC-BY with its credit in the exported file).
-- The apron (`elvs_ladies_apron`, 54,000 triangles of thin sheets) reduces poorly: at `high` its edges are ragged and at `medium`
-  it falls apart.
+- Under a vest the shirt is trimmed along the vest's edges, which leaves a toothed hem where the shirt shows below it.
+- Aprons hang from the hips; with legs far from the rest pose a trouser leg can come through the hem of one.
 - Hair is MakeHuman's hair meshes: bob01 has 8,474 triangles and braid01 5,518, and they fall apart under reduction, so at `high` hair
   is reduced only to 4 mm of deviation. At `medium` it is not drawn: the skin under it is painted in its colour, and its length
   is lost.
