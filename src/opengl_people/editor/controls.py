@@ -12,7 +12,8 @@ from __future__ import annotations
 from vrml import field, node
 
 from ..bodyshape import DETAILS, Macros
-from ..clothing import SLOTS, catalogue
+from ..clothing import SLOTS
+from ..wardrobe import catalogue
 
 __all__ = ['PersonControls', 'PAGES']
 

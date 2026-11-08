@@ -81,8 +81,13 @@ def export_glb(
     inverse = np.tile(np.eye(4), (count, 1, 1))
     inverse[:, 3, :3] = -figure.heads  # column-major translation of the inverse bind
     skin_index = build.accessor(inverse.reshape(count, 16), FLOAT, 'MAT4')
+    credits = figure.credits()
+    asset: dict = {'version': '2.0', 'generator': 'opengl_people'}
+    if credits:
+        asset['copyright'] = 'Clothing: ' + '; '.join(credits)
+        asset['extras'] = {'credits': credits}
     gltf: dict = {
-        'asset': {'version': '2.0', 'generator': 'opengl_people'},
+        'asset': asset,
         'skins': [{'joints': list(range(count)), 'inverseBindMatrices': skin_index, 'skeleton': 0}],
     }
     images: list[dict] = []

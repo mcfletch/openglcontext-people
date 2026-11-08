@@ -43,7 +43,7 @@ every slider to its default; Export .glb writes `person.glb` in the working dire
 
 `--set name=value,...` starts from values; the names are the slider keys in
 `editor/controls.py` (`nose_hump_decr_incr=0.8`, `hair=long01`, `clip=Sprint_Loop`). `--page`,
-`--zoom` and `--focus` choose the tab and the camera.
+`--zoom`, `--focus` and `--turn` choose the tab and the camera.
 
 ## Modules
 
@@ -55,6 +55,8 @@ every slider to its default; Export .glb writes `person.glb` in the working dire
 | `clips` | Keyed rotations and translations per bone, sampled for any body; the hips' travel is scaled by the ratio of hip heights |
 | `motion` | The 43 Quaternius clips retargeted onto the rig once, and cached as `.npz`. Needs the engine |
 | `figure` | A shaped, dressed, posed figure as arrays: parts with rest positions, normals, influences and triangles. No GL |
+| `tailoring` | Changes a garment to order: `cut_at` trims it at a height (vertices above the plane are moved onto it, so the rim is clean), `bind_points` and `attachment` bind geometry made on the neutral body to the base mesh through a garment's own anchors, `tube` and `lace_up` make cords and laces |
+| `wardrobe` | Recipes: `Boots` takes a base boot from the packs, cuts it to a named height, tints its leather and laces it. `catalogue` lists the pack's garments and the recipes whose base boot is installed |
 | `skins` | Skin pictures by age band, dominant ancestry and gender; shorts and a chest band painted into the skin of an unclothed figure |
 | `export` | A figure as a skinned `.glb` with its textures and clips |
 | `generate` | `opengl-people`: the same figure as a file, with no window |
@@ -83,7 +85,9 @@ AMD integrated GPU, hidden GLFW window.
 - A hat does not trim the hair under it.
 - A garment hides body triangles that have a deleted vertex, which leaves thin skin lines at some hems
   and at the neck.
-- Garments have no colour variants.
+- Garments other than boots have no colour variants.
+- Laces are bound to the nearest boot vertex, so on a body very unlike the one a recipe is built on (a
+  child, say) they drift from the leather by a centimetre or two.
 - Foot contact on bodies with other leg lengths is not measured; `oglc-gait` measures it.
 - Sliders at the extremes of the detail range distort the mesh.
 - The editor has no undo, save, presets or randomise.

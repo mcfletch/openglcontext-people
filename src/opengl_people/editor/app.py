@@ -38,7 +38,7 @@ from OpenGLContext.ui.panel import Panel
 from OpenGLContext.ui.widgets import Button, Label, Separator
 
 from ..bodyshape import Macros, Shaper
-from ..clothing import SLOTS, AssetPack, default_pack
+from ..clothing import AssetPack, default_pack
 from ..export import export_glb
 from ..figure import Figure, Part
 from ..generate import parse_values
@@ -46,6 +46,7 @@ from ..motion import load_or_retarget
 from ..paths import cache_directory, write_atomic
 from ..rigging import Rig
 from ..skins import SkinLibrary, swimwear_mask
+from ..wardrobe import catalogue
 from .controls import PAGES, PersonControls
 
 #: Seconds for one turn of the turntable.
@@ -97,6 +98,8 @@ class PeopleEditor(Context):
     FRAMING = np.array([-0.5, 0.0, 2.5])
     start: dict[str, Any] = {}
     start_page = 'Basics'
+    #: Degrees the figure is turned at the start.
+    start_turn = 0.0
     data: Path | None = None
     pack: Path | None = None
 
@@ -121,7 +124,7 @@ class PeopleEditor(Context):
         self.shown: tuple | None = None
         self.worn: dict[str, str] | None = None
         self.skin_folder = ''
-        self.turned = 0.0
+        self.turned = self.start_turn
         self.grabbed: tuple[float, float] | None = None
         self.figure_height = 1.7
         self.clock = 0.0
@@ -155,6 +158,7 @@ class PeopleEditor(Context):
         self._rebuild_sidebar()
         self.overlays.push(self.sidebar)
         self._apply()
+        self._turn()
         # Bound methods: handlers are held weakly, so a lambda would be collected at once.
         self.addEventHandler('mousebutton', button=0, state=1, function=self.OnGrab)
         self.addEventHandler('mousebutton', button=0, state=0, function=self.OnLetGo)
@@ -173,9 +177,9 @@ class PeopleEditor(Context):
     def _preload(self) -> None:
         self.shaper.preload()
         self.skins.preload()
-        for slot, (_, names) in SLOTS.items():
-            for name in names:
-                self.figure.garment(slot, name)
+        for slot, names in catalogue(self.figure.pack).items():
+            for name in names[1:]:
+                self.figure.pieces(slot, name)
         self.preloaded.set()
         self.shown = None
 
@@ -367,6 +371,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument('--pack', type=Path, help='the MakeHuman system-assets archive')
     parser.add_argument('--page', default='Basics', choices=list(PAGES), help='the tab to open on')
     parser.add_argument('--focus', type=float, default=0.5, help='height the camera looks at, 0 to 1')
+    parser.add_argument('--turn', type=float, default=0.0, help='degrees to turn the figure at the start')
     parser.add_argument('--zoom', type=float, default=1.0, help='camera distance factor')
     options = parser.parse_args(argv)
     PeopleEditor.start = parse_values(options.set)
@@ -375,4 +380,5 @@ def main(argv: list[str] | None = None) -> None:
     PeopleEditor.zoom = options.zoom
     PeopleEditor.focus = options.focus
     PeopleEditor.start_page = options.page
+    PeopleEditor.start_turn = options.turn
     PeopleEditor.ContextMainLoop(size=(1280, 800), title='People editor')

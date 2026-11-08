@@ -83,6 +83,11 @@ SLOTS: dict[str, tuple[str, list[str]]] = {
             'culturalibre_heroine_boots_3',
             'culturalibre_heroine_boots_4',
             'culturalibre_male_boots',
+            'punkduck_medieval_boots',
+            'punkduck_riding_boots',
+            'madmanny_tight_leather_boots',
+            'punkduck_female_knee_boots',
+            'punkduck_female_half-boots',
             'cortu_floppy_overknee_shoes',
             'toigo_ankle_boots_female',
             'toigo_ankle_boots_male',
@@ -108,7 +113,7 @@ def default_pack() -> Path:
 
 
 #: Further archives of the MakeHuman asset packs the catalogue draws on, read after the system assets.
-EXTRA_PACKS = ('shoes01_cc0.zip',)
+EXTRA_PACKS = ('shoes01_cc0.zip', 'shoes03_ccby.zip')
 
 
 def default_extras() -> list[Path]:
@@ -201,27 +206,35 @@ class LicenceError(ValueError):
     """A garment's own header names a licence this package does not accept."""
 
 
-_LICENCE = re.compile(r'\b(CC[- ]?0|CC[- ]BY(?:[- ]SA)?|AGPL ?3?|LGPL ?3?|GPL ?3?)\b', re.IGNORECASE)
+_LICENCE = re.compile(
+    r'\b(CC[-_ ]?0|CC[-_ ]BY(?:[-_ ]SA)?|AGPL ?3?|LGPL ?3?|GPL ?3?)(?![A-Za-z0-9])', re.IGNORECASE
+)
+
+#: What a garment may be licensed under: public domain, or credit to the author.
+ACCEPTED = ('cc0', 'cc-by')
 
 
 def _canonical(name: str) -> str:
     """A licence name as ``cc0``, ``cc-by``, ``agpl3``: lower case, no stray spaces, ``CC-0`` as ``cc0``."""
     name = name.lower()
     if name.startswith('cc'):
-        name = name.replace(' ', '-')
+        name = name.replace(' ', '-').replace('_', '-')
         return 'cc0' if name in ('cc0', 'cc-0') else name
     return name.replace(' ', '')
 
 
 def licence_of(lines: list[str]) -> str:
-    """The licence a ``.mhclo`` file declares (``cc0``, ``agpl3``), or ``unknown``.
+    """The licence a ``.mhclo`` file declares (``cc0``, ``cc-by``, ``agpl3``), or ``unknown``.
 
-    A ``license`` line says it; failing that, the first licence named in the header comments.
+    A ``license`` line says it, as a keyword or in the header comments; failing that, the first
+    licence named in the header comments. The version of a Creative Commons licence is not part of
+    the answer.
     """
     for line in lines:
-        tokens = line.split()
-        if len(tokens) >= 2 and tokens[0] == 'license':
-            return _canonical(tokens[1])
+        words = line.lstrip('# ').split(None, 1)
+        found = _LICENCE.search(words[1]) if len(words) == 2 and words[0] == 'license' else None
+        if found:
+            return _canonical(found.group(1))
     for line in lines:
         found = _LICENCE.search(line) if line.startswith('#') else None
         if found:
@@ -250,8 +263,13 @@ class Garment:
     author: str = ''
     #: The base colour when there is no picture: the material's ``diffuseColor``.
     colour: tuple[float, float, float] = (1.0, 1.0, 1.0)
-    #: ``cc0``, or the licence the file names; ``load`` refuses any that is not allowed.
+    #: ``cc0`` or ``cc-by``; ``load`` refuses any other.
     licence: str = 'unknown'
+    #: The pack garment this one is, or was made from; what a credit line names.
+    source: str = ''
+    #: A height on the neutral body above which no body triangle is hidden: the lowest point of a
+    #: cut garment's rim, so that the skin shows right up to it.
+    ceiling: float | None = None
 
     # -- reading -------------------------------------------------------------
     @classmethod
@@ -261,12 +279,12 @@ class Garment:
         slot: str,
         name: str,
         texture_size: int = 1024,
-        allowed: tuple[str, ...] = ('cc0',),
+        allowed: tuple[str, ...] = ACCEPTED,
     ) -> Garment:
         """Read a garment, refusing one whose own header names a licence not in ``allowed``.
 
-        The licence is read from the file, not from the pack's page: a pack sold as CC0 can hold
-        files that say AGPL3, and those are refused with ``LicenceError``.
+        The licence is read from the file, not from the pack's page: a pack listed as CC0 or CC-BY
+        can hold files that say AGPL3, and those are refused with ``LicenceError``.
         """
         folder = '%s/%s' % (SLOTS[slot][0], name)
         lines = pack.read('%s/%s.mhclo' % (folder, name)).decode('utf-8').splitlines()
@@ -365,22 +383,42 @@ class Garment:
             author,
             colour if texture is None else (1.0, 1.0, 1.0),
             licence,
+            name,
         )
 
+    @property
+    def credit(self) -> str:
+        """The credit line this garment's licence asks for, or an empty string when it asks for none."""
+        if self.licence != 'cc-by':
+            return ''
+        return '%s by %s (CC BY)' % (self.source or self.name, self.author or 'an unnamed author')
+
     # -- fitting -------------------------------------------------------------
-    def fit(self, positions: np.ndarray) -> np.ndarray:
-        """The garment's vertices, in metres, on a body whose base-mesh positions (metres) are given."""
+    def scale_factors(self, positions: np.ndarray) -> np.ndarray:
+        """Per axis, how far apart the garment's two reference vertices are on this body against the
+        distance it was authored for."""
         factor = np.empty(3)
         for axis, (a, b, reference) in enumerate(self.scales):
             factor[axis] = abs(positions[a, axis] - positions[b, axis]) / (reference * METRES_PER_UNIT)
-        bound = (positions[self.anchors] * self.weights[:, :, None]).sum(axis=1)
-        return bound + self.offsets * METRES_PER_UNIT * factor
+        return factor
 
-    def hidden_body_triangles(self, body: GroupMesh) -> np.ndarray:
-        """A mask over the body's triangles: True where a deleted vertex is a corner."""
+    def fit(self, positions: np.ndarray) -> np.ndarray:
+        """The garment's vertices, in metres, on a body whose base-mesh positions (metres) are given."""
+        bound = (positions[self.anchors] * self.weights[:, :, None]).sum(axis=1)
+        return bound + self.offsets * METRES_PER_UNIT * self.scale_factors(positions)
+
+    def hidden_body_triangles(self, body: GroupMesh, neutral: np.ndarray | None = None) -> np.ndarray:
+        """A mask over the body's triangles: True where a deleted vertex is a corner.
+
+        With a ``ceiling`` and the neutral body's positions, a triangle that reaches above the
+        ceiling stays, so no gap is left over the rim of a garment.
+        """
         gone = np.zeros(int(body.base_triangles.max()) + 1, dtype=bool)
         gone[self.deleted[self.deleted < len(gone)]] = True
-        return gone[body.base_triangles].any(axis=1)
+        hidden = gone[body.base_triangles].any(axis=1)
+        if self.ceiling is not None and neutral is not None:
+            hidden &= neutral[body.base_triangles][:, :, 1].max(axis=1) <= self.ceiling
+        return hidden
 
     def influences(self, base_weights: np.ndarray, count: int = 4) -> tuple[np.ndarray, np.ndarray]:
         """Skin weights for the garment's vertices, the bound base vertices' weights blended.

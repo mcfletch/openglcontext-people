@@ -52,7 +52,7 @@ def test_suits_and_shoes_hide_the_body_under_them_and_hair_hides_nothing(shaper,
 
 
 def test_garment_skin_weights_are_normalised_and_follow_the_bound_bones(figure, rig):
-    garment = figure.garment('outfit', 'male_casualsuit01')
+    garment = figure.pieces('outfit', 'male_casualsuit01')[0]
     bones, weights = garment.influences(figure.weights)
     assert np.allclose(weights.sum(axis=1), 1.0, atol=1e-5)
     # The collar binds to the head and neck, the hem to the hips and spine.
@@ -70,6 +70,10 @@ HEADERS = {
         'cc0',
     ),
     'attribution required': (['# licensed CC BY 4.0'], 'cc-by'),
+    'a comment spelled with an underscore': (['# license CC_by'], 'cc-by'),
+    'a comment with a version': (['# license CC BY 4.0'], 'cc-by'),
+    'a comment with a different version': (['# license CC-BY 3.0'], 'cc-by'),
+    'share-alike is not plain attribution': (['# license CC-BY-SA 4.0'], 'cc-by-sa'),
     'nothing': (['name x', 'obj_file x.obj'], 'unknown'),
 }
 
@@ -119,10 +123,10 @@ def test_the_catalogue_offers_only_the_garments_the_archives_hold(tmp_path):
     assert offered['hat'] == ['none']
 
 
-def test_every_garment_the_catalogue_offers_is_cc0(pack):
+def test_every_garment_the_catalogue_offers_is_cc0_or_cc_by(pack):
     for slot, names in catalogue(pack).items():
         for name in names[1:]:
-            assert Garment.load(pack, slot, name, texture_size=8).licence == 'cc0', (slot, name)
+            assert Garment.load(pack, slot, name, texture_size=8).licence in ('cc0', 'cc-by'), (slot, name)
 
 
 def test_a_material_naming_a_missing_picture_gives_the_garment_its_diffuse_colour(tmp_path, shaper):
@@ -142,3 +146,26 @@ def test_a_material_naming_a_missing_picture_gives_the_garment_its_diffuse_colou
 
 def test_a_textured_garment_keeps_a_white_base_colour(pack):
     assert Garment.load(pack, 'outfit', 'male_casualsuit01', texture_size=8).colour == (1.0, 1.0, 1.0)
+
+
+def test_a_cc_by_garment_is_loaded_and_asks_for_its_authors_credit(tmp_path):
+    members = {
+        'clothes/boots/boots.mhclo': (
+            '# author punkduck\n# license CC BY 4.0\nobj_file boots.obj\n'
+            'x_scale 0 1 1.0\ny_scale 0 1 1.0\nz_scale 0 1 1.0\nverts 0\n 0 1 2 1.0 0.0 0.0 0.0 0.0 0.0\n'
+        ),
+        'clothes/boots/boots.obj': 'v 0 0 0\nvt 0 0\nvt 1 0\nvt 0 1\nf 1/1 1/2 1/3\n',
+    }
+    garment = Garment.load(AssetPack(make_archive(tmp_path, 'p.zip', members), extras=[]), 'shoes', 'boots')
+    assert garment.licence == 'cc-by'
+    assert garment.credit == 'boots by punkduck (CC BY)'
+
+
+def test_a_cc0_garment_asks_for_no_credit(pack):
+    assert Garment.load(pack, 'outfit', 'male_casualsuit01', texture_size=8).credit == ''
+
+
+def test_share_alike_is_refused_by_default(tmp_path):
+    path = make_archive(tmp_path, 'p.zip', {'clothes/boots/boots.mhclo': '# license CC-BY-SA 4.0\n'})
+    with pytest.raises(LicenceError, match='cc-by-sa'):
+        Garment.load(AssetPack(path, extras=[]), 'shoes', 'boots')
