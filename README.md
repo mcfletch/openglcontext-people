@@ -39,7 +39,7 @@ Two archives are read besides the fetched data:
 Left drag turns the figure; the wheel zooms; the camera re-frames when the height changes. The
 tabs are Basics (macro sliders and ancestry), Head, Face, Chest (breast size and firmness, and the
 shape of the breasts and nipples), Hips (gluteus size, projection and depth, hip and waist height,
-hip spread), Body, Outfit (hair, outfit, shoes, hat and the level of detail) and Animation (clip,
+hip spread), Body, Outfit (hair, outfit, shoes, hat, eye colour and the level of detail) and Animation (clip,
 playing, speed). Turntable spins the figure; Reset returns
 every slider to its default; Export .glb writes `person.glb` in the working directory.
 
@@ -60,7 +60,8 @@ every slider to its default; Export .glb writes `person.glb` in the working dire
 | `tailoring` | Changes a garment to order: `cut_at` trims it at a height (vertices above the plane are moved onto it, so the rim is clean), `bind_points` and `attachment` bind geometry made on the neutral body to the base mesh through a garment's own anchors, `tube` and `lace_up` make cords and laces |
 | `wardrobe` | Recipes: `Boots` takes a base boot from the packs, cuts it to a named height, tints its leather and laces it. `catalogue` lists the pack's garments and the recipes whose base boot is installed |
 | `lod` | Levels of detail: a triangle budget for a whole figure (`high` 10,000, `medium` 1,000), shared between its parts by surface area and importance, each part reduced with `opengl_decimate` and bound back to the base mesh through the surface it replaces |
-| `layering` | What a garment worn over another hides of it: boots over trousers, a hat over hair |
+| `layering` | What a garment worn over another hides of it: boots over trousers, a hat over hair. Trousers tucked into boots are cut at the boot's rim and bridged to the skin below it, so no gap shows |
+| `materials` | How a garment is shaded: matte hair with a soft sheen, glossy eyes, cloth by its file's shininess |
 | `skins` | Skin pictures by age band, dominant ancestry and gender; shorts and a chest band painted into the skin of an unclothed figure |
 | `export` | A figure as a skinned `.glb` with its textures and clips |
 | `generate` | `opengl-people`: the same figure as a file, with no window |
@@ -97,6 +98,12 @@ AMD integrated GPU, hidden GLFW window.
 - A garment hides body triangles that have a deleted vertex, which leaves thin skin lines at some hems
   and at the neck.
 - Garments other than boots have no colour variants.
+- Hair is MakeHuman's hair meshes: bob01 has 8,474 triangles and braid01 5,518, and they fall apart under reduction, so at `high` hair
+  is reduced only to 4 mm of deviation. At `medium` it is not drawn: the skin under it is painted in its colour, and its length
+  is lost.
+- The retargeted clips hold the trunk bones to the library's own turn from rest. `Idle_Loop` still turns the pelvis 14 degrees
+  and leans the trunk 12 degrees against the library's 7.
+- The unclothed figure's swimwear is painted into the skin only when no outfit is worn.
 - Laces are bound to the nearest boot vertex, so on a body very unlike the one a recipe is built on (a
   child, say) they drift from the leather by a centimetre or two.
 - Foot contact on bodies with other leg lengths is not measured; `oglc-gait` measures it.

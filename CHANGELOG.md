@@ -12,4 +12,9 @@
 - Layering: trousers are trimmed under boots and hair under a hat.
 - Breast size and firmness, breast, nipple, gluteus and hip sliders; a longer muscle range; linked ancestry sliders and blended skins.
 - Swimwear paint: the top only on female skins.
+- Eyes: the pack's eyeballs with an iris picture in nine colours (`eyes=`), in place of the base mesh's helper eyes.
+- Hair: matte with a sheen, lifted 3 mm off the scalp, reduced only to a deviation limit at `high`, painted on the scalp at `medium`.
+- Trousers tucked into boots are bridged to the skin below the boot's rim.
+- Retargeting holds the trunk bones to the library's turn from rest.
+- Swimwear is painted only when no outfit is worn.
 - `opengl-people`, `opengl-people-fetch` and `oglc-people-editor`.
