@@ -19,7 +19,7 @@ from .bodyshape import GroupMesh, Macros, Shaper, normals_of
 from .clips import Clips
 from .clothing import SLOTS, AssetPack, Garment
 from .layering import trimmed_under
-from .lod import LEVELS, allocate, reduce_garment, scalp_under, surface_area
+from .lod import LEVELS, Focus, allocate, reduce_garment, scalp_under, surface_area
 from .materials import mean_colour
 from .rigging import Pose, Rig
 from .wardrobe import RECIPES, neutral_body
@@ -32,6 +32,9 @@ FLOORS = {'body': 100, 'eye': 24, 'garment': 30}
 LAYERS = {'top': 0, 'bottom': 0, 'outfit': 0, 'hair': 0, 'over': 1, 'shoes': 1, 'hat': 1}
 #: The deviation, in metres, hair is reduced to at most at each level.
 HAIR_ERROR = {'high': 0.004, 'medium': 0.03}
+#: The deviation, in metres, any other garment is reduced to at most: below the count that reaches it a garment
+#: tears. A heavy outfit therefore takes more than its share of a level and the body, which can, takes less.
+GARMENT_ERROR = {'high': 0.004, 'medium': 0.012}
 #: An eye is kept whole where the budget is ten thousand: the iris is mapped over the sphere, and a
 #: reduced sphere smears it.
 EYE_KEPT_FROM = 5_000
@@ -188,7 +191,7 @@ class Figure:
         self.scalp_paint = []
         if level == 'medium':
             whole = self.skin_garment('body')
-            for garment in [garment for garment in entries if garment.slot == 'hair']:
+            for garment in [g for g in entries if g.slot == 'hair' and len(g.mesh.triangles)]:
                 self.scalp_paint.append((scalp_under(garment, whole, neutral), mean_colour(garment)))
             entries = [garment for garment in entries if garment.slot != 'hair']
         if level is not None:
@@ -259,13 +262,28 @@ class Figure:
         # the others leave.
         for garment in rest:
             if garment.name != 'body':
-                done[garment.name] = reduce_garment(garment, neutral, shares[garment.name])
+                done[garment.name] = reduce_garment(
+                    garment,
+                    neutral,
+                    shares[garment.name],
+                    None if garment.slot == 'eyes' else GARMENT_ERROR[level],
+                )
                 spent += len(done[garment.name].mesh.triangles)
         for garment in rest:
             if garment.name == 'body':
                 share = max(floors['body'], total - spent)
-                done['body'] = reduce_garment(garment, neutral, share)
+                done['body'] = reduce_garment(
+                    garment, neutral, share, focus=self._face_focus(entries, neutral)
+                )
         return [done.get(garment.name, garment) for garment in entries]
+
+    @staticmethod
+    def _face_focus(entries: list[Garment], neutral: np.ndarray) -> Focus | None:
+        """Where a reduction of the body takes care: the face, found from the eyes."""
+        eyes = next((garment for garment in entries if garment.slot == 'eyes'), None)
+        if eyes is None:
+            return None
+        return Focus(eyes.fit(neutral).mean(axis=0) + np.array([0.0, 0.0, -0.04]))
 
     @staticmethod
     def _floor(garment: Garment, total: int) -> int:

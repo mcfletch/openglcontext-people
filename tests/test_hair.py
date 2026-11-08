@@ -6,7 +6,7 @@ from PIL import Image
 
 from opengl_people.bodyshape import Macros
 from opengl_people.clothing import Garment
-from opengl_people.lod import reduce_garment, scalp_under
+from opengl_people.lod import LEVELS, SLACK, reduce_garment, scalp_under
 from opengl_people.materials import finish_of, mean_colour
 from opengl_people.skins import paint_scalp
 from opengl_people.tailoring import closest_triangles
@@ -89,7 +89,7 @@ def test_a_figure_at_high_keeps_its_hair_and_stays_in_its_budget(figure, name):
     available(figure.pack, name)
     figure.dress({**BARE, 'hair': name}, 'high')
     assert any(part.name == name for part in figure.parts)
-    assert sum(len(part.triangles) for part in figure.parts) <= 10_000
+    assert sum(len(part.triangles) for part in figure.parts) <= LEVELS['high'] * SLACK
 
 
 @pytest.mark.parametrize('name', ['bob01', 'braid01', 'long01', 'short04'])
@@ -97,7 +97,7 @@ def test_a_figure_at_medium_has_no_hair_mesh_and_stays_in_its_budget(figure, nam
     available(figure.pack, name)
     figure.dress({**BARE, 'hair': name}, 'medium')
     assert not any(part.name == name for part in figure.parts)
-    assert sum(len(part.triangles) for part in figure.parts) <= 1_000
+    assert sum(len(part.triangles) for part in figure.parts) <= LEVELS['medium'] * SLACK
     assert len(figure.scalp_paint) == 1
 
 
@@ -130,3 +130,12 @@ def test_paint_scalp_fills_the_masked_triangles_with_the_colour():
 def test_paint_scalp_with_no_paint_is_the_same_picture():
     picture = Image.new('RGB', (4, 4))
     assert paint_scalp(picture, np.zeros((3, 2), np.float32), np.zeros((0, 3), int), []) is picture
+
+
+@pytest.mark.parametrize('level', [None, 'high', 'medium'])
+def test_hair_wholly_under_a_hood_does_not_stop_a_figure_being_dressed(figure, level):
+    available(figure.pack, 'short04')
+    if not figure.pack.has('clothes/donitz_monk_robe_hood/donitz_monk_robe_hood.mhclo'):
+        pytest.skip('the hood is not installed')
+    figure.dress({**BARE, 'hair': 'short04', 'hat': 'donitz_monk_robe_hood'}, level)
+    assert figure.parts

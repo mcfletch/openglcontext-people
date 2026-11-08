@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from opengl_people.clothing import Garment
+from opengl_people.lod import LEVELS, SLACK
 from opengl_people.materials import DYES, FABRICS, cloth_texture, finish_of
 from opengl_people.wardrobe import RECIPES, Dyed, catalogue, neutral_body
 
@@ -124,7 +125,7 @@ def test_a_figure_in_each_outfit_is_dressed_and_inside_the_budget(figure, outfit
         if not available(figure.pack, slot, name):
             pytest.skip('%s is not installed' % name)
     figure.dress({**dict.fromkeys(SLOTS, 'none'), **worn}, level)
-    assert sum(len(part.triangles) for part in figure.parts) <= {'high': 10_000, 'medium': 1_000}[level]
+    assert sum(len(part.triangles) for part in figure.parts) <= LEVELS[level] * SLACK
     names = {part.garment.slot for part in figure.parts}
     assert set(worn) - {'hat'} <= names or level == 'medium'
 

@@ -10,7 +10,7 @@ the reduced garment follows every body the full one does.
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 import numpy as np
 from opengl_decimate import SimplifyOptions, simplify
@@ -19,7 +19,11 @@ from .bodyshape import GroupMesh
 from .clothing import Garment
 from .tailoring import bind_points, closest_triangles
 
-__all__ = ['LEVELS', 'allocate', 'reduce_garment', 'scalp_under', 'surface_area']
+__all__ = ['LEVELS', 'SLACK', 'Focus', 'allocate', 'reduce_garment', 'scalp_under', 'surface_area']
+
+#: How far over a level's total a figure may go: garments are kept to a deviation limit and a heavy outfit takes
+#: more than its share, the body giving up what it can.
+SLACK = 1.05
 
 #: Triangles for a whole figure at each level of detail: the body, eyes, hair and clothes together.
 #: Below ``medium`` a figure is a merged proxy or an impostor, not a reduction of the one it stands for.
@@ -69,8 +73,51 @@ def surface_area(positions: np.ndarray, triangles: np.ndarray) -> float:
     )
 
 
+@dataclass(frozen=True)
+class Focus:
+    """A place a reduction takes more care of: errors near it count ``gain`` times what they do elsewhere.
+
+    The reduction runs on positions warped radially about ``centre`` so that everything within ``inner``
+    metres is stretched by ``gain``, fading to none by ``outer``; the quadric errors that pick which
+    triangles go are measured there, and the result is carried back by the inverse. A face costs
+    triangles that a thigh does not.
+    """
+
+    centre: np.ndarray
+    gain: float = 3.0
+    inner: float = 0.11
+    outer: float = 0.22
+
+    def _table(self) -> tuple[np.ndarray, np.ndarray]:
+        radius = np.linspace(0.0, 4.0, 4001)
+        edge = np.clip((radius - self.inner) / (self.outer - self.inner), 0.0, 1.0)
+        slope = 1.0 + (self.gain - 1.0) * (1.0 - edge * edge * (3.0 - 2.0 * edge))
+        warped = np.concatenate([[0.0], np.cumsum((slope[1:] + slope[:-1]) / 2.0 * np.diff(radius))])
+        return radius, warped
+
+    def _carry(self, points: np.ndarray, source: np.ndarray, target: np.ndarray) -> np.ndarray:
+        offset = np.asarray(points, dtype=np.float64) - self.centre
+        radius = np.linalg.norm(offset, axis=1)
+        moved = np.interp(radius, source, target)
+        return self.centre + offset * (moved / np.maximum(radius, 1e-12))[:, None]
+
+    def warp(self, points: np.ndarray) -> np.ndarray:
+        """``points`` in the stretched space the reduction measures in."""
+        radius, warped = self._table()
+        return self._carry(points, radius, warped)
+
+    def unwarp(self, points: np.ndarray) -> np.ndarray:
+        """``points`` of the stretched space put back where they were."""
+        radius, warped = self._table()
+        return self._carry(points, warped, radius)
+
+
 def reduce_garment(
-    garment: Garment, neutral: np.ndarray, triangles: int, max_error: float | None = None
+    garment: Garment,
+    neutral: np.ndarray,
+    triangles: int,
+    max_error: float | None = None,
+    focus: Focus | None = None,
 ) -> Garment:
     """The garment brought down to about ``triangles``, bound to the base mesh through the original's surface.
 
@@ -84,12 +131,15 @@ def reduce_garment(
     if len(mesh.triangles) <= triangles:
         return garment
     fitted = garment.fit(neutral)
+    positions_in = fitted[mesh.source] if focus is None else focus.warp(fitted[mesh.source])
     reduced = simplify(
-        {'POSITION': fitted[mesh.source].astype(np.float32), 'TEXCOORD_0': mesh.texcoords.astype(np.float32)},
+        {'POSITION': positions_in.astype(np.float32), 'TEXCOORD_0': mesh.texcoords.astype(np.float32)},
         mesh.triangles.astype(np.uint32).ravel(),
         SimplifyOptions(target_count=int(triangles), target_error=max_error, boundary_weight=2.0),
     )
     positions = np.asarray(reduced.attributes['POSITION'], dtype=np.float64)
+    if focus is not None:
+        positions = focus.unwarp(positions)
     corners = np.asarray(reduced.indices, dtype=np.int64).reshape(-1, 3)
     # Vertices at one place share a garment vertex, so normals run smoothly over a texture seam.
     places, local = np.unique(np.round(positions, 6), axis=0, return_inverse=True)

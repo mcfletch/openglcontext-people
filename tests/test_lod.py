@@ -91,3 +91,53 @@ def test_a_garment_asked_for_more_than_it_has_is_returned_whole(boot, shaper):
 def test_surface_area_of_a_garment_is_in_square_metres(boot, shaper):
     area = surface_area(boot.fit(neutral_body(shaper)), boot.mesh.base_triangles)
     assert 0.05 < area < 0.5
+
+
+# -- focus --------------------------------------------------------------------
+from opengl_people.lod import Focus  # noqa: E402 - the focus tests follow the reduction tests
+
+
+def test_a_focus_warp_is_undone_exactly_by_its_inverse():
+    focus = Focus(np.array([0.1, 1.6, 0.05]))
+    points = np.random.default_rng(2).normal(0.0, 0.4, (200, 3)) + np.array([0.0, 1.2, 0.0])
+    np.testing.assert_allclose(focus.unwarp(focus.warp(points)), points, atol=1e-9)
+
+
+def test_a_focus_warp_magnifies_near_the_centre_and_leaves_far_points_a_fixed_shift_apart():
+    focus = Focus(np.zeros(3), gain=3.0, inner=0.1, outer=0.2)
+    near = focus.warp(np.array([[0.05, 0.0, 0.0]]))[0, 0]
+    assert near == pytest.approx(0.15)
+    far_a, far_b = focus.warp(np.array([[1.0, 0.0, 0.0], [1.1, 0.0, 0.0]]))[:, 0]
+    assert far_b - far_a == pytest.approx(0.1)
+
+
+def test_a_focus_warp_keeps_distant_points_in_order():
+    focus = Focus(np.zeros(3))
+    radii = np.linspace(0.0, 2.0, 400)
+    warped = np.linalg.norm(focus.warp(np.column_stack([radii, 0 * radii, 0 * radii])), axis=1)
+    assert (np.diff(warped) > 0).all()
+
+
+def head_error(figure_mesh_fitted, reduced_fitted, reduced, original, neutral, centre, radius):
+    """The largest distance from the reduced mesh's vertices near ``centre`` to the original's surface."""
+    from opengl_people.tailoring import closest_triangles
+
+    points = reduced_fitted[np.unique(reduced.mesh.base_triangles)]
+    points = points[np.linalg.norm(points - centre, axis=1) < radius]
+    chosen, weights = closest_triangles(points, figure_mesh_fitted, original.mesh.base_triangles)
+    touch = (figure_mesh_fitted[original.mesh.base_triangles[chosen]] * weights[:, :, None]).sum(axis=1)
+    return float(np.percentile(np.linalg.norm(points - touch, axis=1), 90))
+
+
+def test_a_focused_reduction_keeps_the_face_closer_to_the_original_than_an_even_one(figure):
+    body = figure.skin_garment('body')
+    neutral = figure.neutral()
+    eyes = figure.pieces('eyes', 'brown')[0].fit(neutral).mean(axis=0)
+    centre = eyes + np.array([0.0, 0.0, -0.04])
+    fitted = body.fit(neutral)
+    even = reduce_garment(body, neutral, 600)
+    focused = reduce_garment(body, neutral, 600, focus=Focus(centre))
+    e_even = head_error(fitted, even.fit(neutral), even, body, neutral, centre, 0.11)
+    e_focus = head_error(fitted, focused.fit(neutral), focused, body, neutral, centre, 0.11)
+    assert e_focus < 0.6 * e_even
+    assert abs(len(focused.mesh.triangles) - 600) < 60

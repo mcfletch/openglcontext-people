@@ -7,6 +7,7 @@ from opengl_people.bodyshape import Macros
 from opengl_people.clothing import EYE_COLOURS, Garment
 from opengl_people.editor.controls import PAGES, PersonControls
 from opengl_people.export import export_glb
+from opengl_people.lod import LEVELS, SLACK
 from opengl_people.materials import finish_of
 
 BARE = {'outfit': 'none', 'shoes': 'none', 'hair': 'none', 'hat': 'none'}
@@ -96,5 +97,5 @@ def test_the_editor_offers_the_iris_colours_and_reads_the_choice_back():
 @pytest.mark.parametrize('level', ['high', 'medium'])
 def test_the_eyes_stay_in_the_budget_at_every_level(figure, level):
     figure.dress(BARE, level)
-    assert sum(len(part.triangles) for part in figure.parts) <= {'high': 10_000, 'medium': 1_000}[level]
+    assert sum(len(part.triangles) for part in figure.parts) <= LEVELS[level] * SLACK
     assert eyes_of(figure).garment.slot == 'eyes'
