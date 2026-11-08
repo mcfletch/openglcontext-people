@@ -17,9 +17,9 @@ from opengl_decimate import SimplifyOptions, simplify
 
 from .bodyshape import GroupMesh
 from .clothing import Garment
-from .tailoring import bind_points
+from .tailoring import bind_points, closest_triangles
 
-__all__ = ['LEVELS', 'allocate', 'reduce_garment', 'surface_area']
+__all__ = ['LEVELS', 'allocate', 'reduce_garment', 'scalp_under', 'surface_area']
 
 #: Triangles for a whole figure at each level of detail: the body, eyes, hair and clothes together.
 #: Below ``medium`` a figure is a merged proxy or an impostor, not a reduction of the one it stands for.
@@ -69,10 +69,14 @@ def surface_area(positions: np.ndarray, triangles: np.ndarray) -> float:
     )
 
 
-def reduce_garment(garment: Garment, neutral: np.ndarray, triangles: int) -> Garment:
+def reduce_garment(
+    garment: Garment, neutral: np.ndarray, triangles: int, max_error: float | None = None
+) -> Garment:
     """The garment brought down to about ``triangles``, bound to the base mesh through the original's surface.
 
-    A garment that has no more than that is returned as it is. Texture seams are left free to move,
+    With ``max_error`` (metres) the reduction stops at that deviation if it comes before ``triangles``, and
+    the result has more triangles than asked for: a part made of thin strips (hair) has a count below
+    which it falls apart. A garment that has no more than that is returned as it is. Texture seams are left free to move,
     which reaches far lower counts than holding them; the result is checked against the original
     only by its distance, so it is for the distances a level of detail is drawn at.
     """
@@ -83,7 +87,7 @@ def reduce_garment(garment: Garment, neutral: np.ndarray, triangles: int) -> Gar
     reduced = simplify(
         {'POSITION': fitted[mesh.source].astype(np.float32), 'TEXCOORD_0': mesh.texcoords.astype(np.float32)},
         mesh.triangles.astype(np.uint32).ravel(),
-        SimplifyOptions(target_count=int(triangles), boundary_weight=2.0),
+        SimplifyOptions(target_count=int(triangles), target_error=max_error, boundary_weight=2.0),
     )
     positions = np.asarray(reduced.attributes['POSITION'], dtype=np.float64)
     corners = np.asarray(reduced.indices, dtype=np.int64).reshape(-1, 3)
@@ -99,3 +103,24 @@ def reduce_garment(garment: Garment, neutral: np.ndarray, triangles: int) -> Gar
         local[corners],
     )
     return replace(garment, anchors=anchors, weights=weights, offsets=offsets, mesh=shared)
+
+
+def scalp_under(hair: Garment, scalp: Garment, neutral: np.ndarray, reach: float = 0.025) -> np.ndarray:
+    """A mask over ``scalp.mesh.triangles``: True for the triangles of the body lying under ``hair``.
+
+    ``scalp`` is the body as a garment bound to itself. A triangle is under the hair when two or more of
+    its corners are within ``reach`` of the hair mesh. At the lowest level of detail the hair is not
+    drawn and this is the part of the skin picture that takes its colour.
+    """
+    surface = hair.fit(neutral)
+    triangles = hair.mesh.base_triangles
+    points = scalp.fit(neutral)
+    used = np.unique(scalp.mesh.base_triangles)
+    nearest = np.full(len(points), np.inf)
+    low, high = surface.min(axis=0) - reach, surface.max(axis=0) + reach
+    near = used[np.all((points[used] >= low) & (points[used] <= high), axis=1)]
+    if len(near):
+        chosen, weights = closest_triangles(points[near], surface, triangles)
+        touch = (surface[triangles[chosen]] * weights[:, :, None]).sum(axis=1)
+        nearest[near] = np.linalg.norm(points[near] - touch, axis=1)
+    return (nearest[scalp.mesh.base_triangles] < reach).sum(axis=1) >= 2

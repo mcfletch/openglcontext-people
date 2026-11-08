@@ -12,7 +12,7 @@ from __future__ import annotations
 from vrml import field, node
 
 from ..bodyshape import DETAILS, Macros, rebalance_ancestry
-from ..clothing import SLOTS
+from ..clothing import EYE_COLOURS, SLOTS
 from ..lod import LEVELS
 from ..wardrobe import catalogue
 
@@ -22,7 +22,7 @@ __all__ = ['PersonControls', 'PAGES']
 PAGES: dict[str, list[str]] = {
     'Basics': ['gender', 'age', 'height', 'weight', 'muscle', 'proportions', 'african', 'asian', 'caucasian'],
     **{name: [detail.key for detail in details] for name, details in DETAILS.items()},
-    'Outfit': [*SLOTS, 'detail'],
+    'Outfit': [*SLOTS, 'eyes', 'detail'],
     'Animation': ['clip', 'playing', 'speed'],
 }
 
@@ -68,6 +68,8 @@ def _declare() -> dict:
             'options': options,
             'optionLabels': [name.replace('_', ' ') for name in options],
         }
+    body['eyes'] = field.newField('eyes', 'SFString', 1, 'brown')
+    hints['eyes'] = {'label': 'Eyes', 'options': list(EYE_COLOURS), 'optionLabels': list(EYE_COLOURS)}
     body['detail'] = field.newField('detail', 'SFString', 1, 'high')
     hints['detail'] = {
         'label': 'Detail',
@@ -90,6 +92,7 @@ class _Base(node.Node):
 
     #: A key of ``lod.LEVELS`` or ``full``; declared as a field below.
     detail: str
+    eyes: str
 
     def macros(self) -> Macros:
         return Macros.from_sliders({name: float(getattr(self, name)) for name in Macros.names()})
@@ -110,7 +113,7 @@ class _Base(node.Node):
 
     def looks(self) -> dict[str, str]:
         """What is worn, by slot."""
-        return {slot: str(getattr(self, slot)) for slot in SLOTS}
+        return {**{slot: str(getattr(self, slot)) for slot in SLOTS}, 'eyes': str(self.eyes)}
 
     def settle_ancestry(self) -> None:
         """Keep the three ancestry sliders adding up to one: the others give way to the one just moved."""

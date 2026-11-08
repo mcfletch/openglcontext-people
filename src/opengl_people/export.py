@@ -16,6 +16,7 @@ import numpy as np
 from PIL import Image
 
 from .figure import Figure, Part
+from .materials import finish_of
 
 FLOAT, UNSIGNED_SHORT, UNSIGNED_INT = 5126, 5123, 5125
 ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER = 34962, 34963
@@ -95,13 +96,28 @@ def export_glb(
     materials: list[dict] = []
     meshes: list[dict] = []
 
+    used: set[str] = set()
+
     def material_for(part: Part) -> int:
         picture = skin if part.garment.skin else part.garment.texture
+        finish = finish_of(part.garment)
         spec: dict = {
             'name': part.name,
             'doubleSided': part.garment.transparent,
-            'pbrMetallicRoughness': {'metallicFactor': 0.0, 'roughnessFactor': 0.7},
+            'pbrMetallicRoughness': {
+                'metallicFactor': 0.0,
+                'roughnessFactor': 0.7 if part.garment.skin else finish.roughness,
+            },
         }
+        if finish.sheen is not None:
+            spec['extensions'] = {
+                'KHR_materials_specular': {'specularFactor': finish.specular},
+                'KHR_materials_sheen': {
+                    'sheenColorFactor': list(finish.sheen),
+                    'sheenRoughnessFactor': finish.sheen_roughness,
+                },
+            }
+            used.update(spec['extensions'])
         if picture is not None:
             images.append({'bufferView': build.view(_png(picture)), 'mimeType': 'image/png'})
             textures.append({'source': len(images) - 1})
@@ -157,6 +173,7 @@ def export_glb(
     gltf.update(
         {
             'scene': 0,
+            **({'extensionsUsed': sorted(used)} if used else {}),
             'scenes': [{'nodes': [0] + list(range(count, len(nodes)))}],
             'nodes': nodes,
             'meshes': meshes,

@@ -36,16 +36,18 @@ from OpenGLContext.ui import generate
 from OpenGLContext.ui.geometry import Rect
 from OpenGLContext.ui.panel import Panel
 from OpenGLContext.ui.widgets import Button, Label, Separator
+from PIL import Image
 
 from ..bodyshape import Macros, Shaper
 from ..clothing import AssetPack, default_pack
 from ..export import export_glb
 from ..figure import Figure, Part
 from ..generate import parse_values
+from ..materials import finish_of
 from ..motion import load_or_retarget
 from ..paths import cache_directory, write_atomic
 from ..rigging import Rig
-from ..skins import SkinLibrary, swimwear_mask
+from ..skins import SkinLibrary, paint_scalp, swimwear_mask
 from ..wardrobe import catalogue
 from .controls import PAGES, PersonControls
 
@@ -124,6 +126,7 @@ class PeopleEditor(Context):
         self.shown: tuple | None = None
         self.worn: tuple | None = None
         self.skin_folder = ''
+        self.skin_key: tuple | None = None
         self.turned = self.start_turn
         self.grabbed: tuple[float, float] | None = None
         self.figure_height = 1.7
@@ -189,9 +192,12 @@ class PeopleEditor(Context):
         if garment.skin:
             appearance = Appearance(material=self.material)
         else:
-            material = PhysicalMaterial(
-                baseColor=garment.colour, metallic=0.0, roughness=max(0.35, 1.0 - garment.shininess)
-            )
+            finish = finish_of(garment)
+            material = PhysicalMaterial(baseColor=garment.colour, metallic=0.0, roughness=finish.roughness)
+            if finish.sheen is not None:
+                material.specular = finish.specular
+                material.sheenColor = finish.sheen
+                material.sheenRoughness = finish.sheen_roughness
             if garment.texture is not None:
                 picture = garment.texture if garment.transparent else garment.texture.convert('RGB')
                 material.baseTexture = ImageDataTexture(image=picture)
@@ -217,6 +223,14 @@ class PeopleEditor(Context):
         self.meshes[part.name] = mesh
         return Shape(geometry=mesh, appearance=appearance)
 
+    def _skin_picture(self, folder: str) -> Image.Image | None:
+        """The skin for ``folder`` with the colour of any hair that is not drawn painted on the scalp."""
+        picture = self.skins.image(folder, swimwear=self.figure.outfit['outfit'] == 'none')
+        if picture is None:
+            return None
+        body = self.shaper.base.groups['body']
+        return paint_scalp(picture, body.texcoords, body.triangles, self.figure.scalp_paint)
+
     def _apply(self) -> None:
         """Bring the figure up to date with the sliders: its clothes, its shape, its skin."""
         started = time.perf_counter()
@@ -236,9 +250,11 @@ class PeopleEditor(Context):
         macros = self.controls.macros()
         self.figure.reshape(macros, self.controls.details())
         folder = self.skins.choose(macros)
-        if folder != self.skin_folder:
+        key = (folder, self.figure.level, self.figure.outfit['hair'], self.figure.outfit['outfit'] == 'none')
+        if key != self.skin_key:
+            self.skin_key = key
             self.skin_folder = folder
-            picture = self.skins.image(folder)
+            picture = self._skin_picture(folder)
             if picture is not None:
                 self.material.baseTexture = ImageDataTexture(image=picture)
         self.shown = signature
@@ -304,7 +320,7 @@ class PeopleEditor(Context):
         """Write the figure as it stands to person.glb in the working directory."""
         started = time.perf_counter()
         path = Path('person.glb').resolve()
-        skin = self.skins.image(self.skin_folder)
+        skin = self._skin_picture(self.skin_folder)
         write_atomic(path, export_glb(self.figure, skin))
         self.skin_label.text = 'wrote %s (%.1f s)' % (path.name, time.perf_counter() - started)
         self.triggerRedraw(1)

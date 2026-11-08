@@ -38,12 +38,12 @@ def test_a_level_keeps_every_kind_of_part_and_the_body_gets_the_largest_share_of
     figure.dress(LOOKS['nothing worn'], 'high')
     sizes = {part.name: len(part.triangles) for part in figure.parts}
     assert sizes['body'] > 5000
-    assert sizes['helper-l-eye'] == 140 and sizes['helper-r-eye'] == 140
+    assert sizes['low-poly'] == 172
 
 
 def test_the_eyes_are_reduced_at_medium(figure):
     figure.dress(LOOKS['nothing worn'], 'medium')
-    assert {part.name: len(part.triangles) for part in figure.parts}['helper-l-eye'] < 40
+    assert {part.name: len(part.triangles) for part in figure.parts}['low-poly'] < 60
 
 
 def test_a_lower_level_has_fewer_triangles_and_fewer_vertices(figure):

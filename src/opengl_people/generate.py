@@ -51,9 +51,9 @@ def build_figure(
     cache = cache_directory() / 'clips.npz'
     figure = Figure(shaper, rig, load_or_retarget(rig, rest, cache), pack or AssetPack())
     detail = str(values.get('detail', 'high'))
-    figure.dress(
-        {slot: str(values.get(slot, 'none')) for slot in SLOTS}, None if detail == 'full' else detail
-    )
+    looks = {slot: str(values.get(slot, 'none')) for slot in SLOTS}
+    looks['eyes'] = str(values.get('eyes', 'brown'))
+    figure.dress(looks, None if detail == 'full' else detail)
     macros = Macros.from_sliders(values)
     details = {
         detail.category: float(values[detail.key])

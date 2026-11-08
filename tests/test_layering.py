@@ -5,7 +5,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from opengl_people.bodyshape import METRES_PER_UNIT, BaseMesh
+from opengl_people.bodyshape import METRES_PER_UNIT, BaseMesh, Macros
 from opengl_people.clothing import Garment
 from opengl_people.layering import covered_triangles, trimmed_under
 from opengl_people.tailoring import closest_triangles
@@ -170,3 +170,70 @@ def test_a_closed_upper_garment_covers_nothing_above_its_highest_point(pack, sha
     assert rim_height(boot, neutral) <= top
     kept = trimmed_under(jeans, [boot], neutral).fit(neutral)
     assert kept[:, 1].min() < top + 0.002
+
+
+# -- bridging ------------------------------------------------------------------
+def tucked(figure, boots='culturalibre_hero_boots_3'):
+    """The jeans trimmed under boots, with and without the bridge to the skin."""
+    if not figure.pack.has('clothes/%s/%s.mhclo' % (boots, boots)):
+        pytest.skip('%s is in an archive that is not installed' % boots)
+    neutral = figure.neutral()
+    jeans = figure.pieces('outfit', 'male_casualsuit03')[0]
+    boot = figure.pieces('shoes', boots)[0]
+    plain = trimmed_under(jeans, [boot], neutral)
+    bridged = trimmed_under(jeans, [boot], neutral, body=figure.skin_garment('body'))
+    return jeans, boot, plain, bridged, neutral
+
+
+def test_trousers_trimmed_under_boots_are_bridged_to_the_skin_so_there_is_no_gap(figure):
+    jeans, boot, plain, bridged, neutral = tucked(figure)
+    assert len(bridged.mesh.triangles) > len(plain.mesh.triangles)
+    assert len(bridged.mesh.source) > len(plain.mesh.source)
+    assert bridged.mesh.triangles.max() < len(bridged.mesh.source)
+    assert bridged.mesh.base_triangles.max() < len(bridged.anchors)
+
+
+def test_the_bridge_ends_on_the_surface_of_the_body_on_every_shape(figure):
+    jeans, boot, plain, bridged, neutral = tucked(figure)
+    first_new = len(plain.anchors)
+    body = figure.skin_garment('body')
+    for macros in (
+        Macros(gender=1.0),
+        Macros(gender=1.0, height=0.9, weight=0.9),
+        Macros(gender=0.0, height=0.1),
+    ):
+        positions = figure.shaper.shape(macros)
+        new = bridged.fit(positions)[first_new:]
+        surface = body.fit(positions)
+        chosen, weights = closest_triangles(new, surface, body.mesh.base_triangles)
+        touch = (surface[body.mesh.base_triangles[chosen]] * weights[:, :, None]).sum(axis=1)
+        assert np.linalg.norm(new - touch, axis=1).max() < 0.002
+
+
+def test_the_bridge_hangs_below_the_edge_it_closes(figure):
+    jeans, boot, plain, bridged, neutral = tucked(figure)
+    new = bridged.fit(neutral)[len(plain.anchors) :]
+    top = boot.fit(neutral)[:, 1].max()
+    assert new[:, 1].max() <= top + 0.005
+    assert new[:, 1].min() > top - 0.12
+
+
+def test_a_garment_trimmed_with_no_body_to_bridge_to_is_not_bridged(figure):
+    jeans, boot, plain, bridged, neutral = tucked(figure)
+    assert len(plain.anchors) < len(bridged.anchors)
+
+
+def test_the_figure_bridges_trousers_under_boots_and_not_hair_under_a_hat(figure):
+    from opengl_people.layering import trimmed_under as trim
+
+    figure.dress(
+        {'outfit': 'male_casualsuit03', 'shoes': 'culturalibre_hero_boots_3', 'hair': 'none', 'hat': 'none'}
+    )
+    part = next(p for p in figure.parts if p.name == 'male_casualsuit03')
+    jeans = figure.pieces('outfit', 'male_casualsuit03')[0]
+    boot = figure.pieces('shoes', 'culturalibre_hero_boots_3')[0]
+    unbridged = trim(jeans, [boot], figure.neutral())
+    assert len(part.mesh.triangles) > len(unbridged.mesh.triangles)
+    figure.dress({'outfit': 'none', 'shoes': 'none', 'hair': 'short04', 'hat': 'fedora01'})
+    hair = next(p for p in figure.parts if p.name == 'short04')
+    assert len(hair.garment.anchors) <= len(figure.pieces('hair', 'short04')[0].anchors)

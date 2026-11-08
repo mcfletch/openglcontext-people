@@ -98,3 +98,28 @@ def test_blending_quantises_so_a_slider_does_not_make_a_picture_per_step(shaper,
     first = skins.choose(Macros(gender=1.0, african=0.500, asian=0.0, caucasian=0.500))
     second = skins.choose(Macros(gender=1.0, african=0.502, asian=0.0, caucasian=0.498))
     assert first == second
+
+
+def test_a_skin_without_swimwear_has_no_paint_on_it(shaper, pack):
+    skins = library(shaper, pack)
+    assert painted(skins.image('skins/young_caucasian_female', swimwear=False)) == 0
+    assert painted(skins.image('skins/young_caucasian_male', swimwear=False)) == 0
+    assert painted(skins.image('skins/young_caucasian_female')) > 0
+
+
+def test_a_blend_without_swimwear_has_no_paint_either(shaper, pack):
+    from opengl_people.bodyshape import Macros
+
+    skins = library(shaper, pack)
+    key = skins.choose(Macros(gender=0.0, african=0.5, asian=0.0, caucasian=0.5))
+    assert painted(skins.image(key, swimwear=False)) == 0
+    assert painted(skins.image(key)) > 0
+
+
+def test_a_clothed_figure_has_a_skin_with_no_swimwear_and_a_bare_one_has_it(figure, shaper, pack):
+    from opengl_people.skins import skin_for
+
+    figure.dress({'outfit': 'male_casualsuit03', 'shoes': 'none', 'hair': 'none', 'hat': 'none'})
+    assert painted(skin_for(figure, {'gender': 1.0})) == 0
+    figure.dress({'outfit': 'none', 'shoes': 'none', 'hair': 'none', 'hat': 'none'})
+    assert painted(skin_for(figure, {'gender': 1.0})) > 0

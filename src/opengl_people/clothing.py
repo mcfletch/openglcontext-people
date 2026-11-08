@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import io
 import logging
+import posixpath
 import re
 import zipfile
 from dataclasses import dataclass
@@ -99,6 +100,12 @@ SLOTS: dict[str, tuple[str, list[str]]] = {
 
 
 PACK_NAME = 'makehuman_system_assets_cc0.zip'
+#: Folders of the pack for slots that are not in ``SLOTS``: the eyes, whose names are their iris colours.
+FOLDERS = {'eyes': 'eyes'}
+#: The iris colours the pack has materials for.
+EYE_COLOURS = ('blue', 'bluegreen', 'brown', 'brownlight', 'deepblue', 'green', 'grey', 'ice', 'lightblue')
+#: How far hair is lifted off the scalp, in metres.
+HAIR_LIFT = 0.003
 
 
 def default_pack() -> Path:
@@ -274,6 +281,9 @@ class Garment:
     skin: bool = False
     #: False for made geometry (laces) that a level of detail keeps or drops but does not decimate.
     reducible: bool = True
+    #: Metres the garment is moved out along the body's normal, so a surface laid on the skin (hair) does not
+    #: fight it for the pixels.
+    lift: float = 0.0
 
     # -- reading -------------------------------------------------------------
     @classmethod
@@ -284,13 +294,15 @@ class Garment:
         name: str,
         texture_size: int = 1024,
         allowed: tuple[str, ...] = ACCEPTED,
+        material_file: str | None = None,
     ) -> Garment:
         """Read a garment, refusing one whose own header names a licence not in ``allowed``.
 
         The licence is read from the file, not from the pack's page: a pack listed as CC0 or CC-BY
-        can hold files that say AGPL3, and those are refused with ``LicenceError``.
+        can hold files that say AGPL3, and those are refused with ``LicenceError``. ``material_file`` names
+        another material in the archive than the garment's own: the eyes take one per iris colour.
         """
-        folder = '%s/%s' % (SLOTS[slot][0], name)
+        folder = '%s/%s' % (SLOTS[slot][0] if slot in SLOTS else FOLDERS[slot], name)
         lines = pack.read('%s/%s.mhclo' % (folder, name)).decode('utf-8').splitlines()
         licence = licence_of(lines)
         if licence not in allowed:
@@ -332,10 +344,14 @@ class Garment:
                 section = 'verts'
             elif key == 'delete_verts':
                 section = 'delete'
-        table = np.asarray(binding, dtype=np.float64)
-        anchors = table[:, 0:3].astype(np.int64)
-        weights = table[:, 3:6]
-        offsets = table[:, 6:9]
+        # A row binds a vertex to three base vertices with weights and an offset, or to one vertex alone.
+        anchors = np.asarray(
+            [[int(row[0])] * 3 if len(row) == 1 else row[0:3] for row in binding], dtype=np.int64
+        )
+        weights = np.asarray(
+            [[1.0, 0.0, 0.0] if len(row) == 1 else row[3:6] for row in binding], dtype=np.float64
+        )
+        offsets = np.asarray([[0.0] * 3 if len(row) == 1 else row[6:9] for row in binding], dtype=np.float64)
         obj = pack.read('%s/%s' % (folder, obj_file)).decode('utf-8').splitlines()
         uvs = np.asarray(
             [[float(v) for v in line.split()[1:3]] for line in obj if line.startswith('vt ')],
@@ -355,11 +371,12 @@ class Garment:
         transparent = False
         shininess = 0.4
         colour = (1.0, 1.0, 1.0)
-        if material:
-            for line in pack.read('%s/%s' % (folder, material)).decode('utf-8').splitlines():
+        if material_file or material:
+            material_path = material_file or posixpath.normpath(posixpath.join(folder, material))
+            for line in pack.read(material_path).decode('utf-8').splitlines():
                 tokens = line.split()
                 if len(tokens) >= 2 and tokens[0] == 'diffuseTexture':
-                    member = '%s/%s' % (folder, tokens[1])
+                    member = posixpath.join(posixpath.dirname(material_path), tokens[1])
                     if pack.has(member):
                         texture = pack.image(member, texture_size)
                     else:
@@ -388,6 +405,7 @@ class Garment:
             colour if texture is None else (1.0, 1.0, 1.0),
             licence,
             name,
+            lift=HAIR_LIFT if slot == 'hair' else 0.0,
         )
 
     @property

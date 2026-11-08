@@ -83,3 +83,31 @@ def test_clips_cached_on_disk_play_the_same_after_reading_back(rig, shaper, clip
     for one, other in zip(first.sample(walk, 0.4, rest, 1), again.sample(walk, 0.4, rest, 1), strict=True):
         np.testing.assert_allclose(one, other)
     assert again.hips_height == first.hips_height
+
+
+def trunk_pitch(rig, rest_heads, rotations, translations):
+    """The forward lean in degrees of each trunk segment, hips to head, posed."""
+    pose = Pose(rig, rest_heads, rotations, translations)
+    joints = np.einsum('bij,bj->bi', pose.rotation.astype(float), rest_heads) + pose.offset.astype(float)
+    chain = ['hips', 'spine', 'chest', 'upperChest', 'neck', 'head']
+    out = []
+    for lower, upper in zip(chain[:-1], chain[1:], strict=True):
+        step = joints[rig.names.index(upper)] - joints[rig.names.index(lower)]
+        out.append(np.degrees(np.arctan2(step[2], step[1])))
+    return np.array(out)
+
+
+@pytest.mark.parametrize('clip', ['Idle_Loop', 'Idle_Talking_Loop', 'Walk_Loop'])
+def test_a_standing_clip_leaves_the_pelvis_and_spine_near_where_the_rest_pose_has_them(
+    shaper, rig, clips, clip
+):
+    heads = rig.heads(shaper.shape(Macros(gender=1.0)))
+    rest = rig.rest_translations(heads)
+    still = np.zeros((len(rig.names), 4))
+    still[:, 3] = 1.0
+    at_rest = trunk_pitch(rig, heads, still, rest)
+    rotations, translations = clips.sample(clip, 0.0, rest, rig.names.index('hips'))
+    moved = trunk_pitch(rig, heads, rotations, translations)
+    # Hips to spine and spine to chest: the pelvis and the lower back, which swung 36 degrees when the
+    # rig's bone directions were matched to the library's.
+    assert np.abs(moved[:2] - at_rest[:2]).max() < 12.0

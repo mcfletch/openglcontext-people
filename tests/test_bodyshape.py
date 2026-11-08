@@ -106,7 +106,7 @@ def test_the_controls_node_has_a_field_for_every_slider_and_reads_back_the_shape
     controls = PersonControls()
     shown = {name for names in PAGES.values() for name in names}
     shaping = set(Macros.names()) | {d.key for page in DETAILS.values() for d in page}
-    assert shown == shaping | {'hair', 'outfit', 'shoes', 'hat', 'detail', 'clip', 'playing', 'speed'}
+    assert shown == shaping | {'hair', 'outfit', 'shoes', 'hat', 'eyes', 'detail', 'clip', 'playing', 'speed'}
     controls.gender = 0.9
     controls.ear_scale_decr_incr = 0.4
     before = PersonControls().signature()

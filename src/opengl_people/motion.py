@@ -28,6 +28,11 @@ from .rigging import Rig
 
 __all__ = ['GRASS', 'SOURCE', 'load_or_retarget', 'retarget_clips']
 
+#: The bones that turn by the source's turn from its own rest, not by where the source's bone points: the rig's
+#: joints sit differently in the trunk from the library's (its spine joint is behind the pelvis, the library's in
+#: front), and pointing the bones the same way turns the pelvis by the difference, so a standing figure leans.
+TRUNK = ('hips', 'spine', 'chest', 'upperChest', 'neck', 'head')
+
 GRASS = Path(__file__).resolve().parents[3] / 'grass-clumps'
 SOURCE = GRASS / 'ual' / 'male_character_ual.glb'
 
@@ -56,7 +61,7 @@ def retarget_clips(rig: Rig, rest: np.ndarray, source: Path = SOURCE) -> Clips:
     )
     target = module.Skeleton(document)
     library = module.Document.read(str(source))
-    mapping = module.Retarget(module.Skeleton(library), target, align='directions')
+    mapping = module.Retarget(module.Skeleton(library), target, align='directions', hold_rest=TRUNK)
     hips = rig.names.index('hips')
     clips: dict[str, Clip] = {}
     for animation in library.gltf['animations']:
@@ -114,7 +119,7 @@ def load_or_retarget(rig: Rig, rest: np.ndarray, cache: Path) -> Clips:
     The cache is an ``.npz`` stamped with the source file's modification time and the rig's bone
     names; a file with another stamp is made again.
     """
-    stamp = json.dumps([SOURCE.stat().st_mtime_ns, rig.names]).encode('utf-8')
+    stamp = json.dumps([SOURCE.stat().st_mtime_ns, rig.names, 'directions', list(TRUNK)]).encode('utf-8')
     if cache.exists():
         with np.load(cache, allow_pickle=False) as saved:
             if bytes(saved['stamp']) == stamp:

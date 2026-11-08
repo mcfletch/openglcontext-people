@@ -18,7 +18,7 @@ from .bodyshape import Macros, Shaper
 from .clothing import default_pack
 from .figure import Figure
 
-__all__ = ['SKIN_SIZE', 'SkinLibrary', 'skin_for', 'swimwear_mask']
+__all__ = ['SKIN_SIZE', 'SkinLibrary', 'paint_scalp', 'skin_for', 'swimwear_mask']
 
 SKIN_SIZE = 1024
 #: Ancestry weights are rounded to this many steps in a blended skin, so a slider makes a bounded number of pictures.
@@ -33,7 +33,7 @@ class SkinLibrary:
         self, pack: Path, swimwear: Image.Image | None = None, trunks: Image.Image | None = None
     ) -> None:
         self.pack = pack if pack.exists() else None
-        self.images: dict[str, Image.Image] = {}
+        self.images: dict[tuple[str, bool], Image.Image] = {}
         #: A mask, white where the skin picture is painted over with cloth.
         self.swimwear = swimwear
         #: The mask for male skins; ``swimwear`` where there is none.
@@ -60,9 +60,9 @@ class SkinLibrary:
             return 'skins/%s_%s_%s' % (band, pure[0], sex)
         return 'blend:%s:%s:%s' % (band, sex, '-'.join(str(shares[name]) for name in RACES))
 
-    def _blend(self, key: str) -> Image.Image | None:
+    def _blend(self, key: str, swimwear: bool) -> Image.Image | None:
         _, band, sex, mix = key.split(':')
-        pictures = [self.image('skins/%s_%s_%s' % (band, name, sex)) for name in RACES]
+        pictures = [self.image('skins/%s_%s_%s' % (band, name, sex), swimwear) for name in RACES]
         if any(picture is None for picture in pictures):
             return None
         shares = [int(share) / BLEND_STEPS for share in mix.split('-')]
@@ -78,34 +78,44 @@ class SkinLibrary:
         for band in ('young', 'middleage', 'old'):
             for race in ('caucasian', 'african', 'asian'):
                 for sex in ('female', 'male'):
-                    self.image('skins/%s_%s_%s' % (band, race, sex))
+                    for swimwear in (True, False):
+                        self.image('skins/%s_%s_%s' % (band, race, sex), swimwear)
 
-    def image(self, folder: str) -> Image.Image | None:
+    def image(self, folder: str, swimwear: bool = True) -> Image.Image | None:
+        """The picture for ``folder`` (a pack folder or a blend), with the swimwear painted in if asked.
+
+        Swimwear stands in for underwear on a figure with no outfit; with one it would show at the edge
+        of the cloth.
+        """
         if self.pack is None:
             return None
-        if folder.startswith('blend:') and folder not in self.images:
-            blended = self._blend(folder)
-            if blended is None:
-                return None
-            self.images[folder] = blended
-        if folder not in self.images:
-            with zipfile.ZipFile(self.pack) as archive:
-                names = [
-                    name
-                    for name in archive.namelist()
-                    if name.startswith(folder + '/') and name.endswith('.png')
-                ]
-                if not names:
-                    return None
-                with archive.open(names[0]) as stream:
-                    picture = Image.open(stream).convert('RGB')
-                    picture.load()
-            picture = picture.resize((SKIN_SIZE, SKIN_SIZE), Image.Resampling.LANCZOS)
+        key = (folder, swimwear)
+        if key in self.images:
+            return self.images[key]
+        if folder.startswith('blend:'):
+            picture = self._blend(folder, swimwear)
+        else:
+            picture = self._read(folder)
             mask = self.trunks if folder.endswith('_male') else self.swimwear
-            if mask is not None:
+            if picture is not None and swimwear and mask is not None:
                 picture = Image.composite(Image.new('RGB', picture.size, (30, 30, 36)), picture, mask)
-            self.images[folder] = picture
-        return self.images[folder]
+        if picture is not None:
+            self.images[key] = picture
+        return picture
+
+    def _read(self, folder: str) -> Image.Image | None:
+        if self.pack is None:
+            return None
+        with zipfile.ZipFile(self.pack) as archive:
+            names = [
+                name for name in archive.namelist() if name.startswith(folder + '/') and name.endswith('.png')
+            ]
+            if not names:
+                return None
+            with archive.open(names[0]) as stream:
+                picture = Image.open(stream).convert('RGB')
+                picture.load()
+        return picture.resize((SKIN_SIZE, SKIN_SIZE), Image.Resampling.LANCZOS)
 
 
 def swimwear_mask(shaper: Shaper, top: bool = True) -> Image.Image:
@@ -133,10 +143,36 @@ def swimwear_mask(shaper: Shaper, top: bool = True) -> Image.Image:
     return mask
 
 
+def paint_scalp(
+    picture: Image.Image, texcoords: np.ndarray, triangles: np.ndarray, paints: list
+) -> Image.Image:
+    """``picture`` with the skin under hair painted in the hair's colour.
+
+    ``paints`` are (mask over ``triangles``, colour 0 to 1) pairs; ``texcoords`` and ``triangles`` are the
+    body mesh's.
+    """
+    if not paints:
+        return picture
+    painted = picture.copy()
+    draw = ImageDraw.Draw(painted)
+    size = picture.size[0]
+    for mask, colour in paints:
+        fill = tuple(int(round(max(0.0, min(1.0, channel)) * 255)) for channel in colour)
+        for corners in triangles[mask]:
+            draw.polygon(
+                [(float(u) * size, (1.0 - float(v)) * size) for u, v in texcoords[corners]], fill=fill
+            )
+    return painted
+
+
 def skin_for(figure: Figure, values: dict[str, Any], pack: Path | None = None) -> Image.Image | None:
     """The skin picture for slider ``values``, with the swimwear painted in, without opening a window."""
     library = SkinLibrary(
         pack or default_pack(), swimwear_mask(figure.shaper), swimwear_mask(figure.shaper, top=False)
     )
     macros = Macros.from_sliders(values)
-    return library.image(library.choose(macros))
+    picture = library.image(library.choose(macros), swimwear=figure.outfit['outfit'] == 'none')
+    if picture is None:
+        return None
+    body = figure.shaper.base.groups['body']
+    return paint_scalp(picture, body.texcoords, body.triangles, figure.scalp_paint)
