@@ -30,6 +30,17 @@ REACH = 0.08
 BRIDGE_DROP = 0.03
 
 
+def _edge_vertices(triangles: np.ndarray, vertices: int) -> np.ndarray:
+    """A mask over vertex numbers: True for the vertices on an open edge of the triangles."""
+    edges = np.sort(
+        np.concatenate([triangles[:, [0, 1]], triangles[:, [1, 2]], triangles[:, [2, 0]]]), axis=1
+    )
+    pairs, counts = np.unique(edges, axis=0, return_counts=True)
+    on_edge = np.zeros(vertices, dtype=bool)
+    on_edge[np.unique(pairs[counts == 1])] = True
+    return on_edge
+
+
 def covered_triangles(
     lower: Garment, upper: Garment, neutral: np.ndarray, tolerance: float = TOLERANCE, reach: float = REACH
 ) -> np.ndarray:
@@ -47,6 +58,7 @@ def covered_triangles(
     used = surface[np.unique(triangles)]
     low, high = used.min(axis=0) - reach, used.max(axis=0) + reach
     ceiling = upper.ceiling if upper.ceiling is not None else rim_height(upper, neutral)
+    on_edge = _edge_vertices(triangles, len(surface))
 
     def under(points: np.ndarray) -> np.ndarray:
         covered = np.zeros(len(points), dtype=bool)
@@ -59,7 +71,10 @@ def covered_triangles(
             direction /= np.maximum(np.linalg.norm(direction, axis=1, keepdims=True), 1e-12)
             offset = points[near] - touch
             outside = (offset * direction).sum(axis=1)
-            covered[near] = (np.linalg.norm(offset, axis=1) < reach) & (outside < tolerance)
+            # A point whose nearest place is the edge of the garment (a hem) is past the garment, not under it.
+            held = weights > 1e-6
+            at_edge = (held.sum(axis=1) < 3) & (on_edge[corners] | ~held).all(axis=1)
+            covered[near] = (np.linalg.norm(offset, axis=1) < reach) & (outside < tolerance) & ~at_edge
         return covered
 
     fitted = lower.fit(neutral)

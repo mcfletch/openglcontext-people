@@ -71,6 +71,7 @@ HEADERS = {
     ),
     'attribution required': (['# licensed CC BY 4.0'], 'cc-by'),
     'a comment spelled with an underscore': (['# license CC_by'], 'cc-by'),
+    'a comment with no separator': (['# license CCBY'], 'cc-by'),
     'a comment with a version': (['# license CC BY 4.0'], 'cc-by'),
     'a comment with a different version': (['# license CC-BY 3.0'], 'cc-by'),
     'share-alike is not plain attribution': (['# license CC-BY-SA 4.0'], 'cc-by-sa'),
@@ -169,3 +170,32 @@ def test_share_alike_is_refused_by_default(tmp_path):
     path = make_archive(tmp_path, 'p.zip', {'clothes/boots/boots.mhclo': '# license CC-BY-SA 4.0\n'})
     with pytest.raises(LicenceError, match='cc-by-sa'):
         Garment.load(AssetPack(path, extras=[]), 'shoes', 'boots')
+
+
+def tiny_garment(extra_header='', material=''):
+    return {
+        'clothes/cap/cap.mhclo': (
+            '# author tester\n# license CC BY 4.0\nobj_file cap.obj\n'
+            + ('material cap.mhmat\n' if material else '')
+            + extra_header
+            + 'verts 0\n 0 1 2 1.0 0.0 0.0 0.1 0.0 0.0\n'
+        ),
+        'clothes/cap/cap.obj': 'v 0 0 0\nvt 0 0\nvt 1 0\nvt 0 1\nf 1/1 1/2 1/3\n',
+        **({'clothes/cap/cap.mhmat': material, 'clothes/cap/cap.png': 'not a picture'} if material else {}),
+    }
+
+
+def test_a_garment_with_no_scale_line_for_an_axis_is_not_scaled_along_it(tmp_path):
+    pack = AssetPack(make_archive(tmp_path, 'p.zip', tiny_garment('y_scale 0 1 1.0\n')), extras=[])
+    garment = Garment.load(pack, 'hat', 'cap')
+    assert garment.scales[0] is None and garment.scales[2] is None and garment.scales[1] is not None
+    base = np.array([[0.0, 0.0, 0.0], [1.0, 2.0, 3.0], [0.0, 0.0, 0.0]])
+    assert garment.scale_factors(base)[[0, 2]].tolist() == [1.0, 1.0]
+    np.testing.assert_allclose(garment.fit(base)[0], [0.01, 0.0, 0.0])
+
+
+def test_a_texture_that_cannot_be_read_leaves_the_garment_with_its_colour(tmp_path):
+    material = 'diffuseColor 0.4 0.3 0.2\ndiffuseTexture cap.png\n'
+    pack = AssetPack(make_archive(tmp_path, 'p.zip', tiny_garment(material=material)), extras=[])
+    garment = Garment.load(pack, 'hat', 'cap')
+    assert garment.texture is None and garment.colour == (0.4, 0.3, 0.2)

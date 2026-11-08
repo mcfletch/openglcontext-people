@@ -29,7 +29,7 @@ __all__ = ['Figure', 'Part']
 #: The fewest triangles a reduction leaves a part, by kind: a figure's own body, an eye, anything worn.
 FLOORS = {'body': 100, 'eye': 24, 'garment': 30}
 #: Which garments are worn over which: a garment hides what it covers of those in a lower layer.
-LAYERS = {'outfit': 0, 'hair': 0, 'shoes': 1, 'hat': 1}
+LAYERS = {'top': 0, 'bottom': 0, 'outfit': 0, 'hair': 0, 'over': 1, 'shoes': 1, 'hat': 1}
 #: The deviation, in metres, hair is reduced to at most at each level.
 HAIR_ERROR = {'high': 0.004, 'medium': 0.03}
 #: An eye is kept whole where the budget is ten thousand: the iris is mapped over the sphere, and a
@@ -145,6 +145,12 @@ class Figure:
                 self.garments[key] = [Garment.load(self.pack, slot, name)]
         return self.garments[key]
 
+    def exposed(self) -> tuple[str, ...]:
+        """The parts of the underwear painted on the skin: ``top`` and ``shorts`` where nothing covers them."""
+        worn = {slot for slot, name in self.outfit.items() if name != 'none'}
+        covers = {'top': {'top', 'outfit', 'over'}, 'shorts': {'bottom', 'outfit', 'over'}}
+        return tuple(part for part, slots in covers.items() if not worn & slots)
+
     def credits(self) -> list[str]:
         """The credit lines the worn garments ask for, one each, sorted."""
         return sorted({piece.credit for piece in self.worn() if piece.credit})
@@ -249,8 +255,16 @@ class Figure:
             max(total - spent, 0),
             {garment.name: floors[garment.name] for garment in rest},
         )
+        # A garment cannot always be brought down as far as it is asked, so the body, which can, takes what
+        # the others leave.
         for garment in rest:
-            done[garment.name] = reduce_garment(garment, neutral, shares[garment.name])
+            if garment.name != 'body':
+                done[garment.name] = reduce_garment(garment, neutral, shares[garment.name])
+                spent += len(done[garment.name].mesh.triangles)
+        for garment in rest:
+            if garment.name == 'body':
+                share = max(floors['body'], total - spent)
+                done['body'] = reduce_garment(garment, neutral, share)
         return [done.get(garment.name, garment) for garment in entries]
 
     @staticmethod

@@ -48,9 +48,38 @@ SLOTS: dict[str, tuple[str, list[str]]] = {
             'short04',
         ],
     ),
+    'top': (
+        'clothes',
+        [
+            'elvs_ruffle_sleeve_peasant_blouse_1',
+            'rehmanpolanski_viking_tunic',
+            'toigo_fisherman_sweater',
+            'toigo_bodice-style_top',
+            'toigo_camisole_top',
+        ],
+    ),
+    'bottom': (
+        'clothes',
+        [
+            'elvs_male_trouser',
+            'mindfront_male_trousers_1',
+            'rehmanpolanski_viking_pants',
+            'toigo_wool_pants',
+            'toigo_harem_pants',
+            'toigo_long_full_skirt',
+            'toigo_tiered_skirt',
+            'toigo_skirt_with_lace_ruffle',
+        ],
+    ),
     'outfit': (
         'clothes',
         [
+            'punkduck_medieval_dress',
+            'donitz_monk_robe',
+            'toigo_shift_dress',
+            'toigo_camisole_dress_with_full_skirt',
+            'toigo_bodice_dress_with_lace_ruffle_skirt',
+            'toigo_keyhole_neck_dress',
             'female_casualsuit01',
             'female_casualsuit02',
             'female_elegantsuit01',
@@ -65,9 +94,11 @@ SLOTS: dict[str, tuple[str, list[str]]] = {
             'male_worksuit01',
         ],
     ),
+    'over': ('clothes', ['elvs_ladies_apron', 'punkduck_winter_coat']),
     'shoes': (
         'clothes',
         [
+            'rehmanpolanski_viking_boots',
             'shoes01',
             'shoes02',
             'shoes03',
@@ -95,7 +126,22 @@ SLOTS: dict[str, tuple[str, list[str]]] = {
             'toigo_stiletto_booties',
         ],
     ),
-    'hat': ('clothes', ['fedora01', 'fedora_cocked']),
+    'hat': (
+        'clothes',
+        [
+            'elvs_male_flat_cap1',
+            'elvs_dirty_lil_maid_bonnet',
+            'elvs_slouchy_beanie1',
+            'elvs_charity_veil1',
+            'mindfront_knitted_hat_01',
+            'donitz_monk_robe_hood',
+            'donitz_monk_robe_hood_down',
+            'donitz_monk_robe_hood_off',
+            'aethelraed_unraed_cloche_hat',
+            'fedora01',
+            'fedora_cocked',
+        ],
+    ),
 }
 
 
@@ -120,7 +166,21 @@ def default_pack() -> Path:
 
 
 #: Further archives of the MakeHuman asset packs the catalogue draws on, read after the system assets.
-EXTRA_PACKS = ('shoes01_cc0.zip', 'shoes03_ccby.zip')
+EXTRA_PACKS = (
+    'shoes01_cc0.zip',
+    'shoes03_ccby.zip',
+    'suits02_cc0.zip',
+    'dress01_cc0.zip',
+    'skirts01_cc0.zip',
+    'pants01_cc0.zip',
+    'shirts01_cc0.zip',
+    'hats01_cc0.zip',
+    'shirts03_ccby.zip',
+    'dress02_cc-by.zip',
+    'dress03_cc-by.zip',
+    'hats03_cc-by.zip',
+    'pants02_ccby.zip',
+)
 
 
 def default_extras() -> list[Path]:
@@ -214,7 +274,7 @@ class LicenceError(ValueError):
 
 
 _LICENCE = re.compile(
-    r'\b(CC[-_ ]?0|CC[-_ ]BY(?:[-_ ]SA)?|AGPL ?3?|LGPL ?3?|GPL ?3?)(?![A-Za-z0-9])', re.IGNORECASE
+    r'\b(CC[-_ ]?0|CC[-_ ]?BY(?:[-_ ]?SA)?|AGPL ?3?|LGPL ?3?|GPL ?3?)(?![A-Za-z0-9])', re.IGNORECASE
 )
 
 #: What a garment may be licensed under: public domain, or credit to the author.
@@ -226,6 +286,7 @@ def _canonical(name: str) -> str:
     name = name.lower()
     if name.startswith('cc'):
         name = name.replace(' ', '-').replace('_', '-')
+        name = re.sub(r'^cc-?by', 'cc-by', name).replace('by-sa', 'by-sa').replace('bysa', 'by-sa')
         return 'cc0' if name in ('cc0', 'cc-0') else name
     return name.replace(' ', '')
 
@@ -261,7 +322,8 @@ class Garment:
     #: (G, 3) offsets in decimetres.
     offsets: np.ndarray
     #: Per axis, the two base vertices and the reference distance in decimetres.
-    scales: list[tuple[int, int, float]]
+    #: A garment without a scale line for an axis is not scaled along it: ``None``.
+    scales: list[tuple[int, int, float] | None]
     deleted: np.ndarray
     mesh: GroupMesh
     texture: Image.Image | None = None
@@ -284,6 +346,8 @@ class Garment:
     #: Metres the garment is moved out along the body's normal, so a surface laid on the skin (hair) does not
     #: fight it for the pixels.
     lift: float = 0.0
+    #: The key of ``materials.FABRICS`` this garment's picture is woven as, or empty for the pack's own picture.
+    fabric: str = ''
 
     # -- reading -------------------------------------------------------------
     @classmethod
@@ -378,7 +442,10 @@ class Garment:
                 if len(tokens) >= 2 and tokens[0] == 'diffuseTexture':
                     member = posixpath.join(posixpath.dirname(material_path), tokens[1])
                     if pack.has(member):
-                        texture = pack.image(member, texture_size)
+                        try:
+                            texture = pack.image(member, texture_size)
+                        except OSError:
+                            log.warning('%s: the texture %s cannot be read', name, tokens[1])
                     else:
                         log.warning(
                             '%s names the texture %s, which its archive does not hold', name, tokens[1]
@@ -395,7 +462,7 @@ class Garment:
             anchors,
             weights,
             offsets,
-            [scales['x'], scales['y'], scales['z']],
+            [scales.get('x'), scales.get('y'), scales.get('z')],
             _ranges(deleted),
             mesh,
             texture,
@@ -420,7 +487,11 @@ class Garment:
         """Per axis, how far apart the garment's two reference vertices are on this body against the
         distance it was authored for."""
         factor = np.empty(3)
-        for axis, (a, b, reference) in enumerate(self.scales):
+        for axis, spec in enumerate(self.scales):
+            if spec is None:
+                factor[axis] = 1.0
+                continue
+            a, b, reference = spec
             factor[axis] = abs(positions[a, axis] - positions[b, axis]) / (reference * METRES_PER_UNIT)
         return factor
 

@@ -14,7 +14,7 @@ from vrml import field, node
 from ..bodyshape import DETAILS, Macros, rebalance_ancestry
 from ..clothing import EYE_COLOURS, SLOTS
 from ..lod import LEVELS
-from ..wardrobe import catalogue
+from ..wardrobe import OUTFITS, catalogue
 
 __all__ = ['PersonControls', 'PAGES']
 
@@ -22,11 +22,14 @@ __all__ = ['PersonControls', 'PAGES']
 PAGES: dict[str, list[str]] = {
     'Basics': ['gender', 'age', 'height', 'weight', 'muscle', 'proportions', 'african', 'asian', 'caucasian'],
     **{name: [detail.key for detail in details] for name, details in DETAILS.items()},
-    'Outfit': [*SLOTS, 'eyes', 'detail'],
+    'Outfit': ['preset', *SLOTS, 'eyes', 'detail'],
     'Animation': ['clip', 'playing', 'speed'],
 }
 
 PAGES['Chest'] = ['cupsize', 'firmness', *PAGES['Chest']]
+
+#: The slots a preset fills; hair and eyes are the person's own.
+OUTFIT_SLOTS = ('top', 'bottom', 'outfit', 'over', 'shoes', 'hat')
 
 #: What the figure can wear: slot -> options.
 OUTFIT = catalogue()
@@ -68,6 +71,12 @@ def _declare() -> dict:
             'options': options,
             'optionLabels': [name.replace('_', ' ') for name in options],
         }
+    body['preset'] = field.newField('preset', 'SFString', 1, 'none')
+    hints['preset'] = {
+        'label': 'Outfit preset',
+        'options': ['none', *OUTFITS],
+        'optionLabels': ['none', *[name.replace('_', ' ') for name in OUTFITS]],
+    }
     body['eyes'] = field.newField('eyes', 'SFString', 1, 'brown')
     hints['eyes'] = {'label': 'Eyes', 'options': list(EYE_COLOURS), 'optionLabels': list(EYE_COLOURS)}
     body['detail'] = field.newField('detail', 'SFString', 1, 'high')
@@ -93,6 +102,7 @@ class _Base(node.Node):
     #: A key of ``lod.LEVELS`` or ``full``; declared as a field below.
     detail: str
     eyes: str
+    preset: str
 
     def macros(self) -> Macros:
         return Macros.from_sliders({name: float(getattr(self, name)) for name in Macros.names()})
@@ -125,6 +135,16 @@ class _Base(node.Node):
             if abs(current[name] - settled[name]) > 1e-9:
                 setattr(self, name, settled[name])
         self.__dict__['_ancestry'] = settled
+
+    def settle_preset(self) -> None:
+        """When the preset has been changed, put its garments in the slots, the rest bare."""
+        chosen = str(self.preset)
+        if chosen == self.__dict__.get('_preset', 'none'):
+            return
+        self.__dict__['_preset'] = chosen
+        if chosen in OUTFITS:
+            for slot in OUTFIT_SLOTS:
+                setattr(self, slot, OUTFITS[chosen].get(slot, 'none'))
 
     def level(self) -> str | None:
         """The level of detail to dress the figure at, or ``None`` for every part at full resolution."""

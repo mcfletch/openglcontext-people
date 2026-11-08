@@ -111,7 +111,9 @@ class PeopleEditor(Context):
         for name, value in self.start.items():
             setattr(self.controls, name, value)
         pack = self.pack or default_pack()
-        self.skins = SkinLibrary(pack, swimwear_mask(self.shaper), swimwear_mask(self.shaper, top=False))
+        self.skins = SkinLibrary(
+            pack, swimwear_mask(self.shaper, 'top'), swimwear_mask(self.shaper, 'shorts')
+        )
         # Reading a target costs about 40 ms; a drag that meets a new one stutters. All 348
         # macro targets take about two seconds on a thread of their own, and the 18 skins a few more.
         self.preloaded = threading.Event()
@@ -225,7 +227,7 @@ class PeopleEditor(Context):
 
     def _skin_picture(self, folder: str) -> Image.Image | None:
         """The skin for ``folder`` with the colour of any hair that is not drawn painted on the scalp."""
-        picture = self.skins.image(folder, swimwear=self.figure.outfit['outfit'] == 'none')
+        picture = self.skins.image(folder, self.figure.exposed())
         if picture is None:
             return None
         body = self.shaper.base.groups['body']
@@ -235,6 +237,7 @@ class PeopleEditor(Context):
         """Bring the figure up to date with the sliders: its clothes, its shape, its skin."""
         started = time.perf_counter()
         self.controls.settle_ancestry()
+        self.controls.settle_preset()
         looks = (self.controls.looks(), self.controls.level())
         rebuilt = False
         if looks != self.worn:
@@ -250,7 +253,7 @@ class PeopleEditor(Context):
         macros = self.controls.macros()
         self.figure.reshape(macros, self.controls.details())
         folder = self.skins.choose(macros)
-        key = (folder, self.figure.level, self.figure.outfit['hair'], self.figure.outfit['outfit'] == 'none')
+        key = (folder, self.figure.level, self.figure.outfit['hair'], self.figure.exposed())
         if key != self.skin_key:
             self.skin_key = key
             self.skin_folder = folder

@@ -15,9 +15,20 @@ from PIL import Image
 from .bodyshape import Macros, Shaper
 from .clothing import AssetPack, Garment
 from .clothing import catalogue as plain_catalogue
+from .materials import cloth_texture
 from .tailoring import attachment, cut_at, lace_up
 
-__all__ = ['BOOT_HEIGHTS', 'RECIPES', 'Boots', 'Recipe', 'catalogue', 'neutral_body', 'tint']
+__all__ = [
+    'BOOT_HEIGHTS',
+    'OUTFITS',
+    'RECIPES',
+    'Boots',
+    'Dyed',
+    'Recipe',
+    'catalogue',
+    'neutral_body',
+    'tint',
+]
 
 #: Where a boot ends, in metres above the floor on the neutral body.
 BOOT_HEIGHTS = {'ankle': 0.14, 'mid': 0.24, 'calf': 0.34, 'knee': 0.46, 'thigh': 0.66}
@@ -48,9 +59,10 @@ def tint(picture: Image.Image, mean: tuple[float, float, float]) -> Image.Image:
 class Recipe:
     """What a catalogue name stands for when it is not one of the pack's own garments."""
 
-    slot = 'shoes'
+    #: The slot the result is worn in.
+    slot: str
     #: The garment the recipe starts from, whose licence its pieces carry.
-    base = ''
+    base: str
 
     def build(
         self, pack: AssetPack, neutral: np.ndarray, level: str | None = None
@@ -94,9 +106,122 @@ class Boots(Recipe):
         return pieces
 
 
+@dataclass(frozen=True)
+class Dyed(Recipe):
+    """A garment of the pack in plain woven cloth of one dye, in place of the picture it came with."""
+
+    base: str
+    slot: str
+    fabric: str
+    dye: str
+
+    def build(self, pack: AssetPack, neutral: np.ndarray, level: str | None = None) -> list[Garment]:
+        garment = Garment.load(pack, self.slot, self.base)
+        return [
+            replace(
+                garment,
+                texture=cloth_texture(self.fabric, self.dye),
+                colour=(1.0, 1.0, 1.0),
+                transparent=False,
+                fabric=self.fabric,
+            )
+        ]
+
+
+def _dyed(slot: str, base: str, kind: str, fabric: str, *dyes: str) -> dict[str, Recipe]:
+    """One ``Dyed`` recipe per dye, named ``<kind>_<fabric>_<dye>``."""
+    return {'%s_%s_%s' % (kind, fabric, dye): Dyed(base, slot, fabric, dye) for dye in dyes}
+
+
 #: Catalogue names for made-to-order garments.
 RECIPES: dict[str, Recipe] = {
     'boots_calf_laced': Boots('madmanny_tight_leather_boots', height='calf', leather='brown', laces=True),
+    'ankle_boots_female_brown': Boots('toigo_ankle_boots_female', leather='brown'),
+    'ankle_boots_female_black': Boots('toigo_ankle_boots_female', leather='black'),
+    'ankle_boots_male_brown': Boots('toigo_ankle_boots_male', leather='brown'),
+    'ankle_boots_male_black': Boots('toigo_ankle_boots_male', leather='black'),
+    **_dyed('top', 'rehmanpolanski_viking_tunic', 'tunic', 'linen', 'undyed', 'bleached', 'weld'),
+    **_dyed(
+        'top', 'rehmanpolanski_viking_tunic', 'tunic', 'wool', 'walnut', 'woad', 'lichen', 'grey', 'madder'
+    ),
+    **_dyed('top', 'toigo_bodice-style_top', 'bodice', 'wool', 'madder', 'woad', 'walnut', 'black'),
+    **_dyed('bottom', 'toigo_wool_pants', 'trousers', 'wool', 'walnut', 'grey', 'lichen', 'black'),
+    **_dyed('bottom', 'toigo_wool_pants', 'trousers', 'linen', 'undyed', 'bleached'),
+    **_dyed('bottom', 'rehmanpolanski_viking_pants', 'breeches', 'wool', 'walnut', 'grey', 'ochre'),
+    **_dyed('bottom', 'toigo_long_full_skirt', 'skirt', 'wool', 'woad', 'madder', 'walnut', 'grey', 'lichen'),
+    **_dyed('bottom', 'toigo_long_full_skirt', 'skirt', 'linen', 'undyed', 'bleached', 'weld'),
+    **_dyed('outfit', 'toigo_shift_dress', 'shift', 'linen', 'undyed', 'bleached'),
+    **_dyed('outfit', 'toigo_shift_dress', 'shift', 'cotton', 'bleached', 'woad'),
+    **_dyed('outfit', 'toigo_shift_dress', 'shift', 'silk', 'madder', 'tyrian', 'woad'),
+    **_dyed(
+        'over',
+        'toigo_camisole_dress_with_full_skirt',
+        'pinafore',
+        'wool',
+        'woad',
+        'madder',
+        'walnut',
+        'lichen',
+    ),
+    **_dyed(
+        'top',
+        'elvs_ruffle_sleeve_peasant_blouse_1',
+        'blouse',
+        'linen',
+        'bleached',
+        'undyed',
+        'madder',
+        'woad',
+    ),
+    **_dyed('over', 'elvs_ladies_apron', 'apron', 'linen', 'undyed', 'bleached'),
+    **_dyed('over', 'elvs_ladies_apron', 'apron', 'canvas', 'undyed', 'walnut'),
+    **_dyed('over', 'punkduck_winter_coat', 'coat', 'wool', 'walnut', 'grey', 'black', 'lichen'),
+    **_dyed('bottom', 'elvs_male_trouser', 'workpants', 'wool', 'walnut', 'grey', 'lichen', 'black'),
+    **_dyed('bottom', 'elvs_male_trouser', 'workpants', 'linen', 'undyed', 'bleached'),
+    **_dyed('hat', 'elvs_male_flat_cap1', 'cap', 'wool', 'grey', 'walnut', 'woad', 'black', 'lichen'),
+    **_dyed('hat', 'elvs_slouchy_beanie1', 'beanie', 'knit', 'grey', 'madder', 'walnut'),
+}
+
+#: Whole outfits by name: what is worn in each slot, the rest bare. A figure takes one with ``dress`` or the
+#: editor's Preset control, and changes any slot after.
+OUTFITS: dict[str, dict[str, str]] = {
+    'peasant_man': {
+        'top': 'tunic_wool_walnut',
+        'bottom': 'trousers_wool_grey',
+        'shoes': 'rehmanpolanski_viking_boots',
+        'hat': 'cap_wool_grey',
+    },
+    'farmhand': {
+        'top': 'tunic_linen_undyed',
+        'bottom': 'breeches_wool_walnut',
+        'shoes': 'rehmanpolanski_viking_boots',
+        'hat': 'beanie_knit_walnut',
+    },
+    'shepherd': {
+        'top': 'tunic_wool_lichen',
+        'bottom': 'workpants_wool_walnut',
+        'over': 'coat_wool_walnut',
+        'shoes': 'rehmanpolanski_viking_boots',
+        'hat': 'cap_wool_walnut',
+    },
+    'peasant_woman': {
+        'top': 'blouse_linen_bleached',
+        'bottom': 'skirt_wool_woad',
+        'over': 'apron_linen_undyed',
+        'shoes': 'ankle_boots_female_brown',
+    },
+    'village_woman': {
+        'outfit': 'shift_linen_undyed',
+        'over': 'pinafore_wool_walnut',
+        'shoes': 'ankle_boots_female_brown',
+    },
+    'townswoman': {'outfit': 'punkduck_medieval_dress', 'shoes': 'ankle_boots_female_brown'},
+    'bodice_and_skirt': {
+        'top': 'bodice_wool_madder',
+        'bottom': 'skirt_wool_walnut',
+        'shoes': 'ankle_boots_female_brown',
+    },
+    'monk': {'outfit': 'donitz_monk_robe', 'hat': 'donitz_monk_robe_hood'},
 }
 
 

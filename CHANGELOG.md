@@ -17,4 +17,9 @@
 - Trousers tucked into boots are bridged to the skin below the boot's rim.
 - Retargeting holds the trunk bones to the library's turn from rest.
 - Swimwear is painted only when no outfit is worn.
+- Peasant garb: top, bottom and over slots; plain woven fabrics and period dyes (`Dyed` recipes); eight outfit presets; a Preset control and `preset=`.
+- Leather ankle boots, tunics, skirts, shifts, blouse, apron, coat, cap, beanie and trousers in dyed cloth from the CC0 and CC-BY packs.
+- Underwear is painted into the skin only where nothing is worn over it, top and shorts apart.
+- Cloth past the hem of a garment worn over it is not hidden under it.
+- The body takes the triangles the other parts leave of a level's budget.
 - `opengl-people`, `opengl-people-fetch` and `oglc-people-editor`.

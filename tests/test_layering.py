@@ -237,3 +237,25 @@ def test_the_figure_bridges_trousers_under_boots_and_not_hair_under_a_hat(figure
     figure.dress({'outfit': 'none', 'shoes': 'none', 'hair': 'short04', 'hat': 'fedora01'})
     hair = next(p for p in figure.parts if p.name == 'short04')
     assert len(hair.garment.anchors) <= len(figure.pieces('hair', 'short04')[0].anchors)
+
+
+def test_the_skirt_just_below_the_hem_of_an_apron_is_not_covered_by_it(figure):
+    """An apron's hem is an edge: the skirt goes on past it, and hiding it there leaves a band through to the body."""
+    from opengl_people.wardrobe import RECIPES
+
+    for name in ('apron_linen_undyed', 'skirt_wool_woad'):
+        recipe = RECIPES[name]
+        if not figure.pack.has('clothes/%s/%s.mhclo' % (recipe.base, recipe.base)):
+            pytest.skip('%s is not installed' % name)
+    neutral = figure.neutral()
+    apron = RECIPES['apron_linen_undyed'].build(figure.pack, neutral)[0]
+    skirt = RECIPES['skirt_wool_woad'].build(figure.pack, neutral)[0]
+    covered = covered_triangles(skirt, apron, neutral)
+    centres = skirt.fit(neutral)[skirt.mesh.base_triangles].mean(axis=1)
+    hem_height = apron.fit(neutral)[:, 1].min()
+    front = (np.abs(centres[:, 0]) < 0.15) & (centres[:, 2] > 0)
+    below = front & (centres[:, 1] < hem_height - 0.01) & (centres[:, 1] > hem_height - 0.09)
+    under = (np.abs(centres[:, 0]) < 0.08) & (centres[:, 2] > 0) & (centres[:, 1] > hem_height + 0.05)
+    assert below.sum() > 20
+    assert not (covered & below).any()
+    assert (covered & under).sum() > 0.9 * under.sum()

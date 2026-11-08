@@ -22,8 +22,9 @@ from .motion import load_or_retarget
 from .paths import cache_directory, write_atomic
 from .rigging import Rig
 from .skins import skin_for
+from .wardrobe import OUTFITS
 
-__all__ = ['build_figure', 'generate', 'main', 'parse_values']
+__all__ = ['build_figure', 'generate', 'looks_for', 'main', 'parse_values']
 
 
 def parse_values(text: str) -> dict[str, Any]:
@@ -36,6 +37,15 @@ def parse_values(text: str) -> dict[str, Any]:
         except ValueError:
             values[name.strip()] = number.strip()
     return values
+
+
+def looks_for(values: dict[str, Any]) -> dict[str, str]:
+    """What is worn for slider ``values``: the named preset's garments, then any slot named on top of them."""
+    looks = dict.fromkeys(SLOTS, 'none')
+    looks.update(OUTFITS.get(str(values.get('preset', 'none')), {}))
+    looks.update({slot: str(values[slot]) for slot in SLOTS if slot in values})
+    looks['eyes'] = str(values.get('eyes', 'brown'))
+    return looks
 
 
 def build_figure(
@@ -51,9 +61,7 @@ def build_figure(
     cache = cache_directory() / 'clips.npz'
     figure = Figure(shaper, rig, load_or_retarget(rig, rest, cache), pack or AssetPack())
     detail = str(values.get('detail', 'high'))
-    looks = {slot: str(values.get(slot, 'none')) for slot in SLOTS}
-    looks['eyes'] = str(values.get('eyes', 'brown'))
-    figure.dress(looks, None if detail == 'full' else detail)
+    figure.dress(looks_for(values), None if detail == 'full' else detail)
     macros = Macros.from_sliders(values)
     details = {
         detail.category: float(values[detail.key])

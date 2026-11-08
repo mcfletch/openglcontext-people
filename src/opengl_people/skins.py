@@ -26,18 +26,19 @@ BLEND_STEPS = 20
 RACES = ('african', 'asian', 'caucasian')
 
 
+#: The parts of the underwear painted into the skin of a figure with nothing over them.
+PARTS = ('top', 'shorts')
+
+
 class SkinLibrary:
     """Skin textures from the pack, chosen by the sliders and cached."""
 
-    def __init__(
-        self, pack: Path, swimwear: Image.Image | None = None, trunks: Image.Image | None = None
-    ) -> None:
+    def __init__(self, pack: Path, top: Image.Image | None = None, shorts: Image.Image | None = None) -> None:
         self.pack = pack if pack.exists() else None
-        self.images: dict[tuple[str, bool], Image.Image] = {}
-        #: A mask, white where the skin picture is painted over with cloth.
-        self.swimwear = swimwear
-        #: The mask for male skins; ``swimwear`` where there is none.
-        self.trunks = trunks if trunks is not None else swimwear
+        self.images: dict[tuple[str, tuple[str, ...]], Image.Image] = {}
+        #: Masks, white where the skin picture is painted over with cloth: the chest band of a female skin,
+        #: and the shorts.
+        self.masks = {'top': top, 'shorts': shorts}
 
     def choose(self, macros: Macros) -> str:
         """The skin for these sliders: a folder of the pack, or a blend of three when the ancestry is mixed.
@@ -60,9 +61,9 @@ class SkinLibrary:
             return 'skins/%s_%s_%s' % (band, pure[0], sex)
         return 'blend:%s:%s:%s' % (band, sex, '-'.join(str(shares[name]) for name in RACES))
 
-    def _blend(self, key: str, swimwear: bool) -> Image.Image | None:
+    def _blend(self, key: str, wear: tuple[str, ...]) -> Image.Image | None:
         _, band, sex, mix = key.split(':')
-        pictures = [self.image('skins/%s_%s_%s' % (band, name, sex), swimwear) for name in RACES]
+        pictures = [self.image('skins/%s_%s_%s' % (band, name, sex), wear) for name in RACES]
         if any(picture is None for picture in pictures):
             return None
         shares = [int(share) / BLEND_STEPS for share in mix.split('-')]
@@ -78,27 +79,32 @@ class SkinLibrary:
         for band in ('young', 'middleage', 'old'):
             for race in ('caucasian', 'african', 'asian'):
                 for sex in ('female', 'male'):
-                    for swimwear in (True, False):
-                        self.image('skins/%s_%s_%s' % (band, race, sex), swimwear)
+                    for wear in (PARTS, ()):
+                        self.image('skins/%s_%s_%s' % (band, race, sex), wear)
 
-    def image(self, folder: str, swimwear: bool = True) -> Image.Image | None:
-        """The picture for ``folder`` (a pack folder or a blend), with the swimwear painted in if asked.
+    def image(self, folder: str, wear: tuple[str, ...] = PARTS) -> Image.Image | None:
+        """The picture for ``folder`` (a pack folder or a blend) with the named parts of underwear painted in.
 
-        Swimwear stands in for underwear on a figure with no outfit; with one it would show at the edge
-        of the cloth.
+        Underwear stands in for what a figure has nothing over: with a coat on it would show at the edge of
+        the cloth. A male skin has no top.
         """
         if self.pack is None:
             return None
-        key = (folder, swimwear)
+        key = (folder, tuple(part for part in PARTS if part in wear))
         if key in self.images:
             return self.images[key]
         if folder.startswith('blend:'):
-            picture = self._blend(folder, swimwear)
+            picture = self._blend(folder, key[1])
         else:
             picture = self._read(folder)
-            mask = self.trunks if folder.endswith('_male') else self.swimwear
-            if picture is not None and swimwear and mask is not None:
-                picture = Image.composite(Image.new('RGB', picture.size, (30, 30, 36)), picture, mask)
+            for part in key[1]:
+                mask = self.masks[part]
+                if (
+                    picture is not None
+                    and mask is not None
+                    and not (part == 'top' and folder.endswith('_male'))
+                ):
+                    picture = Image.composite(Image.new('RGB', picture.size, (30, 30, 36)), picture, mask)
         if picture is not None:
             self.images[key] = picture
         return picture
@@ -118,11 +124,11 @@ class SkinLibrary:
         return picture.resize((SKIN_SIZE, SKIN_SIZE), Image.Resampling.LANCZOS)
 
 
-def swimwear_mask(shaper: Shaper, top: bool = True) -> Image.Image:
-    """Shorts, and a chest band when ``top`` is set, as a texture mask, from the base mesh's neutral pose.
+def swimwear_mask(shaper: Shaper, part: str = 'shorts') -> Image.Image:
+    """The shorts or the chest band, as a texture mask, from the base mesh's neutral pose.
 
     Vertex identity is anatomical, so the same triangles stay under the cloth as the body
-    is reshaped. This stands in for underwear where no outfit is worn.
+    is reshaped. This stands in for underwear where nothing is worn over the part.
     """
     mesh = shaper.base.groups['body']
     base = shaper.base.positions
@@ -130,9 +136,10 @@ def swimwear_mask(shaper: Shaper, top: bool = True) -> Image.Image:
     height = base[mesh.source, 1].max() - low
     fraction = (base[:, 1] - low) / height
     wide = np.abs(base[:, 0]) < 0.12 * height
-    inside = (fraction > 0.40) & (fraction < 0.535)
-    if top:
-        inside |= (fraction > 0.69) & (fraction < 0.76) & wide
+    if part == 'top':
+        inside = (fraction > 0.69) & (fraction < 0.76) & wide
+    else:
+        inside = (fraction > 0.40) & (fraction < 0.535)
     mask = Image.new('L', (SKIN_SIZE, SKIN_SIZE), 0)
     draw = ImageDraw.Draw(mask)
     for corners, texcoords in zip(mesh.base_triangles, mesh.texcoords[mesh.triangles]):
@@ -168,10 +175,10 @@ def paint_scalp(
 def skin_for(figure: Figure, values: dict[str, Any], pack: Path | None = None) -> Image.Image | None:
     """The skin picture for slider ``values``, with the swimwear painted in, without opening a window."""
     library = SkinLibrary(
-        pack or default_pack(), swimwear_mask(figure.shaper), swimwear_mask(figure.shaper, top=False)
+        pack or default_pack(), swimwear_mask(figure.shaper, 'top'), swimwear_mask(figure.shaper, 'shorts')
     )
     macros = Macros.from_sliders(values)
-    picture = library.image(library.choose(macros), swimwear=figure.outfit['outfit'] == 'none')
+    picture = library.image(library.choose(macros), figure.exposed())
     if picture is None:
         return None
     body = figure.shaper.base.groups['body']

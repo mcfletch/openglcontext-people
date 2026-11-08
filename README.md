@@ -39,7 +39,7 @@ Two archives are read besides the fetched data:
 Left drag turns the figure; the wheel zooms; the camera re-frames when the height changes. The
 tabs are Basics (macro sliders and ancestry), Head, Face, Chest (breast size and firmness, and the
 shape of the breasts and nipples), Hips (gluteus size, projection and depth, hip and waist height,
-hip spread), Body, Outfit (hair, outfit, shoes, hat, eye colour and the level of detail) and Animation (clip,
+hip spread), Body, Outfit (a preset, then hair, top, bottom, one-piece outfit, over-garment, shoes, hat, eye colour and the level of detail) and Animation (clip,
 playing, speed). Turntable spins the figure; Reset returns
 every slider to its default; Export .glb writes `person.glb` in the working directory.
 
@@ -61,6 +61,7 @@ every slider to its default; Export .glb writes `person.glb` in the working dire
 | `wardrobe` | Recipes: `Boots` takes a base boot from the packs, cuts it to a named height, tints its leather and laces it. `catalogue` lists the pack's garments and the recipes whose base boot is installed |
 | `lod` | Levels of detail: a triangle budget for a whole figure (`high` 10,000, `medium` 1,000), shared between its parts by surface area and importance, each part reduced with `opengl_decimate` and bound back to the base mesh through the surface it replaces |
 | `layering` | What a garment worn over another hides of it: boots over trousers, a hat over hair. Trousers tucked into boots are cut at the boot's rim and bridged to the skin below it, so no gap shows |
+| `wardrobe` (fabrics) | `Dyed` recipes put a garment of the pack in plain woven cloth (`materials.FABRICS`: linen, wool, cotton, canvas, knit, silk; `DYES`: undyed, bleached, madder, woad, weld, walnut, lichen and others) in place of its own print. `OUTFITS` are named sets of garments by slot |
 | `materials` | How a garment is shaded: matte hair with a soft sheen, glossy eyes, cloth by its file's shininess |
 | `skins` | Skin pictures by age band, dominant ancestry and gender; shorts and a chest band painted into the skin of an unclothed figure |
 | `export` | A figure as a skinned `.glb` with its textures and clips |
@@ -97,7 +98,11 @@ AMD integrated GPU, hidden GLFW window.
 - The three ancestry sliders are independent and normalised behind the scenes.
 - A garment hides body triangles that have a deleted vertex, which leaves thin skin lines at some hems
   and at the neck.
-- Garments other than boots have no colour variants.
+- Peasant garb: `--set preset=peasant_man` (or `farmhand`, `shepherd`, `peasant_woman`, `village_woman`, `townswoman`,
+  `bodice_and_skirt`, `monk`). A slot named after the preset overrides it. Each garment of a preset is a `Dyed` recipe or a
+  pack garment (CC0, or CC-BY with its credit in the exported file).
+- The apron (`elvs_ladies_apron`, 54,000 triangles of thin sheets) reduces poorly: at `high` its edges are ragged and at `medium`
+  it falls apart.
 - Hair is MakeHuman's hair meshes: bob01 has 8,474 triangles and braid01 5,518, and they fall apart under reduction, so at `high` hair
   is reduced only to 4 mm of deviation. At `medium` it is not drawn: the skin under it is painted in its colour, and its length
   is lost.
