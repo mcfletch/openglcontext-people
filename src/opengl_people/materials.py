@@ -21,12 +21,14 @@ __all__ = ['DYES', 'FABRICS', 'Fabric', 'Finish', 'cloth_texture', 'finish_of', 
 
 @dataclass(frozen=True)
 class Finish:
-    """Roughness, specular strength and sheen of a surface; sheen is ``None`` for none."""
+    """Roughness, specular strength, sheen and metallic share of a surface; sheen is ``None`` for none."""
 
     roughness: float
     specular: float = 1.0
     sheen: tuple[float, float, float] | None = None
     sheen_roughness: float = 0.5
+    #: 1 for a metal, 0 for cloth, hair and skin.
+    metallic: float = 0.0
 
 
 def mean_colour(garment: Garment) -> tuple[float, float, float]:
@@ -50,7 +52,7 @@ def finish_of(garment: Garment) -> Finish:
         if spec.sheen:
             sheen = np.clip(np.asarray(mean_colour(garment)) * spec.sheen + 0.1, 0.0, 1.0)
             return Finish(spec.roughness, 1.0, (float(sheen[0]), float(sheen[1]), float(sheen[2])), 0.4)
-        return Finish(spec.roughness, 0.5)
+        return Finish(spec.roughness, 1.0 if spec.metallic else 0.5, metallic=spec.metallic)
     if garment.slot == 'hair' and not garment.skin:
         colour = np.asarray(mean_colour(garment))
         sheen = np.clip(colour * 0.4, 0.0, 1.0)
@@ -67,7 +69,7 @@ def finish_of(garment: Garment) -> Finish:
 class Fabric:
     """A woven or knitted cloth: how its threads are laid, how coarse they are and how it catches light."""
 
-    #: ``plain``, ``twill``, ``knit`` or ``satin``.
+    #: ``plain``, ``twill``, ``knit``, ``satin``, ``grain``, ``fleece`` or ``brushed``.
     weave: str
     #: Pixels per thread on a 1,024 pixel picture.
     period: float
@@ -77,6 +79,8 @@ class Fabric:
     roughness: float
     #: Strength of the soft sheen, 0 for none.
     sheen: float = 0.0
+    #: 1 for a metal.
+    metallic: float = 0.0
 
 
 FABRICS: dict[str, Fabric] = {
@@ -89,6 +93,10 @@ FABRICS: dict[str, Fabric] = {
     # Hide, with a grain of pebbles, and a fleece of curls that takes the light softly.
     'leather': Fabric('grain', 24.0, 0.40, 0.0, 0.65, sheen=0.12),
     'fleece': Fabric('fleece', 8.0, 0.55, 0.0, 1.0, sheen=0.5),
+    # Plate: brushed along its length, with the faint dents of the hammer.
+    'steel': Fabric('brushed', 3.0, 0.22, 0.0, 0.36, metallic=1.0),
+    'iron': Fabric('brushed', 3.0, 0.30, 0.0, 0.55, metallic=1.0),
+    'bronze': Fabric('brushed', 3.0, 0.22, 0.0, 0.42, metallic=1.0),
 }
 
 #: Colours cloth is dyed: what a village had to hand (madder, woad, weld, walnut, lichen) and the natural fibre.
@@ -105,6 +113,9 @@ DYES: dict[str, tuple[float, float, float]] = {
     'grey': (0.42, 0.41, 0.38),
     'black': (0.10, 0.09, 0.09),
     'tyrian': (0.34, 0.12, 0.33),
+    'steel': (0.66, 0.67, 0.70),
+    'blackened': (0.16, 0.16, 0.18),
+    'bronze': (0.70, 0.46, 0.24),
 }
 
 
@@ -120,6 +131,8 @@ def _weave_pattern(spec: Fabric, size: int, rng: np.random.Generator) -> np.ndar
     fx, fy = fraction[None, :], fraction[:, None]
     if spec.weave in ('grain', 'fleece'):
         return _grain_pattern(spec, size, rng)
+    if spec.weave == 'brushed':
+        return _brushed_pattern(spec, size, rng)
     if spec.weave == 'twill':
         over = ((ix - iy) % 4) < 2
     elif spec.weave == 'knit':
@@ -138,6 +151,19 @@ def _weave_pattern(spec: Fabric, size: int, rng: np.random.Generator) -> np.ndar
     warp_thread = 1.0 + spec.slub * 2.0 * (rng.random(threads) - 0.5)
     weft_thread = 1.0 + spec.slub * 2.0 * (rng.random(threads) - 0.5)
     pattern = pattern * warp_thread[ix % threads] * weft_thread[iy % threads]
+    return pattern / pattern.mean()
+
+
+def _brushed_pattern(spec: Fabric, size: int, rng: np.random.Generator) -> np.ndarray:
+    """Fine lines along the picture's rows with a few broad dents; tiles, mean 1."""
+    raw = rng.normal(0.0, 1.0, (size, 1))
+    lines = (np.roll(raw, -1, axis=0) + raw + np.roll(raw, 1, axis=0)) / 3.0
+    axis = np.arange(size) / size
+    dents = np.zeros((size, size))
+    for _ in range(5):
+        kx, ky = rng.integers(1, 4, size=2)
+        dents += np.sin(2.0 * np.pi * (kx * axis[None, :] + ky * axis[:, None]) + rng.random() * 2.0 * np.pi)
+    pattern = 1.0 + 0.35 * lines + 0.016 * dents
     return pattern / pattern.mean()
 
 

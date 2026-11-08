@@ -105,7 +105,7 @@ def export_glb(
             'name': part.name,
             'doubleSided': part.garment.transparent,
             'pbrMetallicRoughness': {
-                'metallicFactor': 0.0,
+                'metallicFactor': finish.metallic,
                 'roughnessFactor': 0.7 if part.garment.skin else finish.roughness,
             },
         }

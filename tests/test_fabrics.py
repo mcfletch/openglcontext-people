@@ -293,3 +293,29 @@ def test_the_vests_are_offered_in_fleece_leather_and_wool():
     kinds = {name.split('_')[1] for name in RECIPES if name.startswith('vest_')}
     assert {'fleece', 'leather', 'wool'} <= kinds
     assert all(isinstance(recipe, Vest) for name, recipe in RECIPES.items() if name.startswith('vest_'))
+
+
+# -- metals -------------------------------------------------------------------
+def test_metals_are_metallic_and_cloth_is_not():
+    assert all(FABRICS[name].metallic == 1.0 for name in ('steel', 'iron', 'bronze'))
+    assert all(
+        spec.metallic == 0.0 for name, spec in FABRICS.items() if name not in ('steel', 'iron', 'bronze')
+    )
+
+
+def test_a_metal_garment_takes_its_finish_from_its_metal(figure):
+    from dataclasses import replace
+
+    body = figure.skin_garment('body')
+    steel = replace(body, skin=False, fabric='steel')
+    wool = replace(body, skin=False, fabric='wool')
+    assert finish_of(steel).metallic == 1.0
+    assert finish_of(steel).roughness == pytest.approx(FABRICS['steel'].roughness)
+    assert finish_of(wool).metallic == 0.0
+
+
+def test_a_brushed_metal_picture_is_streaked_along_one_axis():
+    pixels = np.asarray(cloth_texture('steel', 'steel', size=256), dtype=float).mean(axis=2)
+    along_rows = np.abs(np.diff(pixels, axis=1)).mean()
+    along_columns = np.abs(np.diff(pixels, axis=0)).mean()
+    assert along_rows < 0.6 * along_columns

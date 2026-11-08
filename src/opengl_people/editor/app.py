@@ -195,7 +195,9 @@ class PeopleEditor(Context):
             appearance = Appearance(material=self.material)
         else:
             finish = finish_of(garment)
-            material = PhysicalMaterial(baseColor=garment.colour, metallic=0.0, roughness=finish.roughness)
+            material = PhysicalMaterial(
+                baseColor=garment.colour, metallic=finish.metallic, roughness=finish.roughness
+            )
             if finish.sheen is not None:
                 material.specular = finish.specular
                 material.sheenColor = finish.sheen

@@ -25,6 +25,8 @@
 - Lace-up blouses (`laceup_*`), balloon pantaloons (`pantaloons_*`) and sleeveless vests in fleece, leather and wool (`vest_*`).
 - Presets `barmaid`, `pirate`, `thief`, `smith`, `baker` and `shepherdess`; `shepherd` wears a fleece vest.
 - `tailoring.cut_below` cuts a garment off at a height with a level hem.
+- Plate armour (`opengl_people.armour`): bracers, pauldrons, greaves, gorget and cuirass, alone or as `fragments` and `plate` kits, in steel, iron
+  and bronze (`over=armour_<kit>_<metal>`); presets `man_at_arms` and `sentry`. Metals are drawn metallic in the editor and the exported glTF.
 - Generated hair (`opengl_people.hair`): `flowing`, `flowing_long`, `pigtails`, `pigtails_low`, `coiled_braids`, `crown_braid` and
   `plait`, each in black, brown, blonde, red and grey, as `hair=<style>_<colour>`. A scalp cap, alpha-cut ribbon cards and braided
   ropes on one strand picture, measured from the head they are made for and bound to the scalp where each lock grows.

@@ -14,6 +14,7 @@ from typing import ClassVar
 import numpy as np
 from PIL import Image
 
+from .armour import KITS, plate
 from .bodyshape import Macros, Shaper
 from .clothing import AssetPack, Garment
 from .clothing import catalogue as plain_catalogue
@@ -315,6 +316,33 @@ class Hair(Recipe):
         return [build_style(self.style, self.colour, body, neutral)]
 
 
+@dataclass(frozen=True)
+class Armour(Recipe):
+    """Plate armour made for the body: a ``kit`` of ``armour.KITS`` in a metal (``steel``, ``iron`` or ``bronze``)."""
+
+    kit: str
+    metal: str
+    slot: str = 'over'
+    base: str = ''
+    layered: ClassVar[bool] = True
+
+    def build(
+        self,
+        pack: AssetPack,
+        neutral: np.ndarray,
+        level: str | None = None,
+        body: Garment | None = None,
+        under: Sequence[Garment] = (),
+    ) -> list[Garment]:
+        if body is None:
+            raise ValueError('armour is made from the body: pass the body as a garment')
+        return [plate(self.kit, self.metal, body, neutral, under, level)]
+
+
+def _armour(*metals: str) -> dict[str, Recipe]:
+    return {'armour_%s_%s' % (kit, metal): Armour(kit, metal) for kit in KITS for metal in metals}
+
+
 def _hair(*styles: str) -> dict[str, Recipe]:
     return {'%s_%s' % (style, colour): Hair(style, colour) for style in styles for colour in COLOURS}
 
@@ -334,6 +362,7 @@ def _dyed(slot: str, base: str, kind: str, fabric: str, *dyes: str) -> dict[str,
 
 #: Catalogue names for made-to-order garments.
 RECIPES: dict[str, Recipe] = {
+    **_armour('steel', 'iron', 'bronze'),
     **_hair('flowing', 'flowing_long', 'pigtails', 'pigtails_low', 'coiled_braids', 'crown_braid', 'plait'),
     'boots_calf_laced': Boots('madmanny_tight_leather_boots', height='calf', leather='brown', laces=True),
     'ankle_boots_female_brown': Boots('toigo_ankle_boots_female', leather='brown'),
@@ -470,6 +499,19 @@ OUTFITS: dict[str, dict[str, str]] = {
         'bottom': 'workpants_linen_bleached',
         'over': 'apron_bib_cotton_bleached',
         'shoes': 'ankle_boots_male_brown',
+        'hat': 'cap_wool_grey',
+    },
+    'man_at_arms': {
+        'top': 'tunic_wool_woad',
+        'bottom': 'breeches_wool_walnut',
+        'over': 'armour_plate_steel',
+        'shoes': 'rehmanpolanski_viking_boots',
+    },
+    'sentry': {
+        'top': 'tunic_linen_undyed',
+        'bottom': 'workpants_wool_walnut',
+        'over': 'armour_fragments_iron',
+        'shoes': 'rehmanpolanski_viking_boots',
         'hat': 'cap_wool_grey',
     },
     'shepherdess': {

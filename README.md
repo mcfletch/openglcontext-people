@@ -99,8 +99,10 @@ AMD integrated GPU, hidden GLFW window.
 - A garment hides body triangles that have a deleted vertex, which leaves thin skin lines at some hems
   and at the neck.
 - Peasant garb: `--set preset=peasant_man` (or `farmhand`, `shepherd`, `peasant_woman`, `village_woman`, `townswoman`,
-  `bodice_and_skirt`, `monk`, `barmaid`, `pirate`, `thief`, `smith`, `baker`, `shepherdess`). A slot named after the preset overrides it. Each garment of a preset is a `Dyed` recipe or a
+  `bodice_and_skirt`, `monk`, `barmaid`, `pirate`, `thief`, `smith`, `baker`, `shepherdess`, `man_at_arms`, `sentry`). A slot named after the preset overrides it. Each garment of a preset is a `Dyed` recipe or a
   pack garment (CC0, or CC-BY with its credit in the exported file).
+- Armour tubes follow the limb they are made on; a skirt worn with greaves is trimmed where the greave stands through it, and armour does not
+  articulate with the pose beyond what the bones give it.
 - Generated hair is made at `high` only; at `medium` it is not drawn and the skin under it takes its colour, so its length is lost.
   A hat trims the cards under it but not the cap, which stands 10 mm off the skull.
 - Under a vest the shirt is trimmed along the vest's edges, which leaves a toothed hem where the shirt shows below it.
