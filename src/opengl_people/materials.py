@@ -115,6 +115,7 @@ DYES: dict[str, tuple[float, float, float]] = {
     'tyrian': (0.34, 0.12, 0.33),
     'steel': (0.66, 0.67, 0.70),
     'blackened': (0.16, 0.16, 0.18),
+    'iron': (0.40, 0.40, 0.43),
     'bronze': (0.70, 0.46, 0.24),
 }
 

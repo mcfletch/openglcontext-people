@@ -266,7 +266,7 @@ def plate(
     return replace(
         made,
         mesh=replace(made.mesh, texcoords=np.clip(uv, 0.0, 1.0).astype(np.float32)),
-        texture=cloth_texture(metal, metal if metal != 'iron' else 'blackened'),
+        texture=cloth_texture(metal, metal),
         colour=(1.0, 1.0, 1.0),
         fabric=metal,
         reducible=False,
