@@ -77,7 +77,8 @@ def keep_triangles(garment: Garment, keep: np.ndarray) -> Garment:
 def rim_height(garment: Garment, neutral: np.ndarray) -> float:
     """The lowest point of the open edge at the top of the garment, in metres on the neutral body.
 
-    A garment with no open edge, a hat's crown for one, has no rim and the answer is infinite.
+    A garment with no open edge, a boot modelled closed at the top for one, has no rim and the answer is
+    its highest point.
     """
     fitted = garment.fit(neutral)
     triangles = garment.mesh.base_triangles
@@ -87,7 +88,7 @@ def rim_height(garment: Garment, neutral: np.ndarray) -> float:
     pairs, counts = np.unique(edges, axis=0, return_counts=True)
     open_edge = np.unique(pairs[counts == 1])
     rim = open_edge[fitted[open_edge, 1] > fitted[:, 1].max() - RIM_DEPTH]
-    return float(fitted[rim, 1].min()) if len(rim) else float('inf')
+    return float(fitted[rim, 1].min()) if len(rim) else float(fitted[:, 1].max())
 
 
 def _incident(triangles: np.ndarray, vertices: int) -> np.ndarray:

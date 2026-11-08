@@ -19,13 +19,13 @@ from .tailoring import closest_triangles, keep_triangles, rim_height
 
 __all__ = ['REACH', 'TOLERANCE', 'covered_triangles', 'trimmed_under']
 
-#: How far outside the upper surface a point is still treated as against it, in metres. Cloth cut for a
-#: body stands a few millimetres to a centimetre off the skin, and a boot is as close to the skin, so
-#: cloth this close to a boot is inside it or fighting it.
-TOLERANCE = 0.012
-#: How far from the upper surface a point can be and be under it, in metres: a leg is not wider than this
-#: from its covering to its middle.
-REACH = 0.03
+#: How far outside the upper surface cloth can stand and still be tucked under it, in metres. Cloth cut for a
+#: body stands a few millimetres to several centimetres off the skin (a flared leg more), and everything
+#: below the upper garment's rim that close to it is inside it or fighting it. Cloth standing further out
+#: than this, a very wide leg, hangs over the upper garment.
+TOLERANCE = 0.06
+#: How far from the upper surface a point can be and be under it, in metres.
+REACH = 0.08
 
 
 def covered_triangles(
@@ -34,8 +34,9 @@ def covered_triangles(
     """A mask over ``lower.mesh.triangles``: True where the triangle is under or against ``upper``.
 
     A point is covered when it is within ``reach`` of the upper garment's surface and no more than
-    ``tolerance`` outside it, and below the upper garment's rim. A triangle is covered when two of its
-    corners are, or its middle is. Everything is judged on the neutral body, since both garments are
+    ``tolerance`` outside it, and below the upper garment's rim: the cloth is tucked in, with a clean
+    edge along the rim. A triangle is covered when two of its
+    corners are, or its middle is, and it does not reach above the rim. Everything is judged on the neutral body, since both garments are
     bound to the base mesh and keep their places on any other.
     """
     surface = upper.fit(neutral)
@@ -62,7 +63,8 @@ def covered_triangles(
     fitted = lower.fit(neutral)
     corners_of = lower.mesh.source[lower.mesh.triangles]
     corner_covered = under(fitted)[corners_of].sum(axis=1) >= 2
-    return corner_covered | under(fitted[corners_of].mean(axis=1))
+    reaches_above = fitted[corners_of][:, :, 1].max(axis=1) > ceiling
+    return (corner_covered | under(fitted[corners_of].mean(axis=1))) & ~reaches_above
 
 
 def trimmed_under(lower: Garment, uppers: list[Garment], neutral: np.ndarray) -> Garment:

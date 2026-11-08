@@ -63,8 +63,12 @@ def test_what_lies_against_the_upper_surface_is_covered_so_the_two_do_not_fight(
     assert covered_triangles(sleeve(0.2015), sleeve(0.2, slot='shoes'), BASE).all()
 
 
-def test_what_stands_clear_outside_the_upper_surface_is_not_covered():
-    assert not covered_triangles(sleeve(0.25), sleeve(0.2, slot='shoes'), BASE).any()
+def test_what_stands_well_clear_outside_the_upper_surface_is_not_covered():
+    assert not covered_triangles(sleeve(0.32), sleeve(0.2, slot='shoes'), BASE).any()
+
+
+def test_a_flared_leg_a_few_centimetres_off_the_boot_is_tucked_in_under_it():
+    assert covered_triangles(sleeve(0.24), sleeve(0.2, slot='shoes'), BASE).all()
 
 
 def test_what_is_above_the_upper_garments_rim_is_not_covered():
@@ -74,6 +78,8 @@ def test_what_is_above_the_upper_garments_rim_is_not_covered():
     heights = lower.fit(BASE)[lower.mesh.base_triangles][:, :, 1].mean(axis=1)
     assert covered[heights < 0.35].all()
     assert not covered[heights > 0.6].any()
+    # A triangle that reaches above the rim stays, so no gap is left over it.
+    assert not covered[(heights > 0.45) & (heights < 0.55)].any()
 
 
 def test_a_garment_trimmed_under_another_loses_the_covered_triangles_and_keeps_the_rest():
@@ -109,12 +115,13 @@ def test_jeans_do_not_fight_the_form_fitting_boots_worn_over_them(pack, shaper, 
     trimmed = trimmed_under(jeans, [boot], neutral)
     assert len(trimmed.mesh.triangles) < len(jeans.mesh.triangles)
 
+    from opengl_people.tailoring import rim_height
+
     surface, triangles = boot.fit(neutral), boot.mesh.base_triangles
     fitted = trimmed.fit(neutral)
-    centres = fitted[trimmed.mesh.base_triangles].mean(axis=1)
-    below_rim = centres[
-        centres[:, 1] < (boot.ceiling if boot.ceiling is not None else surface[:, 1].max()) - 0.01
-    ]
+    corners = fitted[trimmed.mesh.base_triangles]
+    # A triangle that reaches above the boot's rim stays, poking into the boot; the rest must not remain.
+    below_rim = corners.mean(axis=1)[corners[:, :, 1].max(axis=1) <= rim_height(boot, neutral)]
     chosen, weights = closest_triangles(below_rim, surface, triangles)
     nearest = (surface[triangles[chosen]] * weights[:, :, None]).sum(axis=1)
     # No visible jeans triangle is left within a millimetre or two of the boot's surface.
@@ -148,3 +155,18 @@ def test_a_garment_is_not_trimmed_by_one_worn_under_it(figure):
     )
     boots = [part for part in figure.parts if part.name == 'culturalibre_hero_boots_1'][0]
     assert len(boots.triangles) == len(figure.pieces('shoes', 'culturalibre_hero_boots_1')[0].mesh.triangles)
+
+
+def test_a_closed_upper_garment_covers_nothing_above_its_highest_point(pack, shaper):
+    from opengl_people.tailoring import rim_height
+    from opengl_people.wardrobe import neutral_body
+
+    if not pack.has('clothes/culturalibre_hero_boots_3/culturalibre_hero_boots_3.mhclo'):
+        pytest.skip('the boots are in an archive that is not installed')
+    neutral = neutral_body(shaper)
+    boot = Garment.load(pack, 'shoes', 'culturalibre_hero_boots_3', texture_size=8)
+    jeans = Garment.load(pack, 'outfit', 'male_casualsuit03', texture_size=8)
+    top = boot.fit(neutral)[:, 1].max()
+    assert rim_height(boot, neutral) <= top
+    kept = trimmed_under(jeans, [boot], neutral).fit(neutral)
+    assert kept[:, 1].min() < top + 0.002
