@@ -349,6 +349,8 @@ class Garment:
     lift: float = 0.0
     #: The key of ``materials.FABRICS`` this garment's picture is woven as, or empty for the pack's own picture.
     fabric: str = ''
+    #: Drawn from both sides: a panel of cloth (an apron) that has one surface and is seen from behind.
+    double_sided: bool = False
 
     # -- reading -------------------------------------------------------------
     @classmethod

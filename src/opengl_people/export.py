@@ -103,7 +103,7 @@ def export_glb(
         finish = finish_of(part.garment)
         spec: dict = {
             'name': part.name,
-            'doubleSided': part.garment.transparent,
+            'doubleSided': part.garment.transparent or part.garment.double_sided,
             'pbrMetallicRoughness': {
                 'metallicFactor': finish.metallic,
                 'roughnessFactor': 0.7 if part.garment.skin else finish.roughness,

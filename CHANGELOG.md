@@ -39,3 +39,4 @@
 - Cloth past the hem of a garment worn over it is not hidden under it.
 - The body takes the triangles the other parts leave of a level's budget.
 - `opengl-people`, `opengl-people-fetch` and `oglc-people-editor`.
+- Panels of cloth (aprons) are drawn from both sides: `Garment.double_sided`, written to the glTF material and honoured by the editor.

@@ -222,7 +222,7 @@ class PeopleEditor(Context):
             indices=part.triangles,
             unique=True,
             appearance=appearance,
-            solid=not garment.transparent,
+            solid=not (garment.transparent or garment.double_sided),
         )
         self.meshes[part.name] = mesh
         return Shape(geometry=mesh, appearance=appearance)

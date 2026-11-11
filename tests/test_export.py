@@ -47,3 +47,16 @@ def test_the_exported_rest_pose_is_the_shaped_body(figure):
     model = load(figure)
     body = meshes_of(model)[0]
     assert np.abs(np.asarray(body.positions) - figure.parts[0].rest_positions).max() < 1e-5
+
+
+def test_an_apron_is_exported_double_sided_and_the_body_is_not(figure):
+    import json
+    import struct
+
+    figure.dress({'over': 'apron_waist_linen_undyed'})
+    data = export_glb(figure, None)
+    length = struct.unpack_from('<I', data, 12)[0]
+    document = json.loads(data[20 : 20 + length])
+    sided = {material['name']: material['doubleSided'] for material in document['materials']}
+    assert sided['apron-waist'] is True
+    assert sided['body'] is False

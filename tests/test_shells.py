@@ -155,3 +155,9 @@ def test_a_panel_hangs_from_the_hips_and_below_that_moves_with_the_legs_changing
     assert (np.where(side[outer] > 0, left[outer], right[outer]) > np.where(side[outer] > 0, right[outer], left[outer])).all()
     top = fitted[:, 1] > fitted[:, 1].max() - 0.01
     assert (left[top] + right[top]).max() < 0.3
+
+
+def test_a_panel_is_drawn_from_both_sides(figure, body):
+    panel = front_panel(body, figure.neutral(), ROWS, rows=10, columns=7, name='panel')
+    assert panel.double_sided
+    assert not body.double_sided

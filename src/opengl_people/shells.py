@@ -125,7 +125,7 @@ def front_panel(
     u = (positions[:, 0] + uv_scale / 2.0) / uv_scale
     v = (positions[:, 1] - bottom) / uv_scale
     uv = np.column_stack([u, v]).astype(np.float32)
-    return replace(made, mesh=replace(made.mesh, texcoords=np.clip(uv, 0.0, 1.0)))
+    return replace(made, mesh=replace(made.mesh, texcoords=np.clip(uv, 0.0, 1.0)), double_sided=True)
 
 
 def ring_path(
