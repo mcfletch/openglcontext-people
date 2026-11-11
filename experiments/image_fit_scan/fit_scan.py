@@ -23,6 +23,7 @@ DETAILS = ['torso-scale-horiz-decr-incr', 'measure-shoulder-dist-decr-incr', 'hi
            'measure-upperarm-length-decr-incr', 'measure-lowerarm-length-decr-incr',
            'measure-upperleg-height-decr-incr', 'measure-lowerleg-height-decr-incr',
            'measure-upperarm-circ-decr-incr', 'measure-thigh-circ-decr-incr', 'torso-scale-vert-decr-incr']
+HEAD_ABOVE_COLLAR = 0.13
 SPEC = dict(gender=0.0, age=0.5, weight=0.4, muscle=0.4, height=0.5, top='none', bottom='none', over='none', shoes='none', hair='none')
 
 class ScanFit:
@@ -30,15 +31,15 @@ class ScanFit:
         self.f = make(SPEC)
         self.body = next(p for p in self.f.parts if p.name == 'body')
         self.sel = rng.choice(len(self.body.rest_positions), 5000, replace=False)
-        self.x = np.r_[1.5, 0.0, 0.77, 0.0, np.zeros(3 * NB), 0.4, np.zeros(len(DETAILS))]
-        self.lo = np.r_[1.0, -0.3, 0.3, -0.3, [-2.0] * (3 * NB), 0.0, [-0.7] * len(DETAILS)]
-        self.hi = np.r_[2.2, 0.3, 1.3, 0.3, [2.0] * (3 * NB), 1.0, [0.7] * len(DETAILS)]
+        self.x = np.r_[1.5, 0.0, 0.77, 0.0, np.zeros(3 * NB), 0.4, np.zeros(len(DETAILS)), 0.5]
+        self.lo = np.r_[1.0, -0.3, 0.3, -0.3, [-2.0] * (3 * NB), 0.0, [-0.7] * len(DETAILS), 0.0]
+        self.hi = np.r_[2.2, 0.3, 1.3, 0.3, [2.0] * (3 * NB), 1.0, [0.7] * len(DETAILS), 1.0]
         self._key = None
     def shape(self, x):
         key = tuple(np.round(x[NV:], 9))
         if key != self._key:
-            self.f.reshape(Macros(gender=0.0, african=0.0, asian=0.0, caucasian=1.0, age=0.5, weight=x[NV], muscle=0.4, height=0.5, proportions=0.5),
-                           dict(zip(DETAILS, x[NV + 1:])))
+            self.f.reshape(Macros(gender=0.0, african=0.0, asian=0.0, caucasian=1.0, age=0.5, weight=x[NV], muscle=0.4, height=x[-1], proportions=0.5),
+                           dict(zip(DETAILS, x[NV + 1:-1])))
             self.body = next(p for p in self.f.parts if p.name == 'body'); self._key = key
     def posed(self, x):
         self.shape(x)
@@ -63,10 +64,13 @@ class ScanFit:
         btree = cKDTree(P)
         dc = btree.query(C[CS] * s + d)[0]
         r_cloth = np.maximum(dc - 0.03, 0.0) / 0.03
-        r_prior = np.r_[(x[NV + 1:]) * 0.3, (x[NV] - 0.4) * 0.5]
-        return np.concatenate([r_poke * 2.0, r_fill, r_cloth, r_prior])
+        r_prior = np.r_[(x[NV + 1:-1]) * 0.3, (x[NV] - 0.4) * 0.5]
+        # the head and neck above the collar are 13% of the figure's height in the photo
+        top, floor, collar = P[:, 1].max(), P[:, 1].min(), np.percentile(C[:, 1], 99.5) * s + d[1]
+        r_head = np.array([((top - collar) / (top - floor) - HEAD_ABOVE_COLLAR) / 0.01 * 3.0])
+        return np.concatenate([r_poke * 2.0, r_fill, r_cloth, r_prior, r_head])
     def fit(self, iters=60):
-        STEP = np.r_[[1e-3] * 4, [2e-3] * (3 * NB), 3e-3, [0.04] * len(DETAILS)]
+        STEP = np.r_[[1e-3] * 4, [2e-3] * (3 * NB), 3e-3, [0.04] * len(DETAILS), 3e-3]
         def jac(x):
             f0 = self.res(x); cols = []
             for i in range(len(x)):
@@ -82,4 +86,4 @@ if __name__ == '__main__':
     for k in range(4):
         c = m.fit(30); print('round', k, 'cost %.1f' % c, '%.0fs' % (time.time() - t), 'scale %.3f d %s' % (m.x[0], m.x[1:4].round(3)), flush=True)
         np.save('scanfit.npy', m.x)
-    print('weight %.2f' % m.x[NV], dict(zip(DETAILS, m.x[NV + 1:].round(2))))
+    print('weight %.2f' % m.x[NV], dict(zip(DETAILS, m.x[NV + 1:-1].round(2))), 'height %.2f' % m.x[-1])

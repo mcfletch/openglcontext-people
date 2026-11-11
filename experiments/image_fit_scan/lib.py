@@ -177,3 +177,163 @@ class Placed(wardrobe.Recipe):
         g = _attachment(body, neutral, 'scanned', self.positions, self.triangles, slot=self.slot)
         mesh = _GroupMesh(g.mesh.name, g.mesh.source, self.texcoords, g.mesh.triangles, g.mesh.base_triangles)
         return [_replace(g, mesh=mesh, texture=self.image, colour=(1, 1, 1), double_sided=True)]
+
+# -- binding a scanned garment by segment ----------------------------------------------------------------
+def _smooth01(x, lo, hi):
+    t = np.clip((x - lo) / (hi - lo), 0.0, 1.0); return t * t * (3.0 - 2.0 * t)
+
+def _polyline_nearest(P, line):
+    """Closest point on a polyline, its distance, and the arc length of that point from the start."""
+    best_d = np.full(len(P), np.inf); best_p = np.zeros_like(P); best_s = np.zeros(len(P)); run = 0.0
+    for a, b in zip(line[:-1], line[1:]):
+        e = b - a; L2 = float(e @ e); t = np.clip(((P - a) @ e) / L2, 0.0, 1.0)
+        q = a + t[:, None] * e; d = np.linalg.norm(P - q, axis=1); better = d < best_d
+        best_d[better] = d[better]; best_p[better] = q[better]; best_s[better] = run + t[better] * np.sqrt(L2)
+        run += np.sqrt(L2)
+    return best_p, best_d, best_s
+
+def scan_holds(names, heads, P, arm_shares=None, arm_radius=(0.05, 0.10), leg_radius=(0.09, 0.12), ramp=0.15, blend=0.07):
+    """Places and shares to bind ``P`` (neutral frame): each vertex follows its own nearest body surface, an arm,
+    a leg it lies on, or (hanging cloth below the hips) both legs."""
+    h = lambda n: heads[list(names).index(n)]
+    lines = {}
+    for side in ('left', 'right'):
+        up, lo, hd = h(side + 'UpperArm'), h(side + 'LowerArm'), h(side + 'Hand')
+        lines[side + 'arm'] = np.array([up, lo, hd, hd + 0.5 * (hd - lo)])
+        lines[side + 'leg'] = np.array([h(side + 'UpperLeg'), h(side + 'LowerLeg'), h(side + 'Foot')])
+    hips = float(0.5 * (h('leftUpperLeg')[1] + h('rightUpperLeg')[1]))
+    N = len(P); x, y = P[:, 0], P[:, 1]
+    shares, places = [], []
+    # arms: close to an arm's axis and away from the shoulder joint
+    arm = {}
+    for side, sg in (('left', 1.0), ('right', -1.0)):
+        q, d, s = _polyline_nearest(P, lines[side + 'arm'])
+        a = (1.0 - _smooth01(d, *arm_radius)) * _smooth01(s, 0.0, 0.08) * (sg * x > 0.05) * (y > hips)
+        if arm_shares is not None: a = arm_shares[side]
+        arm[side] = (a, q)
+    # legs: close to a leg's axis, below the crotch
+    leg = {}
+    for side, sg in (('left', 1.0), ('right', -1.0)):
+        q, d, s = _polyline_nearest(P, lines[side + 'leg'])
+        l = (1.0 - _smooth01(d, *leg_radius)) * (sg * x > -0.02) * (y < hips + 0.03)
+        leg[side] = (l, q)
+    lone = np.minimum(arm['left'][0] + arm['right'][0] + leg['left'][0] + leg['right'][0], 1.0)
+    # hanging cloth: the share of what is not on a limb that moves with the legs, left against right across the middle
+    lg = _smooth01(hips - y, 0.0, ramp) * (1.0 - lone)
+    right = _smooth01(x + blend, 0.0, 2 * blend)                       # 1 on the left side (+x)
+    left_leg_share = lg * right; right_leg_share = lg * (1.0 - right)
+    own = np.clip(1.0 - lone - lg, 0.0, 1.0)
+    held = P.copy(); held[:, 1] = np.maximum(held[:, 1], hips)
+    def leg_place(side):
+        line = lines[side + 'leg']; yy = np.clip(y, line[-1][1], line[0][1])
+        k = np.interp(-yy, -line[:, 1], np.arange(len(line)))        # position along the leg at this height
+        axis = np.stack([np.interp(-yy, -line[:, 1], line[:, c]) for c in range(3)], 1)
+        return np.column_stack([axis[:, 0], y, P[:, 2]])
+    items = [(own, held), (arm['left'][0], arm['left'][1]), (arm['right'][0], arm['right'][1]),
+             (leg['left'][0], leg['left'][1]), (leg['right'][0], leg['right'][1]),
+             (left_leg_share, leg_place('left')), (right_leg_share, leg_place('right'))]
+    total = sum(s for s, _ in items)
+    return [(s / np.maximum(total, 1e-9), p) for s, p in items]
+
+@dataclass(frozen=True)
+class PlacedByPart(wardrobe.Recipe):
+    """A scanned garment in the neutral frame bound by segment: ``holds`` are (shares, places)."""
+    positions: object = None
+    triangles: object = None
+    texcoords: object = None
+    image: object = None
+    holds: object = None
+    shape: object = None        # the body's base-mesh positions in the frame ``positions`` is in
+    slot: str = 'over'
+    def build(self, pack, neutral, level=None, body=None, under=()):
+        g = _attachment(body, self.shape if self.shape is not None else neutral, 'scanned', self.positions, self.triangles, slot=self.slot, holds=self.holds)
+        mesh = _GroupMesh(g.mesh.name, g.mesh.source, self.texcoords, g.mesh.triangles, g.mesh.base_triangles)
+        return [_replace(g, mesh=mesh, texture=self.image, colour=(1, 1, 1), double_sided=True)]
+
+def _arc_rotation(a, b):
+    a = a / np.linalg.norm(a); b = b / np.linalg.norm(b); v = np.cross(a, b); c = float(a @ b)
+    if np.linalg.norm(v) < 1e-9: return np.eye(3)
+    K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]]); return np.eye(3) + K + K @ K / (1 + c)
+
+def snap_sleeves(names, heads, P, radius=(0.11, 0.16), shoulder=0.10):
+    """Moves each sleeve of ``P`` (neutral frame) onto the body's arm: the sleeve's axis, fitted to its vertices, is
+    carried onto the arm's line, blended off towards the shoulder. Returns the moved points and each side's share."""
+    h = lambda n: heads[list(names).index(n)]
+    out = P.copy(); shares = {}
+    for side, sg in (('left', 1.0), ('right', -1.0)):
+        S, E, W = h(side + 'UpperArm'), h(side + 'LowerArm'), h(side + 'Hand')
+        bax = (W - S) / np.linalg.norm(W - S)
+        sel = (sg * P[:, 0] > 0.22) & (P[:, 1] > 0.92) & (P[:, 1] < 1.4)
+        pts = P[sel]
+        for _ in range(3):                                           # axis of the sleeve, trimmed to its inliers
+            c = pts.mean(0); ax = np.linalg.svd(pts - c, full_matrices=False)[2][0]; ax *= np.sign(ax[0]) * sg
+            r = np.linalg.norm((pts - c) - ((pts - c) @ ax)[:, None] * ax, axis=1)
+            pts = pts[r < max(np.percentile(r, 80), 0.05)]
+        c = pts.mean(0); ax = np.linalg.svd(pts - c, full_matrices=False)[2][0]; ax *= np.sign(ax[0]) * sg
+        Rm = _arc_rotation(ax, bax)
+        c_new = S + ((c - S) @ bax) * bax                            # the centre, carried onto the arm's line
+        moved = c_new + (P - c) @ Rm.T
+        along = (P - c) @ ax; radial = np.linalg.norm((P - c) - along[:, None] * ax, axis=1)
+        s_from_shoulder = (P - S) @ bax
+        a = (1.0 - _smooth01(radial, *radius)) * _smooth01(s_from_shoulder, 0.0, shoulder) * (sg * P[:, 0] > 0.05) * (P[:, 1] > 0.92)
+        out = out + a[:, None] * (moved - P); shares[side] = a
+        print(side, 'sleeve vertices', int(sel.sum()), 'inliers', len(pts), 'axis', ax.round(2), 'body', bax.round(2),
+              'moved by %.3f m' % np.linalg.norm(c_new - c))
+    return out, shares
+
+import scipy.sparse as _sp
+from scipy.spatial import cKDTree as _KD
+
+def push_out(P, T, body_pos, body_nrm, clearance=0.008, reach=0.07, smooth=3):
+    """Moves vertices of the shell ``P`` outward along the body's normals until they stand ``clearance`` above its
+    surface, looking only at vertices from ``reach`` inside to the clearance outside; the displacement is smoothed
+    over the mesh so the shell stays whole."""
+    dist, idx = _KD(body_pos).query(P)
+    signed = ((P - body_pos[idx]) * body_nrm[idx]).sum(1)
+    need = np.where((signed > -reach) & (signed < clearance) & (dist < reach + clearance), clearance - signed, 0.0)
+    d = need[:, None] * body_nrm[idx]
+    n = len(P); rows = np.r_[T[:, 0], T[:, 1], T[:, 2], T[:, 1], T[:, 2], T[:, 0]]; cols = np.r_[T[:, 1], T[:, 2], T[:, 0], T[:, 0], T[:, 1], T[:, 2]]
+    A = _sp.coo_matrix((np.ones(len(rows)), (rows, cols)), shape=(n, n)).tocsr(); A.data[:] = 1.0
+    deg = np.asarray(A.sum(1)).ravel(); active = (need > 0).astype(float)
+    for _ in range(smooth):                                          # spread the displacement to the neighbours, never reduce it
+        spread = (A @ d) / np.maximum(deg, 1)[:, None]
+        d = np.where((need > 0)[:, None], np.maximum.reduce([d, spread], axis=0) if False else d, spread * 0.7 + d * 0.3)
+    return P + d, need
+
+# -- covering the body under a shell with the shell's colour --------------------------------------------
+from scipy import ndimage as ndi
+def uv_raster(uv, tris, T):
+    """(T,T) triangle index (-1 outside) and barycentrics for texels of the UV layout; pixel y = (1 - v) * T."""
+    tri_map = -np.ones((T, T), np.int32); bary = np.zeros((T, T, 3), np.float32)
+    p = np.stack([uv[:, 0] * T, (1.0 - uv[:, 1]) * T], 1)
+    for i, t in enumerate(tris):
+        a, b, c = p[t]
+        x0, x1 = int(np.floor(min(a[0], b[0], c[0]))), int(np.ceil(max(a[0], b[0], c[0])))
+        y0, y1 = int(np.floor(min(a[1], b[1], c[1]))), int(np.ceil(max(a[1], b[1], c[1])))
+        x0, y0 = max(x0, 0), max(y0, 0); x1, y1 = min(x1, T - 1), min(y1, T - 1)
+        if x1 < x0 or y1 < y0: continue
+        xs, ys = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+        d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        if abs(d) < 1e-12: continue
+        l1 = ((b[1] - c[1]) * (xs - c[0]) + (c[0] - b[0]) * (ys - c[1])) / d
+        l2 = ((c[1] - a[1]) * (xs - c[0]) + (a[0] - c[0]) * (ys - c[1])) / d
+        l3 = 1 - l1 - l2
+        inside = (l1 >= -1e-4) & (l2 >= -1e-4) & (l3 >= -1e-4)
+        sub = tri_map[y0:y1 + 1, x0:x1 + 1]; free = inside & (sub < 0)
+        sub[free] = i
+        bary[y0:y1 + 1, x0:x1 + 1][free] = np.stack([l1, l2, l3], -1)[free]
+    return tri_map, bary
+
+
+def cover_skin(skin, part, weight, colour):
+    """``skin`` (PIL) with the texels of ``part``'s UV layout blended towards a per-vertex ``colour`` by a per-vertex ``weight``."""
+    T = skin.width
+    tri_map, bary = uv_raster(part.mesh.texcoords.astype(np.float64), part.triangles, T)
+    ys, xs = np.nonzero(tri_map >= 0); tri = tri_map[ys, xs]; bc = bary[ys, xs]; corners = part.triangles[tri]
+    w = (weight[corners] * bc).sum(1); c = (colour[corners] * bc[:, :, None]).sum(1)
+    img = np.asarray(skin.convert('RGB'), np.float32).copy()
+    img[ys, xs] = img[ys, xs] * (1 - w[:, None]) + c * w[:, None]
+    covered = np.zeros((T, T), bool); covered[ys, xs] = True            # the gutter around the islands takes the nearest texel
+    _, (iy, ix) = ndi.distance_transform_edt(~covered, return_indices=True)
+    img = img[iy, ix]
+    return _Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), 'RGB')
