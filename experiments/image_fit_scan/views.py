@@ -17,6 +17,17 @@ def classify(seg):
     _, (iy, ix) = ndi.distance_transform_edt(lab == 255, return_indices=True)
     return lab[iy, ix]
 
+def delight(photo, lab, target=36.0, sigma=14.0):
+    """The photo with the broad highlight bands on dark neutral cloth brought down to ``target`` luminance; the fine detail,
+    which rides on the local mean, is kept."""
+    a = photo.copy(); lum = a @ np.array([0.3, 0.59, 0.11], np.float32)
+    cloth = (lab == 3).astype(np.float32)
+    num = ndi.gaussian_filter(lum * cloth, sigma); den = np.maximum(ndi.gaussian_filter(cloth, sigma), 1e-3); low = num / den
+    mx = a.max(2); mn = a.min(2); sat = (mx - mn) / np.maximum(mx, 1)
+    dark_neutral = (cloth > 0) & (low > 18) & (low < 110) & (ndi.gaussian_filter(sat * cloth, sigma) / den < 0.22)
+    gain = np.where(dark_neutral, np.clip(target / np.maximum(low, 1), 0.35, 1.0), 1.0)
+    return a * gain[..., None]
+
 class View:
     def __init__(self, name, photo, lab, region, scale, cx, ground):
         self.name, self.photo, self.lab, self.region = name, photo, lab, region
@@ -85,6 +96,7 @@ def setup_views(f, names=('front', 'back', 'left', 'right'), refine=True, verbos
         r = np.nonzero((sheet_lab > 0).any(1))[0]; top_px, ground_px = int(r.min()), int(r.max())
     cxs = char.get('cx')
     if not cxs: cxs = [float(np.nonzero((sheet_lab[:, :split] > 0).any(0))[0].mean()), split + float(np.nonzero((sheet_lab[:, split:] > 0).any(0))[0].mean())]
+    if char.get('delight'): sheet = delight(sheet, sheet_lab); side = delight(side, side_lab)
     scale = (ground_px - top_px) / (top - floor); ground = ground_px + floor * scale
     views = {}
     if 'front' in names: views['front'] = View('front', sheet, sheet_lab, slice(0, split), scale, cxs[0], ground)

@@ -48,7 +48,8 @@ garments from an image-to-3D scan, every texture projected from the images. The 
 
 ## Limits
 
-- The photo's lighting is in the colour and the relief.
+- The photo's lighting is in the colour and the relief. `delight` (a setting, off by default) brings the broad highlight
+  bands on dark neutral cloth down to a leather albedo before projection; the effect on the woman is small.
 - The face geometry is MakeHuman's; the likeness is in the features, not the bone structure.
 - The scan's edges at hems and sides are as the scan has them after cleaning; large missing areas are not rebuilt.
 - One character; the segmentation prompts and classes are written for this outfit.
