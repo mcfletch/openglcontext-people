@@ -1,0 +1,69 @@
+"""Builds the figure: body shaped by the fitted sliders, scanned clothes carried onto it and bound by segment."""
+import sys, numpy as np
+from PIL import Image
+from scipy import ndimage as ndi
+from scipy.spatial import cKDTree
+from place import *            # ScanFit, unpose, C, T, UV, IMG, ...
+from opengl_people.skins import skin_for
+from opengl_people.wardrobe import tint
+import lib
+
+def shape_of(x, extra=None):
+    macros = Macros(gender=0.0, african=0.0, asian=0.0, caucasian=1.0, age=0.5, weight=float(x[NV]), muscle=0.4, height=float(x[-1]), proportions=0.5)
+    details = {k: float(v) for k, v in zip(DETAILS, x[NV + 1:-1])}
+    details.update(extra or {})
+    return macros, details
+
+def inside_fraction(P, bp, bn):
+    out = []
+    for Q in (P, P[T].mean(1)):
+        dist, idx = cKDTree(bp).query(Q); out.append((((Q - bp[idx]) * bn[idx]).sum(1) < 0.004).mean())
+    return out
+
+def build(xpath, extra=None, hair='plait_red', clearance=0.010, texture=None, verbose=True):
+    x = np.load(xpath); macros, details = shape_of(x)
+    m = ScanFit(); m.shape(x)
+    Cn = unpose(m, x)                                           # the scan, in the frame of the body ScanFit fitted
+    macros, details = shape_of(x, extra)
+    f0 = make(dict(SPEC, hair='none')); f0.reshape(macros, details)      # the body the figure will have
+    names = list(f0.rig.names)
+    body0 = next(p for p in f0.parts if p.name == 'body')
+    bp, bn = body0.rest_positions.astype(float), body0.rest_normals.astype(float)
+    Cn, arm_shares = lib.snap_sleeves(names, f0.heads, Cn)
+    for k in range(4): Cn, need = lib.push_out(Cn, T, bp, bn, clearance=clearance, reach=0.10)
+    if verbose: print('inside after push-out: vertices %.3f triangles %.3f' % tuple(inside_fraction(Cn, bp, bn)))
+    holds = lib.scan_holds(names, f0.heads, Cn, arm_shares)
+    uv = np.column_stack([UV[:, 0], 1.0 - UV[:, 1]]).astype(np.float32)
+    wardrobe.RECIPES['xplaced'] = lib.PlacedByPart(positions=Cn, triangles=T, texcoords=uv, image=texture or IMG, holds=holds, shape=f0.positions.copy())
+    f = make(dict(SPEC, over='xplaced', hair=hair)); f.reshape(macros, details)
+    return f, Cn, (macros, details)
+
+def skin_of(f, macros):
+    photo = np.array(Image.open('front.png').convert('RGB')); seg = np.array(Image.open('s_front_1.png').convert('RGB'))
+    cy = (seg[:, :, 0] < 90) & (seg[:, :, 1] > 200) & (seg[:, :, 2] > 200)
+    colour = tuple(np.median(photo[cy], axis=0) / 255.0)
+    return tint(skin_for(f, {'age': macros.age, 'weight': macros.weight, 'muscle': macros.muscle, 'height': macros.height, 'proportions': macros.proportions, 'gender': 0.0, 'african': 0.0, 'asian': 0.0, 'caucasian': 1.0}), colour)
+
+def cover(f, skin, Cn, texture=None):
+    """The body's texture under the clothes takes the clothes' colour; only the head, neck, hands and the chest near the
+    neckline stay skin."""
+    texture = texture or IMG
+    body = next(p for p in f.parts if p.name == 'body')
+    names = list(f.rig.names)
+    exposed = [i for i, n in enumerate(names) if any(k in n.lower() for k in ('head', 'neck', 'hand', 'thumb', 'index', 'middle', 'ring', 'little', 'eye', 'jaw'))]
+    skin_w = np.zeros(len(body.rest_positions))
+    for k in range(body.bones.shape[1]): skin_w += body.weights[:, k] * np.isin(body.bones[:, k], exposed)
+    dist, idx = cKDTree(Cn).query(body.rest_positions.astype(float))
+    arr = np.asarray(texture.convert('RGB'), np.float32); blur = ndi.uniform_filter(arr, size=(9, 9, 1))
+    px = np.clip((UV[:, 0] * texture.width).astype(int), 0, texture.width - 1); py = np.clip((UV[:, 1] * texture.height).astype(int), 0, texture.height - 1)
+    near = np.clip((0.05 - dist) / 0.02, 0.0, 1.0)
+    weight = np.clip(np.maximum(near, 1.0 - skin_w * 2.0) , 0.0, 1.0) * (1.0 - np.clip(skin_w * 2.0, 0, 1))
+    return lib.cover_skin(skin, body, weight, blur[py, px][idx])
+
+if __name__ == '__main__':
+    xpath, out = sys.argv[1], sys.argv[2]
+    f, Cn, (macros, details) = build(xpath)
+    skin = cover(f, skin_of(f, macros), Cn)
+    open(out + '.glb', 'wb').write(export_glb(f, skin, clips=['Idle_Loop', 'Walk_Loop'])); print('wrote', out)
+    if len(sys.argv) > 3:
+        import overlay; overlay.overlay(f, np.asarray(Image.open('easy.png').convert('RGB')), sys.argv[3])
