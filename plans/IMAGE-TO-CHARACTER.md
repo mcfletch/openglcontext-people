@@ -18,7 +18,7 @@ garments from an image-to-3D scan, every texture projected from the images. The 
 2. Scan into the body's frame. Un-pose the scan with the inverse of the limb pose at each vertex's nearest body
    vertices; carry each sleeve onto the body's arm by its fitted axis; push the shell out of the body to a clearance.
 3. Clean. Keep the outer shell (the scan is a thick shell; half its vertices face the body); weld the vertices along
-   UV seams; close loops under 0.3 m; drop fragments and boundary slivers; smooth the boundary.
+   UV seams; close loops under 0.7 m; drop fragments and boundary slivers (under 24 degrees); smooth the boundary.
 4. Retopologise. Decimate on geometry alone (`opengl_decimate`), unwrap the result with `xatlas`. Decimating with the
    scan's own atlas kept leaves hundreds of small charts and the bake cannot fill them.
 5. Bind. Each vertex follows its nearest body surface, an arm's axis, a leg's axis, or (cloth hanging below the hips)

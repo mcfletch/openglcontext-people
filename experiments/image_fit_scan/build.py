@@ -1,5 +1,5 @@
 """Builds the figure: body shaped by the fitted sliders, scanned clothes carried onto it and bound by segment."""
-import sys, numpy as np
+import sys, os, numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
 from scipy.spatial import cKDTree
@@ -28,7 +28,7 @@ def inside_fraction(P, bp, bn, T):
         dist, idx = cKDTree(bp).query(Q); out.append((((Q - bp[idx]) * bn[idx]).sum(1) < 0.004).mean())
     return out
 
-def build(xpath, extra=None, hair=None, clearance=0.010, texture=None, verbose=True, rear=None, boots=char.get('boots'), decimate=None, retopo=None, level=None, braid_step=8, braid_sides=8, fill_holes=0.3, clean_edges=True):
+def build(xpath, extra=None, hair=None, clearance=0.010, texture=None, verbose=True, rear=None, boots=char.get('boots'), decimate=None, retopo=None, level=None, braid_step=8, braid_sides=8, fill_holes=float(os.environ.get('FILL', 0.7)), clean_edges=True):
     hair = hair or char.get('hair')
     x = np.load(xpath); macros, details = shape_of(x)
     m = ScanFit(); m.shape(x)
@@ -67,7 +67,7 @@ def build(xpath, extra=None, hair=None, clearance=0.010, texture=None, verbose=T
             Po, To, filled = lib.fill_small_holes(Po, To, fill_holes)
             if verbose: print('scan holes closed: %d loops under %.2f m' % (filled, fill_holes))
         if clean_edges:
-            Po, To, cnt = lib.clean_boundary(Po, To)
+            Po, To, cnt = lib.clean_boundary(Po, To, min_angle=float(os.environ.get('ANGLE', 24)), rounds=int(os.environ.get('ROUNDS', 5)), smooth=int(os.environ.get('SMOOTH', 8)))
             if verbose: print('scan boundary cleaned: %(fragments)d fragment triangles, %(slivers)d sliver triangles dropped' % cnt)
         r = simplify({'POSITION': Po.astype(np.float32)}, To.astype(np.uint32).ravel(), SimplifyOptions(target_count=int(retopo), weld_tolerance=1e-5))
         Pd = r.attributes['POSITION'].astype(np.float64); Td = r.indices.reshape(-1, 3).astype(np.uint32)
