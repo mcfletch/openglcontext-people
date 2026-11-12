@@ -6,7 +6,8 @@ import lib
 
 def hair_mask(img):
     a = np.asarray(img.convert('RGB'), np.float32); r, g, b = a[..., 0], a[..., 1], a[..., 2]
-    return (r > 1.18 * g) & (r > 1.45 * b) & (r > 70)
+    mx = np.maximum(np.maximum(r, g), b); mn = np.minimum(np.minimum(r, g), b); sat = (mx - mn) / np.maximum(mx, 1)
+    return (r >= g) & (g >= b) & (sat > 0.45) & (mx > 45)            # hair is strongly saturated red-brown; skin and fur are not
 
 def braid_strip(rear, tie_row=None, strip=(96, 512)):
     """The braid straightened: rows from its root to the tip, columns across its width, with the centreline and half-widths in pixels."""
@@ -112,7 +113,7 @@ def paint_head_hair(f, skin, rear, portrait, lm_portrait, lm_model, info, flat=N
     N = (body.rest_normals[tt].astype(float) * bc[:, :, None]).sum(1); N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
     img = np.asarray(skin.convert('RGB'), np.float32).copy()
     # rear
-    mask_r = ndi.binary_dilation(hair_mask(rear), iterations=2)
+    mask_r = ndi.binary_fill_holes(ndi.binary_closing(hair_mask(rear), iterations=7))       # shadowed strands are part of the hair
     s, r0, ear, top_m = rear_scale(f, hair_mask(rear))
     cxp = 0.5 * (np.nonzero(hair_mask(rear)[ear])[0].min() + np.nonzero(hair_mask(rear)[ear])[0].max())
     px = cxp - s * P[:, 0]; py = r0 + (top - P[:, 1]) * s
@@ -134,6 +135,10 @@ def paint_head_hair(f, skin, rear, portrait, lm_portrait, lm_model, info, flat=N
     ja = np.clip(np.round(pp[:, 1]).astype(int), 0, portrait.height - 1); jb = np.clip(np.round(pp[:, 0]).astype(int), 0, portrait.width - 1)
     wf = np.where(use, np.clip(N[:, 2] / 0.4, 0, 1) * mask_p[ja, jb], 0.0)
     colf = facebake.bilinear(pa, pp)
+    # a flat base of the portrait's hair colour above the hairline, under the detail
+    ra = np.asarray(rear, np.float32); base_col = np.median(ra[hair_mask(rear)], axis=0)
+    wb = np.clip((P[:, 1] - (eye_y + 0.062)) / 0.015, 0, 1)
+    k = wb > 0.01; img[ys[k], xs[k]] = img[ys[k], xs[k]] * (1 - wb[k, None]) + base_col * wb[k, None]
     for w, col in ((wf, colf), (wr, colr)):
         k = w > 0.01; img[ys[k], xs[k]] = img[ys[k], xs[k]] * (1 - w[k, None]) + col[k] * w[k, None]
     print('hair texels painted: front %d, rear %d' % ((wf > 0.5).sum(), (wr > 0.5).sum()))
