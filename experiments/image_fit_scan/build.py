@@ -8,6 +8,8 @@ from opengl_people.skins import skin_for
 from opengl_people.wardrobe import tint
 import lib
 
+EYES = 'lightblue'
+
 def shape_of(x, extra=None):
     macros = Macros(gender=0.0, african=0.0, asian=0.0, caucasian=1.0, age=0.5, weight=float(x[NV]), muscle=0.4, height=float(x[-1]), proportions=0.5)
     details = {k: float(v) for k, v in zip(DETAILS, x[NV + 1:-1])}
@@ -30,7 +32,7 @@ def build(xpath, extra=None, hair='plait_red', clearance=0.010, texture=None, ve
     m = ScanFit(); m.shape(x)
     Cn = unpose(m, x)                                           # the scan, in the frame of the body ScanFit fitted
     macros, details = shape_of(x, extra)
-    f0 = make(dict(SPEC, hair='none')); f0.reshape(macros, details)      # the body the figure will have
+    f0 = make(dict(SPEC, hair='none', eyes=EYES)); f0.reshape(macros, details)      # the body the figure will have
     names = list(f0.rig.names)
     body0 = next(p for p in f0.parts if p.name == 'body')
     bp, bn = body0.rest_positions.astype(float), body0.rest_normals.astype(float)
@@ -42,14 +44,14 @@ def build(xpath, extra=None, hair='plait_red', clearance=0.010, texture=None, ve
     wardrobe.RECIPES['xplaced'] = lib.PlacedByPart(positions=Cn, triangles=T, texcoords=uv, image=texture or IMG, holds=holds, shape=f0.positions.copy())
     nrm = lib.oriented_vertex_normals(Cn, T, bp)
     wardrobe.RECIPES['xhair'] = lib.HairOverCloth(shell=Cn, shell_normals=nrm, shape=f0.positions.copy())
-    f = make(dict(SPEC, over='xplaced', hair='xhair' if hair == 'plait_red' else hair)); f.reshape(macros, details)
+    f = make(dict(SPEC, over='xplaced', hair='xhair' if hair == 'plait_red' else hair, eyes=EYES)); f.reshape(macros, details)
     smooth_normals(f)
     return f, Cn, (macros, details)
 
-def skin_of(f, macros):
+def skin_of(f, macros, colour=None):
     photo = np.array(Image.open('front.png').convert('RGB')); seg = np.array(Image.open('s_front_1.png').convert('RGB'))
     cy = (seg[:, :, 0] < 90) & (seg[:, :, 1] > 200) & (seg[:, :, 2] > 200)
-    colour = tuple(np.median(photo[cy], axis=0) / 255.0)
+    colour = tuple(colour) if colour is not None else tuple(np.median(photo[cy], axis=0) / 255.0)
     return tint(skin_for(f, {'age': macros.age, 'weight': macros.weight, 'muscle': macros.muscle, 'height': macros.height, 'proportions': macros.proportions, 'gender': 0.0, 'african': 0.0, 'asian': 0.0, 'caucasian': 1.0}), colour)
 
 def hair_colour():

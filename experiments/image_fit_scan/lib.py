@@ -19,7 +19,7 @@ def make(values, extra=()):
     f.outfit = {**f.outfit, '_'+'x': 'none'} if False else f.outfit
     f.parts = []              # force a redress with the extra garments
     f.level = 'x'
-    f.dress({k: v for k, v in f.outfit.items() if k != 'eyes'} | {'eyes': 'brown'}, None)
+    f.dress({k: v for k, v in f.outfit.items() if k != 'eyes'} | {'eyes': values.get('eyes', 'brown')}, None)
     return f
 
 # pose parameters: name -> number of dof (axis-angle in the parent frame)

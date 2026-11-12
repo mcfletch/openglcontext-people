@@ -139,5 +139,9 @@ if __name__ == '__main__':
     from opengl_people.export import export_glb
     part.garment = replace(part.garment, texture=tex)
     import build as _b
-    skin = _b.scalp(f, _b.cover(f, _b.skin_of(f, macros), Cn, tex, vcol), _b.hair_colour())
+    import face_pipeline
+    skin = _b.skin_of(f, macros, face_pipeline.portrait_colour())
+    skin = _b.cover(f, skin, Cn, tex, vcol)
+    skin = face_pipeline.apply_face(f, skin)
+    skin = _b.scalp(f, skin, _b.hair_colour())
     open(sys.argv[2] + '.glb', 'wb').write(export_glb(f, skin, clips=['Idle_Loop', 'Walk_Loop'])); print('wrote', sys.argv[2])
