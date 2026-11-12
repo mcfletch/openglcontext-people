@@ -10,7 +10,7 @@ DEFAULTS = {
     'eyes': 'lightblue', 'hair': 'plait_red', 'boots': 0.44, 'braid': True, 'recolour_iris': True, 'paint_hair': True,
     'sheet_rows': [22, 812], 'halves_split': 608, 'cx': [304, 912],
     'photo_head_crop': [200, 0, 410, 220], 'photo_head_landmarks': 'photo_head_landmarks.json',
-    'hand_rows_min': 280, 'fabric': '', 'braid_root_row': 270, 'gear_class': False, 'side_min_facing': 0.45, 'side_weight': 0.4, 'face_relief': 0.0, 'delight': False, 'near_reach': 0.06, 'detail_bound': 0.7, 'face_bound': 1.5, 'capture_gain': [1.064, 1.086], 'lowres_passes': 5, 'covered_mask': False, 'level': 'hero',
+    'hand_rows_min': 280, 'hair_soften': 10, 'fabric': '', 'braid_root_row': 270, 'gear_class': False, 'side_min_facing': 0.45, 'side_weight': 0.4, 'face_relief': 0.0, 'delight': False, 'near_reach': 0.06, 'detail_bound': 0.7, 'face_bound': 1.5, 'capture_gain': [1.064, 1.086], 'lowres_passes': 5, 'covered_mask': False, 'level': 'hero',
 }
 CFG = {**DEFAULTS, **json.load(open(os.environ['CHAR'])) } if os.environ.get('CHAR') else dict(DEFAULTS)
 

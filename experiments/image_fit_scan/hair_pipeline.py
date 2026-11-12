@@ -122,7 +122,8 @@ def paint_head_hair(f, skin, rear, portrait, lm_portrait, lm_model, info, flat=N
     eyes = [p for p in f.parts if p.name == 'low-poly' or p.garment.slot == 'eyes']; eye_y = np.concatenate([p.rest_positions for p in eyes])[:, 1].mean()
     above_mouth = np.clip((P[:, 1] - (eye_y - 0.075)) / 0.02, 0, 1)                    # hair is above the nape and the ears' lower edge
     wr = np.clip((-N[:, 2] - 0.05) / 0.4, 0, 1) * ndi.gaussian_filter(mask_r.astype(np.float32), 1.5)[ia, ib] * above_mouth
-    colr = facebake.bilinear(np.asarray(rear, np.float32), np.c_[px, py])
+    soft = np.stack([ndi.gaussian_filter(np.asarray(rear, np.float32)[:, :, k], char.get('hair_soften')) for k in range(3)], 2) if char.get('hair_soften') else np.asarray(rear, np.float32)
+    colr = facebake.bilinear(soft, np.c_[px, py])
     # the braid is its own mesh: where the sample falls on it, the head takes the plain hair colour
     _, centre_b, half_b, ok_b, _, _ = braid_strip(rear); idx_b = np.nonzero(ok_b)[0]
     cb = np.interp(py, idx_b, centre_b[idx_b]); hb = np.interp(py, idx_b, half_b[idx_b])
