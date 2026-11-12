@@ -92,9 +92,9 @@ def fit_face(xpath='aligned5.npy', portrait_path=None, verbose=True):
     def jac(theta, h=0.06):
         f0_ = residual(theta); cols = []
         for i in range(len(theta)):
-            s = theta.copy(); step = h if theta[i] + h <= 1.5 else -h; s[i] += step; cols.append((residual(s) - f0_) / step)
+            s = theta.copy(); step = h if theta[i] + h <= char.get('face_bound') else -h; s[i] += step; cols.append((residual(s) - f0_) / step)
         return np.stack(cols, 1)
-    res = least_squares(residual, theta0, jac=jac, bounds=(-1.5, 1.5), x_scale=0.3, loss='soft_l1', max_nfev=40)
+    res = least_squares(residual, theta0, jac=jac, bounds=(-char.get('face_bound'), char.get('face_bound')), x_scale=0.3, loss='soft_l1', max_nfev=40)
     r1 = residual(res.x)
     err = lambda r: np.sqrt((r[:-len(FACE)] ** 2).mean()) / 40
     print('landmark error (share of face width): before %.4f after %.4f' % (err(r0), err(r1)))
@@ -102,21 +102,21 @@ def fit_face(xpath='aligned5.npy', portrait_path=None, verbose=True):
     # absolute size, solved directly: the head width and height sliders until the face measures what the photo's does
     pos = {int(i): k for k, i in enumerate(keep)}
     meas = lambda q, a, b, axis: abs(q[pos[a], axis] - q[pos[b], axis])
-    want_w = meas(target_px, 234, 454, 0) * CAPTURE_GAIN[0]; want_h = meas(target_px, 10, 152, 1) * CAPTURE_GAIN[1]
+    want_w = meas(target_px, 234, 454, 0) * char.get('capture_gain')[0]; want_h = meas(target_px, 10, 152, 1) * char.get('capture_gain')[1]
     theta = res.x.copy(); ih, iv = FACE.index('head-scale-horiz-decr-incr'), FACE.index('head-scale-vert-decr-incr')
     for it in range(8):
         q = project(theta) * px_per_m; got_w, got_h = meas(q, 234, 454, 0), meas(q, 10, 152, 1)
         if verbose: print('  size pass %d: face width %.1f (want %.1f) height %.1f (want %.1f)' % (it, got_w, want_w, got_h, want_h))
-        theta[ih] = np.clip(theta[ih] + 1.3 * (want_w / got_w - 1) / 0.19, -1.5, 1.5)
-        theta[iv] = np.clip(theta[iv] + 1.3 * (want_h / got_h - 1) / 0.115, -1.5, 1.5)
+        theta[ih] = np.clip(theta[ih] + 1.3 * (want_w / got_w - 1) / 0.19, -char.get('face_bound'), char.get('face_bound'))
+        theta[iv] = np.clip(theta[iv] + 1.3 * (want_h / got_h - 1) / 0.115, -char.get('face_bound'), char.get('face_bound'))
     q = project(theta) * px_per_m; print('  final: face width %.1f (want %.1f) height %.1f (want %.1f)' % (meas(q, 234, 454, 0), want_w, meas(q, 10, 152, 1), want_h))
     # the detector sees the model differently at different sizes: close the remaining gap measuring as the photo is measured
-    for it in range(5):
+    for it in range(char.get('lowres_passes')):
         f0.reshape(macros, {**details, **sliders(theta)})
         got_w, got_h = measure_at_photo_resolution(f0, skin, px_per_m)
         print('  photo-resolution pass %d: face width %.1f (want %.1f) height %.1f (want %.1f)' % (it, got_w, want_w, got_h, want_h))
-        theta[ih] = np.clip(theta[ih] + 1.1 * (want_w / got_w - 1) / 0.19, -1.5, 1.5)
-        theta[iv] = np.clip(theta[iv] + 1.1 * (want_h / got_h - 1) / 0.115, -1.5, 1.5)
+        theta[ih] = np.clip(theta[ih] + 1.1 * (want_w / got_w - 1) / 0.19, -char.get('face_bound'), char.get('face_bound'))
+        theta[iv] = np.clip(theta[iv] + 1.1 * (want_h / got_h - 1) / 0.115, -char.get('face_bound'), char.get('face_bound'))
     f0.reshape(macros, details)
     return sliders(theta)
 

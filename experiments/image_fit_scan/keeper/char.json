@@ -45,5 +45,11 @@
  "hand_rows_min": 210,
  "near_reach": 0.25,
  "covered_mask": true,
- "detail_bound": 1.6
+ "detail_bound": 1.6,
+ "face_bound": 1.5,
+ "capture_gain": [
+  1.0,
+  1.0
+ ],
+ "lowres_passes": 0
 }

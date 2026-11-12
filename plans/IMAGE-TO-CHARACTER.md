@@ -79,5 +79,5 @@ What each needed, and the limit it left:
 
 Not carried over:
 - The scan of the shirt sleeves is torn fragments in this case; they are not rebuilt.
-- The face and head sliders were not fitted for him, and his head is smaller than the photo's.
+- Face. The face fit is a setting per character: the low-resolution measure the first character needed misreads his face (54 px for a 77 px face) and drove the sliders to any bound, so his settings skip it and its capture gain. With that, his head is within 3% of the photo's in width and height. Head scale beyond the sliders' range is not available; extrapolating to +4 distorts the face.
 - Hair, braid and kit-boot stages are switched off by his settings; the stages that depend on them are untested for him.
