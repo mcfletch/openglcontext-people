@@ -95,8 +95,7 @@ def zbuffer(parts, project, depth):
             sub = Z[ya:yb + 1, xa:xb + 1]; upd = inside & (zz > sub); sub[upd] = zz[upd]
     return Z
 
-def bake_part(f, part_name, T=2048, allowed=(3,), base=None, min_facing=0.1, tolerance=TOLERANCE):
-    lab = labels(); scale, ground = figure_scale(f)
+def bake_part(f, part_name, views, T=2048, allowed=(3,), min_facing=0.1, tolerance=TOLERANCE):
     parts = [p for p in f.parts if p.name != 'low-poly']
     part = next(p for p in parts if p.name == part_name)
     tri_map, bary = lib.uv_raster(part.mesh.texcoords.astype(np.float64), part.triangles, T)
@@ -107,20 +106,19 @@ def bake_part(f, part_name, T=2048, allowed=(3,), base=None, min_facing=0.1, tol
     nrm = np.cross(e1, e2); nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-12)
     acc = np.zeros((T, T, 3), np.float32); wsum = np.zeros((T, T), np.float32)
     vacc = np.zeros((len(part.rest_positions), 3)); vw = np.zeros(len(part.rest_positions))
-    for view in ('front', 'back'):
-        project, depth, sgn = camera(view, scale, ground)
-        Z = zbuffer(parts, project, depth)
-        pos = project(Pw); px = np.clip(np.round(pos[:, 0]).astype(int), 0, W - 1); py = np.clip(np.round(pos[:, 1]).astype(int), 0, H - 1)
-        zt = depth(Pw); seen = zt >= Z[py, px] - tolerance
-        d = np.array([0, 0, sgn]); facing = np.abs(nrm[tri] @ d)
+    for view in views.values():
+        Z = zbuffer(parts, view.project, view.depth)
+        pos = view.project(Pw); px = np.clip(np.round(pos[:, 0]).astype(int), 0, W - 1); py = np.clip(np.round(pos[:, 1]).astype(int), 0, H - 1)
+        seen = view.depth(Pw) >= Z[py, px] - tolerance
+        facing = np.abs(nrm[tri] @ view.dvec)
         ok_label = np.zeros(len(tri), bool)
-        for c in allowed: ok_label |= ndi.binary_erosion(lab == c, iterations=3)[py, px]
+        for c in allowed: ok_label |= ndi.binary_erosion(view.lab == c, iterations=3)[py, px]
         ok = seen & ok_label & (facing > min_facing)
-        col = lib_bilinear(PHOTO, pos[ok]); w = (facing[ok] ** 2).astype(np.float32)
+        col = lib_bilinear(view.photo, pos[ok]); w = (facing[ok] ** 2).astype(np.float32)
         np.add.at(acc, (ys[ok], xs[ok]), col * w[:, None]); np.add.at(wsum, (ys[ok], xs[ok]), w)
         for k in range(3):
             np.add.at(vacc, tt[ok][:, k], col * (w * bc[ok][:, k])[:, None]); np.add.at(vw, tt[ok][:, k], w * bc[ok][:, k])
-        print(view, 'texels seen: %.0f%%' % (100 * (wsum > 0).sum() / len(tri) if False else 100 * ok.mean()), flush=True)
+        print(view.name, 'texels accepted: %.0f%%' % (100 * ok.mean()), flush=True)
     return acc, wsum, tri_map, (vacc, vw, part)
 
 def lib_bilinear(img, xy):
@@ -172,10 +170,10 @@ def normal_map(tex, weight, strength=0.02, fine=1.0, coarse=7.0):
     n = np.stack([-strength * gx * 8, strength * gy * 8, np.ones_like(h)], -1); n /= np.linalg.norm(n, axis=-1, keepdims=True)
     return Image.fromarray(((n * 0.5 + 0.5) * 255).astype(np.uint8), 'RGB')
 
-def bake_texture(f, name):
+def bake_texture(f, name, views):
     """Photo-baked texture, its weight map and per-vertex colours for the part called ``name``."""
     part = next(p for p in f.parts if p.name == name)
-    acc, wsum, tri_map, (vacc, vw, bpart) = bake_part(f, name)
+    acc, wsum, tri_map, (vacc, vw, bpart) = bake_part(f, name, views)
     vcol = diffuse_vertex_colours(bpart, vacc, vw)
     base = part.garment.texture if part.garment.texture is not None else Image.new('RGB', (64, 64), (30, 30, 30))
     tex, w = compose(acc, wsum, tri_map, base, vcol, bpart, detail=0.2 if part.garment.texture is not None else 0.0)
@@ -188,11 +186,13 @@ if __name__ == '__main__':
     from opengl_people.export import export_glb
     pass
     f, Cn, (macros, details) = build_figure(sys.argv[1], rear=_I.open('rear_2.png').convert('RGB'), decimate=float(os.environ['DECIMATE']) if os.environ.get('DECIMATE') else None, retopo=int(os.environ['RETOPO']) if os.environ.get('RETOPO') else None, level=os.environ.get('LEVEL') or None, braid_step=int(os.environ.get('BRAID_STEP', 8)), braid_sides=int(os.environ.get('BRAID_SIDES', 8)))
-    if os.environ.get('REFINE', '1') == '1': refine_cameras(f)
+    import views as _views
+    views = _views.setup_views(f, names=os.environ.get('VIEWS', 'front,back,left,right').split(','), refine=os.environ.get('REFINE', '1') == '1')
+    import build as _bb; _bb.VIEWS = views
     baked = {}
     for name in ('scanned', 'madmanny_tight_leather_boots'):
         if not any(p.name == name for p in f.parts): continue
-        t0 = time.time(); tex, w, vcol, part = bake_texture(f, name); print(name, 'baked in %.0fs' % (time.time() - t0))
+        t0 = time.time(); tex, w, vcol, part = bake_texture(f, name, views); print(name, 'baked in %.0fs' % (time.time() - t0))
         nmap = normal_map(tex, w); part.garment = replace(part.garment, texture=tex, normal=nmap if NORMALS else None)
         baked[name] = (tex, vcol)
     for p in f.parts:                                           # the braid's weave: relief from its own picture

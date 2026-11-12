@@ -112,22 +112,23 @@ def scalp(f, skin, colour, below=0.05, back=0.075, feather=0.012):
     w = np.clip(np.maximum(top, rear), 0, 1) * np.clip(hw * 2 - 0.5, 0, 1)
     return lib.cover_skin(skin, body, w, np.tile(colour, (len(P), 1)))
 
+VIEWS = None
+
 def visible_skin(f, T):
     """Per body texel (T x T): 1 where a photo view sees the body's surface and the photo labels that pixel skin."""
     import bake_photo as B
-    body = next(p for p in f.parts if p.name == 'body'); lab = B.labels()
-    scale, ground = B.figure_scale(f); parts = [p for p in f.parts if p.name != 'low-poly']
+    body = next(p for p in f.parts if p.name == 'body'); parts = [p for p in f.parts if p.name != 'low-poly']
     tri_map, bary = lib.uv_raster(body.mesh.texcoords.astype(np.float64), body.triangles, T)
     ys, xs = np.nonzero(tri_map >= 0); tri = tri_map[ys, xs]; tt = body.triangles[tri]; bc = bary[ys, xs]
     P = (body.rest_positions.astype(float)[tt] * bc[:, :, None]).sum(1)
-    N = (body.rest_normals[tt].astype(float) * bc[:, :, None]).sum(1)
+    N = (body.rest_normals.astype(float)[tt] * bc[:, :, None]).sum(1)
     out = np.zeros((T, T), np.float32)
-    for view in ('front', 'back'):
-        project, depth, sgn = B.camera(view, scale, ground); Z = B.zbuffer(parts, project, depth)
-        q = project(P); px = np.clip(np.round(q[:, 0]).astype(int), 0, B.W - 1); py = np.clip(np.round(q[:, 1]).astype(int), 0, B.H - 1)
-        vis = depth(P) >= Z[py, px] - 0.006
-        skin_px = ndi.binary_erosion(lab == 1, iterations=1)[py, px] | ndi.binary_erosion(lab == 2, iterations=1)[py, px]
-        ok = vis & skin_px & (sgn * N[:, 2] > 0.05)
+    for view in VIEWS.values():
+        Z = B.zbuffer(parts, view.project, view.depth)
+        q = view.project(P); px = np.clip(np.round(q[:, 0]).astype(int), 0, B.W - 1); py = np.clip(np.round(q[:, 1]).astype(int), 0, B.H - 1)
+        vis = view.depth(P) >= Z[py, px] - 0.006
+        skin_px = ndi.binary_erosion(view.lab == 1, iterations=1)[py, px] | ndi.binary_erosion(view.lab == 2, iterations=1)[py, px]
+        ok = vis & skin_px & ((N @ view.dvec) > 0.05)
         out[ys[ok], xs[ok]] = 1.0
     return out
 
