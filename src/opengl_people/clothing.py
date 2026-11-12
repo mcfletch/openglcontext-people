@@ -351,6 +351,8 @@ class Garment:
     fabric: str = ''
     #: Drawn from both sides: a panel of cloth (an apron) that has one surface and is seen from behind.
     double_sided: bool = False
+    #: The tangent-space normal picture drawn with ``texture``, or ``None``: relief a surface is too coarse to hold.
+    normal: Image.Image | None = None
 
     # -- reading -------------------------------------------------------------
     @classmethod

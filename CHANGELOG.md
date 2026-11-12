@@ -40,3 +40,4 @@
 - The body takes the triangles the other parts leave of a level's budget.
 - `opengl-people`, `opengl-people-fetch` and `oglc-people-editor`.
 - Panels of cloth (aprons) are drawn from both sides: `Garment.double_sided`, written to the glTF material and honoured by the editor.
+- A garment can carry a tangent-space normal picture: `Garment.normal`, written to the glTF material as `normalTexture`.

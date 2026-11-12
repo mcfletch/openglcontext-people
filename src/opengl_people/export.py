@@ -124,6 +124,10 @@ def export_glb(
             spec['pbrMetallicRoughness']['baseColorTexture'] = {'index': len(textures) - 1}
         elif not part.garment.skin:
             spec['pbrMetallicRoughness']['baseColorFactor'] = [*part.garment.colour, 1.0]
+        if part.garment.normal is not None:
+            images.append({'bufferView': build.view(_png(part.garment.normal)), 'mimeType': 'image/png'})
+            textures.append({'source': len(images) - 1})
+            spec['normalTexture'] = {'index': len(textures) - 1}
         if part.garment.transparent:
             spec['alphaMode'] = 'MASK'
             spec['alphaCutoff'] = 0.5

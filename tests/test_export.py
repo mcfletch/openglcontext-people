@@ -60,3 +60,22 @@ def test_an_apron_is_exported_double_sided_and_the_body_is_not(figure):
     sided = {material['name']: material['doubleSided'] for material in document['materials']}
     assert sided['apron-waist'] is True
     assert sided['body'] is False
+
+
+def test_a_garments_normal_picture_is_exported_as_the_materials_normal_texture(figure):
+    import json
+    import struct
+    from dataclasses import replace
+
+    from PIL import Image
+
+    figure.dress({'over': 'apron_waist_linen_undyed'})
+    apron = next(part for part in figure.parts if part.name == 'apron-waist')
+    apron.garment = replace(apron.garment, normal=Image.new('RGB', (8, 8), (128, 128, 255)))
+    data = export_glb(figure, None)
+    length = struct.unpack_from('<I', data, 12)[0]
+    document = json.loads(data[20 : 20 + length])
+    materials = {material['name']: material for material in document['materials']}
+    normal = materials['apron-waist']['normalTexture']['index']
+    assert document['images'][document['textures'][normal]['source']]['mimeType'] == 'image/png'
+    assert 'normalTexture' not in materials['body']
