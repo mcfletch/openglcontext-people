@@ -21,6 +21,6 @@ if __name__ == '__main__':
     wardrobe.RECIPES['xplaced'] = Placed(positions=Cn, triangles=T, texcoords=uv, image=IMG)
     spec = dict(SPEC, over='xplaced', hair=sys.argv[3] if len(sys.argv) > 3 else 'plait_red')
     f = make(spec)
-    f.reshape(Macros(gender=0.0, african=0.0, asian=0.0, caucasian=1.0, age=0.5, weight=x[NV], muscle=0.4, height=0.5, proportions=0.5), dict(zip(DETAILS, x[NV + 1:])))
+    f.reshape(Macros(gender=char.get('gender'), african=0.0, asian=0.0, caucasian=1.0, age=char.get('age'), weight=x[NV], muscle=char.get('muscle'), height=0.5, proportions=0.5), dict(zip(DETAILS, x[NV + 1:])))
     print([(p.name, len(p.triangles)) for p in f.parts])
     open(sys.argv[2] + '.glb', 'wb').write(export_glb(f, None, clips=[]))

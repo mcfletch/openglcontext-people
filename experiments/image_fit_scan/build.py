@@ -7,11 +7,12 @@ from place import *            # ScanFit, unpose, C, T, UV, IMG, ...
 from opengl_people.skins import skin_for
 from opengl_people.wardrobe import tint
 import lib
+import char
 
-EYES = 'lightblue'
+EYES = char.get('eyes')
 
 def shape_of(x, extra=None):
-    macros = Macros(gender=0.0, african=0.0, asian=0.0, caucasian=1.0, age=0.5, weight=float(x[NV]), muscle=0.4, height=float(x[-1]), proportions=0.5)
+    macros = Macros(gender=char.get('gender'), african=0.0, asian=0.0, caucasian=1.0, age=char.get('age'), weight=float(x[NV]), muscle=char.get('muscle'), height=float(x[-1]), proportions=0.5)
     details = {k: float(v) for k, v in zip(DETAILS, x[NV + 1:-1])}
     details.update(extra or {})
     return macros, details
@@ -27,11 +28,20 @@ def inside_fraction(P, bp, bn, T):
         dist, idx = cKDTree(bp).query(Q); out.append((((Q - bp[idx]) * bn[idx]).sum(1) < 0.004).mean())
     return out
 
-def build(xpath, extra=None, hair='plait_red', clearance=0.010, texture=None, verbose=True, rear=None, boots=0.44, decimate=None, retopo=None, level=None, braid_step=8, braid_sides=8, fill_holes=0.3, clean_edges=True):
+def build(xpath, extra=None, hair=None, clearance=0.010, texture=None, verbose=True, rear=None, boots=char.get('boots'), decimate=None, retopo=None, level=None, braid_step=8, braid_sides=8, fill_holes=0.3, clean_edges=True):
+    hair = hair or char.get('hair')
     x = np.load(xpath); macros, details = shape_of(x)
     m = ScanFit(); m.shape(x)
     Cn = unpose(m, x)                                           # the scan, in the frame of the body ScanFit fitted
     T_, UV_ = T, UV
+    if not boots:                                               # the scan's own feet: stretch it below the knee to stand where the body does
+        _fp = make(dict(SPEC, hair='none', eyes=EYES)); _fp.reshape(*shape_of(x, extra)); _body = next(p for p in _fp.parts if p.name == 'body')
+        _n = list(_fp.rig.names); knee = 0.5 * (_fp.heads[_n.index('leftLowerLeg')][1] + _fp.heads[_n.index('rightLowerLeg')][1])
+        floor_b = float(_body.rest_positions[:, 1].min()); low = float(Cn[:, 1].min())
+        if low - floor_b > 0.01:
+            k = (knee - floor_b) / (knee - low); below = Cn[:, 1] < knee
+            Cn = Cn.copy(); Cn[below, 1] = knee + (Cn[below, 1] - knee) * k
+            if verbose: print('scan stretched below the knee x%.2f to reach the floor (%.3f m gap)' % (k, low - floor_b))
     if boots:                                                   # the scan's boots give way to the kit's: its legs are cut off at the boot top
         keep = Cn[:, 1] > boots - 0.01
         T_ = T[keep[T].all(1)]; used = np.unique(T_); remap = -np.ones(len(Cn), np.int64); remap[used] = np.arange(len(used))
@@ -88,14 +98,14 @@ def build(xpath, extra=None, hair='plait_red', clearance=0.010, texture=None, ve
     return f, Cn, (macros, details)
 
 def skin_of(f, macros, colour=None):
-    photo = np.array(Image.open('front.png').convert('RGB')); seg = np.array(Image.open('s_front_1.png').convert('RGB'))
+    photo = np.array(Image.open(char.get('front_half')).convert('RGB')); seg = np.array(Image.open(char.get('seg_front')).convert('RGB'))
     cy = (seg[:, :, 0] < 90) & (seg[:, :, 1] > 200) & (seg[:, :, 2] > 200)
     colour = tuple(colour) if colour is not None else tuple(np.median(photo[cy], axis=0) / 255.0)
-    return tint(skin_for(f, {'age': macros.age, 'weight': macros.weight, 'muscle': macros.muscle, 'height': macros.height, 'proportions': macros.proportions, 'gender': 0.0, 'african': 0.0, 'asian': 0.0, 'caucasian': 1.0}), colour)
+    return tint(skin_for(f, {'age': macros.age, 'weight': macros.weight, 'muscle': macros.muscle, 'height': macros.height, 'proportions': macros.proportions, 'gender': char.get('gender'), 'african': 0.0, 'asian': 0.0, 'caucasian': 1.0}), colour)
 
 def hair_colour():
     """The median colour of the photo's hair pixels (back view, where most of the hair shows)."""
-    photo = np.array(Image.open('back.png').convert('RGB')); seg = np.array(Image.open('s_back_1.png').convert('RGB')).astype(float)
+    photo = np.array(Image.open(char.get('back_half')).convert('RGB')); seg = np.array(Image.open(char.get('seg_back')).convert('RGB')).astype(float)
     m = np.linalg.norm(seg - np.array([110, 75, 20]), axis=2) < 50
     px = photo[m]; px = px[px.max(1) > 60]
     return np.median(px, axis=0)
@@ -147,8 +157,8 @@ def match_hand_tone(f, skin):
     ys, xs = np.nonzero(tri_map >= 0); tt = body.triangles[tri_map[ys, xs]]
     hand = hand_w[tt].min(1) > 0.8; below = head_w[tt].max(1) < 0.3
     view = VIEWS['front']; rows = np.arange(view.photo.shape[0])[:, None] * np.ones((1, view.photo.shape[1]))
-    sel = (view.lab == 1) & (rows > 280)
-    sel[:, 608:] = False
+    split = char.get('halves_split'); sel = (view.lab == 1) & (rows > char.get('hand_rows_min'))
+    sel[:, split:] = False
     target = np.median(view.photo[sel], axis=0)
     img = np.asarray(skin.convert('RGB'), np.float32).copy()
     base = img[ys[hand], xs[hand]].mean(0); gain = np.clip(target / base, 0.45, 1.2)
@@ -196,7 +206,7 @@ if __name__ == '__main__':
     skin = cover(f, skin_of(f, macros), Cn)
     open(out + '.glb', 'wb').write(export_glb(f, skin, clips=['Idle_Loop', 'Walk_Loop'])); print('wrote', out)
     if len(sys.argv) > 3:
-        import overlay; overlay.overlay(f, np.asarray(Image.open('easy.png').convert('RGB')), sys.argv[3])
+        import overlay; overlay.overlay(f, np.asarray(Image.open(char.get('sheet')).convert('RGB')), sys.argv[3])
 
 IRIS_CENTRES = ((300, 720), (722, 300))      # the two irises in the pack's eye picture
 IRIS_RADIUS = 118

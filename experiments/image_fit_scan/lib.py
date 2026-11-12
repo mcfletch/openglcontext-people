@@ -264,7 +264,7 @@ def snap_sleeves(names, heads, P, radius=(0.11, 0.16), shoulder=0.10):
     for side, sg in (('left', 1.0), ('right', -1.0)):
         S, E, W = h(side + 'UpperArm'), h(side + 'LowerArm'), h(side + 'Hand')
         bax = (W - S) / np.linalg.norm(W - S)
-        sel = (sg * P[:, 0] > 0.22) & (P[:, 1] > 0.92) & (P[:, 1] < 1.4)
+        sel = (sg * P[:, 0] > S[0] * sg + 0.03) & (P[:, 1] > W[1] - 0.14) & (P[:, 1] < S[1] + 0.005)
         pts = P[sel]
         for _ in range(3):                                           # axis of the sleeve, trimmed to its inliers
             c = pts.mean(0); ax = np.linalg.svd(pts - c, full_matrices=False)[2][0]; ax *= np.sign(ax[0]) * sg
@@ -276,7 +276,7 @@ def snap_sleeves(names, heads, P, radius=(0.11, 0.16), shoulder=0.10):
         moved = c_new + (P - c) @ Rm.T
         along = (P - c) @ ax; radial = np.linalg.norm((P - c) - along[:, None] * ax, axis=1)
         s_from_shoulder = (P - S) @ bax
-        a = (1.0 - _smooth01(radial, *radius)) * _smooth01(s_from_shoulder, 0.0, shoulder) * (sg * P[:, 0] > 0.05) * (P[:, 1] > 0.92)
+        a = (1.0 - _smooth01(radial, *radius)) * _smooth01(s_from_shoulder, 0.0, shoulder) * (sg * P[:, 0] > 0.05) * (P[:, 1] > W[1] - 0.14)
         out = out + a[:, None] * (moved - P); shares[side] = a
         print(side, 'sleeve vertices', int(sel.sum()), 'inliers', len(pts), 'axis', ax.round(2), 'body', bax.round(2),
               'moved by %.3f m' % np.linalg.norm(c_new - c))

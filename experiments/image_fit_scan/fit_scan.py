@@ -4,6 +4,7 @@ import sys, time, numpy as np
 from scipy.optimize import least_squares
 from scipy.spatial import cKDTree
 from lib import *
+import char
 
 import os
 CLOTH = os.environ.get('CLOTH', 'base.glb')
@@ -22,23 +23,28 @@ MACROS = ['age', 'weight', 'muscle', 'height', 'proportions']
 DETAILS = ['torso-scale-horiz-decr-incr', 'measure-shoulder-dist-decr-incr', 'hip-scale-horiz-decr-incr',
            'measure-upperarm-length-decr-incr', 'measure-lowerarm-length-decr-incr',
            'measure-upperleg-height-decr-incr', 'measure-lowerleg-height-decr-incr',
-           'measure-upperarm-circ-decr-incr', 'measure-thigh-circ-decr-incr', 'torso-scale-vert-decr-incr']
-HEAD_ABOVE_COLLAR = 0.13
-SPEC = dict(gender=0.0, age=0.5, weight=0.4, muscle=0.4, height=0.5, top='none', bottom='none', over='none', shoes='none', hair='none')
+           'buttocks-volume-decr-incr', 'hip-scale-depth-decr-incr', 'torso-scale-vert-decr-incr'] + char.get('extra_details')
+HEAD_ABOVE_COLLAR = char.get('head_above_collar')
+SPEC = dict(gender=char.get('gender'), age=char.get('age'), weight=char.get('weight0'), muscle=char.get('muscle'), height=char.get('height0'), top='none', bottom='none', over='none', shoes='none', hair='none')
 
 class ScanFit:
     def __init__(self):
         self.f = make(SPEC)
         self.body = next(p for p in self.f.parts if p.name == 'body')
         self.sel = rng.choice(len(self.body.rest_positions), 5000, replace=False)
-        self.x = np.r_[1.5, 0.0, 0.77, 0.0, np.zeros(3 * NB), 0.4, np.zeros(len(DETAILS)), 0.5]
-        self.lo = np.r_[1.0, -0.3, 0.3, -0.3, [-2.0] * (3 * NB), 0.0, [-0.7] * len(DETAILS), 0.0]
-        self.hi = np.r_[2.2, 0.3, 1.3, 0.3, [2.0] * (3 * NB), 1.0, [0.7] * len(DETAILS), 1.0]
+        names = list(self.f.rig.names); bones = [i for i, n in enumerate(names) if any(k in n.lower() for k in ('head', 'neck', 'jaw', 'hand', 'thumb', 'index', 'middle', 'ring', 'little', 'foot', 'toe'))]
+        w = np.zeros(len(self.body.rest_positions))
+        for k in range(self.body.bones.shape[1]): w += self.body.weights[:, k] * np.isin(self.body.bones[:, k], bones)
+        self.covered = (w < 0.5)[self.sel]                  # the body under the clothes: not head, neck, hands or feet
+        s0 = char.get('scale0')
+        self.x = np.r_[s0, 0.0, -float(C[:, 1].min()) * s0 + 0.02, 0.0, np.zeros(3 * NB), char.get('weight0'), np.zeros(len(DETAILS)), char.get('height0')]
+        self.lo = np.r_[char.get('scale_bounds')[0], -0.3, -0.5, -0.3, [-2.0] * (3 * NB), 0.0, [-0.7] * len(DETAILS), 0.0]
+        self.hi = np.r_[char.get('scale_bounds')[1], 0.3, 1.5, 0.3, [2.0] * (3 * NB), 1.0, [0.7] * len(DETAILS), 1.0]
         self._key = None
     def shape(self, x):
         key = tuple(np.round(x[NV:], 9))
         if key != self._key:
-            self.f.reshape(Macros(gender=0.0, african=0.0, asian=0.0, caucasian=1.0, age=0.5, weight=x[NV], muscle=0.4, height=x[-1], proportions=0.5),
+            self.f.reshape(Macros(gender=char.get('gender'), african=0.0, asian=0.0, caucasian=1.0, age=char.get('age'), weight=x[NV], muscle=char.get('muscle'), height=x[-1], proportions=0.5),
                            dict(zip(DETAILS, x[NV + 1:-1])))
             self.body = next(p for p in self.f.parts if p.name == 'body'); self._key = key
     def posed(self, x):
@@ -57,18 +63,20 @@ class ScanFit:
         Bc = (Bs - d) / s
         dist, idx = ctree.query(Bc)
         dist = dist * s
-        near = dist < 0.06                                    # body under the cloth; head, hands and the bare neck are further
+        near = dist < char.get('near_reach')                   # body under the cloth; head, hands and the bare neck are further
+        if char.get('covered_mask'): near = near & self.covered
         signed = ((Bc - C[idx]) * CN[idx]).sum(1) * s         # > 0: the body is outside the cloth's surface
         r_poke = np.where(near, np.maximum(signed + 0.004, 0.0), 0.0) / 0.01
         r_fill = np.where(near, np.maximum(dist - 0.025, 0.0), 0.0) / 0.03
         btree = cKDTree(P)
         dc = btree.query(C[CS] * s + d)[0]
         r_cloth = np.maximum(dc - 0.03, 0.0) / 0.03
-        r_prior = np.r_[(x[NV + 1:-1]) * 0.3, (x[NV] - 0.4) * 0.5]
+        r_prior = np.r_[(x[NV + 1:-1]) * 0.3, (x[NV] - char.get('weight0')) * 0.5]
         # the head and neck above the collar are 13% of the figure's height in the photo
         top, floor, collar = P[:, 1].max(), P[:, 1].min(), np.percentile(C[:, 1], 99.5) * s + d[1]
         r_head = np.array([((top - collar) / (top - floor) - HEAD_ABOVE_COLLAR) / 0.01 * 3.0])
-        return np.concatenate([r_poke * 2.0, r_fill, r_cloth, r_prior, r_head])
+        r_floor = np.array([(C[:, 1].min() * s + d[1] - P[:, 1].min()) / 0.01 * 2.0])        # the scan stands on the floor the body does
+        return np.concatenate([r_poke * 2.0, r_fill, r_cloth, r_prior, r_head, r_floor])
     def fit(self, iters=60):
         STEP = np.r_[[1e-3] * 4, [2e-3] * (3 * NB), 3e-3, [0.04] * len(DETAILS), 3e-3]
         def jac(x):

@@ -8,7 +8,8 @@ W, H = 1216, 832
 TOLERANCE = 0.02
 import os
 NORMALS = os.environ.get('NORMALS', '1') == '1'
-PHOTO = np.asarray(Image.open('easy.png').convert('RGB'), np.float32)
+import char
+PHOTO = np.asarray(Image.open(char.get('sheet')).convert('RGB'), np.float32)
 SCALE_CX = {'front': 304.0, 'back': 912.0}
 
 def labels():
@@ -187,7 +188,7 @@ if __name__ == '__main__':
     pass
     import json
     face_extra = json.load(open('face_sliders.json')) if os.environ.get('FACE', '1') == '1' else None
-    f, Cn, (macros, details) = build_figure(sys.argv[1], extra=face_extra, rear=_I.open('rear_2.png').convert('RGB'), decimate=float(os.environ['DECIMATE']) if os.environ.get('DECIMATE') else None, retopo=int(os.environ['RETOPO']) if os.environ.get('RETOPO') else None, level=os.environ.get('LEVEL') or None, braid_step=int(os.environ.get('BRAID_STEP', 8)), braid_sides=int(os.environ.get('BRAID_SIDES', 8)))
+    f, Cn, (macros, details) = build_figure(sys.argv[1], extra=face_extra, rear=(_I.open(char.get('rear')).convert('RGB') if char.get('braid') else None), decimate=float(os.environ['DECIMATE']) if os.environ.get('DECIMATE') else None, retopo=int(os.environ['RETOPO']) if os.environ.get('RETOPO') else None, level=os.environ.get('LEVEL') or None, braid_step=int(os.environ.get('BRAID_STEP', 8)), braid_sides=int(os.environ.get('BRAID_SIDES', 8)))
     import views as _views
     views = _views.setup_views(f, names=os.environ.get('VIEWS', 'front,back,left,right').split(','), refine=os.environ.get('REFINE', '1') == '1')
     import build as _bb; _bb.VIEWS = views
@@ -203,8 +204,10 @@ if __name__ == '__main__':
     tex, vcol = baked['scanned']; tex.save(sys.argv[2] + '_cloth.png')
     import build as _b
     import face_pipeline
-    _lm = face_pipeline.landmarks('face_1.png')['face_1.png']; _iris = _b.iris_colour(Image.open('face_1.png').convert('RGB'), _lm); print('iris colour', _iris.round(0)); _b.recolour_eyes(f, _iris)
-    skin = _b.skin_of(f, macros, face_pipeline.portrait_colour())
+    PORT = char.get('portrait')
+    if char.get('recolour_iris'):
+        _lm = face_pipeline.landmarks(PORT)[PORT]; _iris = _b.iris_colour(Image.open(PORT).convert('RGB'), _lm); print('iris colour', _iris.round(0)); _b.recolour_eyes(f, _iris)
+    skin = _b.skin_of(f, macros, face_pipeline.portrait_colour(PORT))
     skin = _b.cover(f, skin, Cn, tex, vcol)
     skin = _b.match_hand_tone(f, skin)
     # the body under the clothes takes the photo's cloth, so that a gap in the scan shows leather and not a flat colour
@@ -217,9 +220,9 @@ if __name__ == '__main__':
     body_normal = normal_map(skin, wc, strength=0.02, fine=1.0, coarse=7.0)
     acc_s, w_s, _, (_, _, body_part) = bake_part(f, 'body', views, T=skin.width, allowed=(1,), erosion=1, min_facing=0.2)
     skin = lib.skin_from_views(skin, body_part, w_s, acc_s)                    # hands, neck and chest from the photos
-    skin, (portrait, lm_p, lm_m, info) = face_pipeline.apply_face(f, skin)
+    skin, (portrait, lm_p, lm_m, info) = face_pipeline.apply_face(f, skin, PORT)
     import hair_pipeline
-    skin = hair_pipeline.paint_head_hair(f, skin, _I.open('rear_2.png').convert('RGB'), portrait, lm_p, lm_m, info)
+    if char.get('paint_hair'): skin = hair_pipeline.paint_head_hair(f, skin, _I.open(char.get('rear')).convert('RGB'), portrait, lm_p, lm_m, info)
     print('triangles by part:', {p.name: len(p.triangles) for p in f.parts}, 'total', sum(len(p.triangles) for p in f.parts))
     if NORMALS:
         bp = next(p for p in f.parts if p.name == 'body'); bp.garment = replace(bp.garment, normal=body_normal)

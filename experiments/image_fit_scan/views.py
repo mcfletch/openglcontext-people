@@ -1,5 +1,6 @@
 """The photographs the bake projects from: each a photo, its class labels, an orthographic camera and a facing direction."""
 import numpy as np
+import char
 from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
 
@@ -73,14 +74,21 @@ def figure_extent(f):
 
 def setup_views(f, names=('front', 'back', 'left', 'right'), refine=True, verbose=True):
     top, floor = figure_extent(f); parts = [p for p in f.parts if p.name != 'low-poly']
-    sheet = np.asarray(Image.open('easy.png').convert('RGB'), np.float32)
+    split = char.get('halves_split')
+    sheet = np.asarray(Image.open(char.get('sheet')).convert('RGB'), np.float32)
     sheet_lab = np.zeros((H, W), np.uint8)
-    sheet_lab[:, :608] = classify(Image.open('s_front_1.png')); sheet_lab[:, 608:] = classify(Image.open('s_back_1.png'))
-    side = np.asarray(Image.open('side_2.png').convert('RGB'), np.float32); side_lab = classify(Image.open('s_side_1.png'))
-    scale = (812 - 22) / (top - floor); ground = 812 + floor * scale
+    sheet_lab[:, :split] = classify(Image.open(char.get('seg_front'))); sheet_lab[:, split:] = classify(Image.open(char.get('seg_back')))
+    side = np.asarray(Image.open(char.get('side')).convert('RGB'), np.float32); side_lab = classify(Image.open(char.get('seg_side')))
+    rows_cfg = char.get('sheet_rows')
+    if rows_cfg: top_px, ground_px = rows_cfg
+    else:
+        r = np.nonzero((sheet_lab > 0).any(1))[0]; top_px, ground_px = int(r.min()), int(r.max())
+    cxs = char.get('cx')
+    if not cxs: cxs = [float(np.nonzero((sheet_lab[:, :split] > 0).any(0))[0].mean()), split + float(np.nonzero((sheet_lab[:, split:] > 0).any(0))[0].mean())]
+    scale = (ground_px - top_px) / (top - floor); ground = ground_px + floor * scale
     views = {}
-    if 'front' in names: views['front'] = View('front', sheet, sheet_lab, slice(0, 608), scale, 304.0, ground)
-    if 'back' in names: views['back'] = View('back', sheet, sheet_lab, slice(608, 1216), scale, 912.0, ground)
+    if 'front' in names: views['front'] = View('front', sheet, sheet_lab, slice(0, split), scale, cxs[0], ground)
+    if 'back' in names: views['back'] = View('back', sheet, sheet_lab, slice(split, W), scale, cxs[1], ground)
     if 'left' in names or 'right' in names:
         rows = np.nonzero((side_lab > 0).any(1))[0]; s_scale = (rows.max() - rows.min()) / (top - floor); s_ground = rows.max() + floor * s_scale
         probe = View('left', side, side_lab, slice(0, W), s_scale, 608.0, s_ground); mask = probe.mask(); sil = probe.silhouette(parts)

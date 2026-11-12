@@ -9,7 +9,11 @@ def capture(glb, yaw, out, size=(900, 1200)):
                    check=True, capture_output=True)
     return Image.open(out).convert('RGB')
 
-def fitted(img, top=22, bottom=812, tile=(608, 832)):
+import os, char
+TOP, BOTTOM = int(os.environ.get('TOP', 22)), int(os.environ.get('BOTTOM', 812))
+
+def fitted(img, top=None, bottom=None, tile=(608, 832)):
+    top = TOP if top is None else top; bottom = BOTTOM if bottom is None else bottom
     a = np.asarray(img).astype(int); bg = np.array([round(c * 255) for c in BG])
     m = np.abs(a - bg).sum(2) > 24; ys, xs = np.nonzero(m)
     crop = img.crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
@@ -18,6 +22,6 @@ def fitted(img, top=22, bottom=812, tile=(608, 832)):
 
 if __name__ == '__main__':
     glb, out = sys.argv[1], sys.argv[2]
-    photo = Image.open('easy.png').convert('RGB')
+    photo = Image.open(char.get('sheet')).convert('RGB')
     tiles = [photo.crop((0, 0, 608, 832)), fitted(capture(glb, 0, 'cap_0.png')), photo.crop((608, 0, 1216, 832)), fitted(capture(glb, 160, 'cap_160.png'))]
     s = Image.new('RGB', (608 * 4, 832)); [s.paste(t, (608 * i, 0)) for i, t in enumerate(tiles)]; s.save(out)

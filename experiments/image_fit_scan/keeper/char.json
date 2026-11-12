@@ -1,0 +1,49 @@
+{
+ "sheet": "sheet.png",
+ "seg_front": "seg_front.png",
+ "seg_back": "seg_back.png",
+ "side": "side.png",
+ "seg_side": "seg_side.png",
+ "front_half": "front.png",
+ "back_half": "back.png",
+ "cloth": "base.glb",
+ "landmarks": "landmarks.json",
+ "portrait": "face.png",
+ "rear": null,
+ "gender": 1.0,
+ "age": 0.6,
+ "muscle": 0.45,
+ "weight0": 0.9,
+ "weight_bounds": [
+  0.6,
+  1.0
+ ],
+ "extra_details": [
+  "stomach-pregnant-decr-incr"
+ ],
+ "head_above_collar": 0.127,
+ "scale0": 1.5,
+ "scale_bounds": [
+  0.8,
+  2.6
+ ],
+ "eyes": "lightblue",
+ "hair": "none",
+ "boots": null,
+ "braid": false,
+ "paint_hair": false,
+ "recolour_iris": true,
+ "sheet_rows": null,
+ "cx": null,
+ "photo_head_crop": [
+  204,
+  0,
+  504,
+  314
+ ],
+ "photo_head_landmarks": "photo_head_landmarks.json",
+ "hand_rows_min": 210,
+ "near_reach": 0.25,
+ "covered_mask": true,
+ "detail_bound": 1.6
+}

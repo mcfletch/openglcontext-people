@@ -1,6 +1,7 @@
 """Fit MakeHuman's face sliders so the face's landmarks match a portrait's: each of the 468 landmarks found on a render of the
 head is attached to the mesh, moves with it as the sliders change, and is compared with the portrait's after a similarity alignment."""
 import json, sys, numpy as np
+import char
 from PIL import Image
 from scipy.optimize import least_squares
 from build import *
@@ -35,7 +36,8 @@ def measure_at_photo_resolution(f0, skin, px_per_m, centre_px=(305.0, 70.0)):
     photo's own scale, enlarged 3x like the photo crop, then read by the same landmark detector. Returns (width, height) in photo pixels."""
     top = max(p.rest_positions[:, 1].max() for p in f0.parts if p.name == 'body')
     centre = np.array([0.0, top - 0.10])
-    img, info = headrender.render_head(f0, {'body': skin}, scale=px_per_m, size=(210, 220), centre=centre)
+    bx0, by0, bx1, by1 = char.get('photo_head_crop')
+    img, info = headrender.render_head(f0, {'body': skin}, scale=px_per_m, size=(bx1 - bx0, by1 - by0), centre=centre)
     up = img.resize((630, 660), Image.BICUBIC); up.save('lowres_head.png')
     lm = face_pipeline.landmarks('lowres_head.png')['lowres_head.png']
     return abs(lm[454][0] - lm[234][0]) / 3, abs(lm[152][1] - lm[10][1]) / 3
@@ -52,7 +54,8 @@ def attach(body, info, lm_model):
         keep.append(i); verts.append(body.triangles[k]); bary.append(info['bary'][y, x])
     return np.array(keep), np.array(verts), np.array(bary)
 
-def fit_face(xpath='aligned5.npy', portrait_path='face_1.png', verbose=True):
+def fit_face(xpath='aligned5.npy', portrait_path=None, verbose=True):
+    portrait_path = portrait_path or char.get('portrait')
     x = np.load(xpath); macros, details = shape_of(x)
     f0 = make(dict(SPEC, hair='none', eyes=EYES)); f0.reshape(macros, details)
     body = next(p for p in f0.parts if p.name == 'body')
@@ -72,10 +75,11 @@ def fit_face(xpath='aligned5.npy', portrait_path='face_1.png', verbose=True):
         scale = np.ptp(target[:, 0])
         return ((aligned - target) / scale * w[:, None] * 40).ravel()
     # absolute size: the full-body photo's own face landmarks (a 3x crop of the photo at (200, 0)), in photo pixels
-    ph = json.load(open('photo_head_landmarks.json'))['photo_head.png']
-    target_px = np.array([[200 + ph[i][0] / 3, ph[i][1] / 3] for i in keep], float)
-    top_m = body.rest_positions[:, 1].max(); floor_m = min(p.rest_positions[:, 1].min() for p in f0.parts)
-    px_per_m = (812 - 22) / (top_m - floor_m) * 0.985
+    ph = json.load(open(char.get('photo_head_landmarks')))['photo_head.png']
+    bx0, by0, bx1, by1 = char.get('photo_head_crop'); kk = 630.0 / (bx1 - bx0)
+    target_px = np.array([[bx0 + ph[i][0] / kk, by0 + ph[i][1] / kk] for i in keep], float)
+    import views as _V
+    px_per_m = _V.setup_views(f0, names=('front',), refine=False, verbose=False)['front'].scale * 0.985
     face_w = np.ptp(target_px[:, 0])
     def residual_abs(theta):
         q = project(theta) * px_per_m; shift = (target_px - q).mean(0)

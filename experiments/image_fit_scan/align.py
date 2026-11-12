@@ -8,7 +8,8 @@ def arc(a, b):
     if np.linalg.norm(v) < 1e-9: return np.eye(3)
     K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]]); return np.eye(3) + K + K @ K / (1 + c)
 
-LM = json.load(open('landmarks.json'))['front.png']
+import char
+LM = json.load(open(char.get('landmarks')))[char.get('front_half')]
 def aim_limbs(f, x):
     n = list(f.rig.names); h = f.heads
     def aim(up, lo, hd, t1, t2):
@@ -30,7 +31,8 @@ if __name__ == '__main__':
     m = ScanFit(); m.x = aim_limbs(m.f, m.x)
     pose_idx = np.arange(4, NV); free = np.setdiff1d(np.arange(len(m.x)), pose_idx)
     t = time.time()
-    STEP = np.r_[[1e-3] * 4, [2e-3] * (3 * NB), 3e-3, [0.04] * len(DETAILS)]
+    XSCALE = np.r_[0.1, 0.05, 0.1, 0.05, [0.3] * (3 * NB), 0.1, [0.3] * len(DETAILS), 0.1]
+    STEP = np.r_[[1e-3] * 4, [2e-3] * (3 * NB), 3e-3, [0.04] * len(DETAILS), 0.02]
     def fun(v):
         x = m.x.copy(); x[free] = v; return m.res(x)
     def jac(v):
@@ -38,6 +40,6 @@ if __name__ == '__main__':
         for i in range(len(v)):
             h = STEP[free[i]]; y = v.copy(); y[i] += h; cols.append((fun(y) - f0) / h)
         return np.stack(cols, 1)
-    r = least_squares(fun, m.x[free], bounds=(m.lo[free], m.hi[free]), loss='soft_l1', jac=jac, x_scale='jac', max_nfev=60)
+    r = least_squares(fun, m.x[free], bounds=(m.lo[free], m.hi[free]), loss='soft_l1', jac=jac, x_scale=np.r_[0.1, 0.05, 0.1, 0.05, 0.1, [0.3] * len(DETAILS), 0.1][np.argsort(np.argsort(free))] if False else XSCALE[free], max_nfev=60)
     m.x[free] = r.x; np.save('aligned.npy', m.x)
     print('cost %.1f' % r.cost, 'scale %.3f d %s weight %.2f' % (m.x[0], m.x[1:4].round(3), m.x[NV]), dict(zip(DETAILS, m.x[NV + 1:].round(2))), '%.0fs' % (time.time() - t))
