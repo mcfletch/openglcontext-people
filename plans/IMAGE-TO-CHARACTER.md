@@ -53,3 +53,31 @@ garments from an image-to-3D scan, every texture projected from the images. The 
 - The scan's edges at hems and sides are as the scan has them after cleaning; large missing areas are not rebuilt.
 - One character; the segmentation prompts and classes are written for this outfit.
 - Not an engine module: scripts, with the garment normal picture the only change to the engine.
+
+## Second character
+
+The heavy male character (shirt, waistcoat, apron, trousers, shoes; bald) from his own clothes-only scan, with
+`experiments/image_fit_scan/keeper/char.json` and the per-character settings of `char.py`. The woman's results are
+reproduced by the same scripts with the defaults.
+
+What carried over:
+- The stages run to a skinned, textured, 14,000-triangle figure with no code written for him beyond settings.
+- The waistcoat, apron and trousers take the photo's colour and weave; the back of the waistcoat and the apron strings
+  are legible.
+
+What each needed, and the limit it left:
+- Body fit. Counting only body vertices within 6 cm of the scan gives a heavy body no gradient. The body under the
+  clothes is now every vertex not on the head, neck, hands or feet, within 25 cm. The slider bounds are a setting.
+  Limit: the slider table has no arm or thigh girth, so limb bulk is the weight macro alone; at its maximum the legs
+  and arms are still thinner than his.
+- Sliders. Names the shaper does not have are ignored without a message (`measure-upperarm-circ`,
+  `measure-thigh-circ`, `l-upperleg-fat`); a variable with no effect makes `x_scale='jac'` stop the fit at once, so
+  scales are fixed.
+- Feet. Without kit boots the scan's feet are not where the body's are after un-posing; the scan is stretched below the
+  knee to the floor. Limit: the shoes are stretched and the toes of the body show.
+- Sleeves. Selection is relative to the fitted shoulder and wrist.
+
+Not carried over:
+- The scan of the shirt sleeves is torn fragments in this case; they are not rebuilt.
+- The face and head sliders were not fitted for him, and his head is smaller than the photo's.
+- Hair, braid and kit-boot stages are switched off by his settings; the stages that depend on them are untested for him.
