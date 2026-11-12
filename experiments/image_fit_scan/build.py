@@ -156,6 +156,20 @@ def match_hand_tone(f, skin):
     img[ys[below], xs[below]] *= gain
     return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), 'RGB')
 
+def texel_scalar(part, scalar, T):
+    """A per-vertex scalar interpolated into a T x T picture over the part's UV layout."""
+    tri_map, bary = lib.uv_raster(part.mesh.texcoords.astype(np.float64), part.triangles, T)
+    ys, xs = np.nonzero(tri_map >= 0); tt = part.triangles[tri_map[ys, xs]]
+    out = np.zeros((T, T), np.float32); out[ys, xs] = (scalar[tt] * bary[ys, xs]).sum(1); return out
+
+def covered_weight(f, T):
+    """Per body texel: 1 where the body is under the clothes (not head, neck or hands), as a T x T picture."""
+    body = next(p for p in f.parts if p.name == 'body'); names = list(f.rig.names)
+    bones = [i for i, n in enumerate(names) if any(k in n.lower() for k in ('head', 'neck', 'hand', 'thumb', 'index', 'middle', 'ring', 'little', 'jaw'))]
+    w = np.zeros(len(body.rest_positions))
+    for k in range(body.bones.shape[1]): w += body.weights[:, k] * np.isin(body.bones[:, k], bones)
+    return 1.0 - np.clip(texel_scalar(body, w, T) * 2.0, 0, 1)
+
 def cover(f, skin, Cn, texture=None, vcol=None):
     """The body's texture under the clothes takes the clothes' colour; only the head, neck, hands and the chest near the
     neckline stay skin."""

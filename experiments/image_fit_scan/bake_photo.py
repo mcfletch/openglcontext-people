@@ -206,10 +206,20 @@ if __name__ == '__main__':
     skin = _b.skin_of(f, macros, face_pipeline.portrait_colour())
     skin = _b.cover(f, skin, Cn, tex, vcol)
     skin = _b.match_hand_tone(f, skin)
+    # the body under the clothes takes the photo's cloth, so that a gap in the scan shows leather and not a flat colour
+    acc_c, w_c, _, _ = bake_part(f, 'body', views, T=skin.width, allowed=(3,), erosion=3, min_facing=0.1, tolerance=0.03)
+    under = _b.covered_weight(f, skin.width); w_c = w_c * under
+    seen_c = w_c > 0; photo_c = np.where(seen_c[:, :, None], acc_c / np.maximum(w_c, 1e-9)[:, :, None], 0)
+    wc = ndi.gaussian_filter(np.clip(w_c / 0.35, 0, 1), 1.0) * seen_c
+    arr = np.asarray(skin.convert('RGB'), np.float32); arr = arr * (1 - wc[:, :, None]) + photo_c * wc[:, :, None]
+    skin = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), 'RGB')
+    body_normal = normal_map(skin, wc, strength=0.02, fine=1.0, coarse=7.0)
     acc_s, w_s, _, (_, _, body_part) = bake_part(f, 'body', views, T=skin.width, allowed=(1,), erosion=1, min_facing=0.2)
     skin = lib.skin_from_views(skin, body_part, w_s, acc_s)                    # hands, neck and chest from the photos
     skin, (portrait, lm_p, lm_m, info) = face_pipeline.apply_face(f, skin)
     import hair_pipeline
     skin = hair_pipeline.paint_head_hair(f, skin, _I.open('rear_2.png').convert('RGB'), portrait, lm_p, lm_m, info)
     print('triangles by part:', {p.name: len(p.triangles) for p in f.parts}, 'total', sum(len(p.triangles) for p in f.parts))
+    if NORMALS:
+        bp = next(p for p in f.parts if p.name == 'body'); bp.garment = replace(bp.garment, normal=body_normal)
     open(sys.argv[2] + '.glb', 'wb').write(export_glb(f, skin, clips=['Idle_Loop', 'Walk_Loop'])); print('wrote', sys.argv[2])
