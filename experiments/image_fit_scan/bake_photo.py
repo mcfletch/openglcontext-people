@@ -220,7 +220,14 @@ if __name__ == '__main__':
     body_normal = normal_map(skin, wc, strength=0.02, fine=1.0, coarse=7.0)
     acc_s, w_s, _, (_, _, body_part) = bake_part(f, 'body', views, T=skin.width, allowed=(1,), erosion=1, min_facing=0.2)
     skin = lib.skin_from_views(skin, body_part, w_s, acc_s)                    # hands, neck and chest from the photos
+    skin_pre = skin
     skin, (portrait, lm_p, lm_m, info) = face_pipeline.apply_face(f, skin, PORT)
+    if char.get('face_relief'):                                  # relief from the portrait's shading where the face was painted
+        d = np.abs(np.asarray(skin, np.float32) - np.asarray(skin_pre, np.float32)).sum(2)
+        face_w = ndi.gaussian_filter((d > 10).astype(np.float32), 3.0)
+        face_n = normal_map(skin, face_w, strength=char.get('face_relief'), fine=2.0, coarse=14.0)
+        a = np.asarray(body_normal, np.float32); b = np.asarray(face_n, np.float32); w = face_w[:, :, None]
+        body_normal = Image.fromarray(np.clip(a * (1 - w) + b * w, 0, 255).astype(np.uint8), 'RGB')
     import hair_pipeline
     if char.get('paint_hair'): skin = hair_pipeline.paint_head_hair(f, skin, _I.open(char.get('rear')).convert('RGB'), portrait, lm_p, lm_m, info)
     print('triangles by part:', {p.name: len(p.triangles) for p in f.parts}, 'total', sum(len(p.triangles) for p in f.parts))
