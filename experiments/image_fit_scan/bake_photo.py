@@ -198,7 +198,7 @@ if __name__ == '__main__':
     for name in ('scanned', 'madmanny_tight_leather_boots'):
         if not any(p.name == name for p in f.parts): continue
         t0 = time.time(); tex, w, vcol, part = bake_texture(f, name, views); print(name, 'baked in %.0fs' % (time.time() - t0))
-        nmap = normal_map(tex, w); part.garment = replace(part.garment, texture=tex, normal=nmap if NORMALS else None)
+        nmap = normal_map(tex, w); part.garment = replace(part.garment, texture=tex, normal=nmap if NORMALS else None, **({'fabric': char.get('fabric')} if (char.get('fabric') and name == 'scanned') else {}))
         baked[name] = (tex, vcol)
     for p in f.parts:                                           # the braid's weave: relief from its own picture
         if p.name == 'braid':

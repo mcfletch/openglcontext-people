@@ -50,10 +50,10 @@ garments from an image-to-3D scan, every texture projected from the images. The 
 
 ## Limits
 
-- A band of olive-grey on the coat's right flank (from the belt down) remains; it is not in the vertex colours (dark
-  leather) and is milder with the body hidden. Clearance (0.010 to 0.026 m), gear labels and the side views were each ruled
-  out as its cause.
-
+- A faint olive-grey band remains on the coat's right flank from the belt down. Measured: its baked texels are darker than
+  the centre of the back (luminance 42 against 76) and 92% photo-seen, so it is not texture; it is the engine's specular
+  reflection at a grazing angle on a near-black albedo (default finish: roughness 0.6, specular 1.0). Setting
+  `fabric` to `leather` (specular 0.5) darkens it slightly; the band stays faintly visible.
 - The photo's lighting is in the colour and the relief. `delight` (a setting, off by default) brings the broad highlight
   bands on dark neutral cloth down to a leather albedo before projection; the effect on the woman is small.
 - A normal map from the portrait's shading on the face (`face_relief`, off) turns the nose and eye sockets into dark
