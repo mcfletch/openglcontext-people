@@ -399,7 +399,7 @@ class TallBoots(wardrobe.Recipe):
         P2 = P.copy(); up = P[:, 1] > self.pivot; P2[up, 1] = self.pivot + (P[up, 1] - self.pivot) * k
         a, w, o = _bind_points(body, self.shape, P2)
         print('boots stretched x%.2f above %.2f m: top %.3f -> %.3f m' % (k, self.pivot, own, P2[:, 1].max()))
-        return [_replace(g, anchors=a, weights=w, offsets=o, texture=None, colour=(0.1, 0.1, 0.1))]
+        return [_replace(g, anchors=a, weights=w, offsets=o, texture=None, colour=(0.1, 0.1, 0.1), reducible=False)]
 
 # -- closing the holes in a scanned shell ---------------------------------------------------------------
 from collections import defaultdict as _dd
@@ -444,3 +444,8 @@ def fill_small_holes(P, T, max_perimeter=0.3):
             tris.append((b, a, count) if (a, b) in directed else (a, b, count))
         newP.append(centre[None]); newT.append(np.array(tris, np.int64)); count += 1; filled += 1
     return np.concatenate(newP), np.concatenate(newT), filled
+
+def register_level(name, total, like='high'):
+    """A level of detail of ``total`` triangles for the whole figure, with the deviation limits of ``like``."""
+    import opengl_people.lod as lod, opengl_people.figure as fig
+    lod.LEVELS[name] = total; fig.HAIR_ERROR[name] = fig.HAIR_ERROR[like]; fig.GARMENT_ERROR[name] = fig.GARMENT_ERROR[like]

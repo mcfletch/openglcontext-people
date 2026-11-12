@@ -52,7 +52,9 @@ def strip_texture(rear, centre, half, ok, root, tip, size=(128, 400)):
         yy = np.full(Ws, y); out[i] = np.stack([ndi.map_coordinates(a[:, :, k], [yy, xs], order=1) for k in range(3)], 1)
     return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), 'RGB')
 
-def braid_mesh(f, Cn, T, rear, sides=8, ring_step=8, thickness=0.75):
+BRAID_WIDTH = 1.3
+
+def braid_mesh(f, Cn, T, rear, sides=8, ring_step=8, thickness=0.85):
     """Positions, triangles, uv and the texture of a braid lying along the back of the cloth."""
     mask, centre, half, ok, top_row, bottom_row = braid_strip(rear)
     s, r0, ear, top_m = rear_scale(f, mask)
@@ -64,15 +66,16 @@ def braid_mesh(f, Cn, T, rear, sides=8, ring_step=8, thickness=0.75):
     rows = np.arange(root, tip + 1, ring_step); n = len(rows)
     y = top_m - (rows - r0) / s
     body = next(p for p in f.parts if p.name == 'body')
-    surf = np.concatenate([body.rest_positions.astype(float), Cn])
-    zs = np.empty(n)
-    for i, yy in enumerate(y):
-        band = (np.abs(surf[:, 1] - yy) < 0.008) & (np.abs(surf[:, 0]) < 0.03)
-        zs[i] = surf[band, 2].min() if band.any() else np.nan
-    zs = np.where(np.isnan(zs), np.nanmean(zs), zs); zs = ndi.gaussian_filter1d(zs, 2.0, mode='nearest')
+    from opengl_people.tailoring import surface_z
+    flip = np.array([1.0, 1.0, -1.0])
+    xy = np.c_[np.zeros(n), y]
+    zc = -surface_z(Cn * flip, T, xy)                           # the rear-most surface of the cloth and of the body along the spine
+    zb = -surface_z(body.rest_positions.astype(float) * flip, body.triangles, xy)
+    zs = np.fmin(zc, zb)
+    good = ~np.isnan(zs); zs = np.interp(np.arange(n), np.nonzero(good)[0], zs[good]); zs = ndi.gaussian_filter1d(zs, 2.0, mode='nearest')
     idx0 = np.nonzero(ok)[0]
     cs = ndi.gaussian_filter1d(np.interp(rows, idx0, centre[idx0]), 4); hs = ndi.gaussian_filter1d(np.interp(rows, idx0, half[idx0]), 4)
-    a_m = np.clip(hs / s, 0.006, 0.03)                     # half width in metres
+    a_m = np.clip(hs / s * BRAID_WIDTH, 0.006, 0.04)                     # half width in metres
     taper = np.where(rows > tie, np.clip(1.0 - (rows - tie) / max(tip - tie, 1) * 0.85, 0.12, 1.0), 1.0)
     a_m = a_m * np.where(rows > tie, np.clip(taper * 1.2, 0.12, 1.0), 1.0)
     b_m = a_m * thickness

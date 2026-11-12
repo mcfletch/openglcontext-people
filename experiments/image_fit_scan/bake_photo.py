@@ -195,6 +195,9 @@ if __name__ == '__main__':
         t0 = time.time(); tex, w, vcol, part = bake_texture(f, name); print(name, 'baked in %.0fs' % (time.time() - t0))
         nmap = normal_map(tex, w); part.garment = replace(part.garment, texture=tex, normal=nmap if NORMALS else None)
         baked[name] = (tex, vcol)
+    for p in f.parts:                                           # the braid's weave: relief from its own picture
+        if p.name == 'braid':
+            p.garment = replace(p.garment, normal=normal_map(p.garment.texture, np.ones((p.garment.texture.height, p.garment.texture.width)), strength=0.05, fine=0.8, coarse=4.0) if NORMALS else None)
     tex, vcol = baked['scanned']; tex.save(sys.argv[2] + '_cloth.png')
     import build as _b
     import face_pipeline

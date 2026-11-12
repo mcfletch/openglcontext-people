@@ -38,6 +38,7 @@ def build(xpath, extra=None, hair='plait_red', clearance=0.010, texture=None, ve
         T_ = remap[T_]; Cn = Cn[used]; UV_ = UV[used]
         if verbose: print('scan cut at %.2f m: %d vertices, %d triangles kept' % (boots, len(used), len(T_)))
     macros, details = shape_of(x, extra)
+    if level == 'hero': lib.register_level('hero', 14000)
     f0 = make(dict(SPEC, hair='none', eyes=EYES)); f0.reshape(macros, details)      # the body the figure will have
     names = list(f0.rig.names)
     body0 = next(p for p in f0.parts if p.name == 'body')
