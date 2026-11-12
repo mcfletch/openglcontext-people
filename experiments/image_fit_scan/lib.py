@@ -19,7 +19,7 @@ def make(values, extra=()):
     f.outfit = {**f.outfit, '_'+'x': 'none'} if False else f.outfit
     f.parts = []              # force a redress with the extra garments
     f.level = 'x'
-    f.dress({k: v for k, v in f.outfit.items() if k != 'eyes'} | {'eyes': values.get('eyes', 'brown')}, None)
+    f.dress({k: v for k, v in f.outfit.items() if k != 'eyes'} | {'eyes': values.get('eyes', 'brown')}, values.get('level'))
     return f
 
 # pose parameters: name -> number of dof (axis-angle in the parent frame)
@@ -400,3 +400,47 @@ class TallBoots(wardrobe.Recipe):
         a, w, o = _bind_points(body, self.shape, P2)
         print('boots stretched x%.2f above %.2f m: top %.3f -> %.3f m' % (k, self.pivot, own, P2[:, 1].max()))
         return [_replace(g, anchors=a, weights=w, offsets=o, texture=None, colour=(0.1, 0.1, 0.1))]
+
+# -- closing the holes in a scanned shell ---------------------------------------------------------------
+from collections import defaultdict as _dd
+
+def weld(P, T, tolerance=1e-4):
+    """The mesh with vertices at one position merged: positions (the mean of each group) and triangles."""
+    key = np.round(np.asarray(P, float) / tolerance).astype(np.int64)
+    _, node = np.unique(key, axis=0, return_inverse=True); node = node.ravel()
+    Pn = np.zeros((node.max() + 1, 3)); cnt = np.zeros(node.max() + 1); np.add.at(Pn, node, P); np.add.at(cnt, node, 1)
+    return Pn / cnt[:, None], node[T], node
+
+def fill_small_holes(P, T, max_perimeter=0.3):
+    """``P``, ``T`` with every closed boundary loop shorter than ``max_perimeter`` closed by a fan of triangles to its centre."""
+    directed = set(); edges = _dd(int)
+    for t in T:
+        for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
+            directed.add((a, b)); edges[(min(a, b), max(a, b))] += 1
+    boundary = [e for e, c in edges.items() if c == 1]
+    adj = _dd(list)
+    for a, b in boundary: adj[a].append(b); adj[b].append(a)
+    seen = set(); newP = [P]; newT = [T]; count = len(P); filled = 0
+    for s in list(adj):
+        if s in seen: continue
+        comp = []; stack = [s]; seen.add(s)
+        while stack:
+            v = stack.pop(); comp.append(v)
+            for u in adj[v]:
+                if u not in seen: seen.add(u); stack.append(u)
+        if len(comp) < 3 or any(len(adj[v]) != 2 for v in comp): continue
+        loop = [comp[0]]; prev = None
+        while True:                                                  # walk the loop in order
+            nxt = [u for u in adj[loop[-1]] if u != prev]
+            if not nxt or nxt[0] == loop[0]: break
+            prev = loop[-1]; loop.append(nxt[0])
+            if len(loop) > len(comp): break
+        if len(loop) != len(comp): continue
+        ring = P[loop]; perimeter = np.linalg.norm(ring - np.roll(ring, -1, axis=0), axis=1).sum()
+        if perimeter > max_perimeter: continue
+        centre = ring.mean(0); tris = []
+        for i in range(len(loop)):
+            a, b = loop[i], loop[(i + 1) % len(loop)]
+            tris.append((b, a, count) if (a, b) in directed else (a, b, count))
+        newP.append(centre[None]); newT.append(np.array(tris, np.int64)); count += 1; filled += 1
+    return np.concatenate(newP), np.concatenate(newT), filled

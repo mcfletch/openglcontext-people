@@ -27,7 +27,7 @@ def inside_fraction(P, bp, bn, T):
         dist, idx = cKDTree(bp).query(Q); out.append((((Q - bp[idx]) * bn[idx]).sum(1) < 0.004).mean())
     return out
 
-def build(xpath, extra=None, hair='plait_red', clearance=0.010, texture=None, verbose=True, rear=None, boots=0.44):
+def build(xpath, extra=None, hair='plait_red', clearance=0.010, texture=None, verbose=True, rear=None, boots=0.44, decimate=None, retopo=None, level=None, braid_step=8, braid_sides=8, fill_holes=0.3):
     x = np.load(xpath); macros, details = shape_of(x)
     m = ScanFit(); m.shape(x)
     Cn = unpose(m, x)                                           # the scan, in the frame of the body ScanFit fitted
@@ -42,21 +42,44 @@ def build(xpath, extra=None, hair='plait_red', clearance=0.010, texture=None, ve
     names = list(f0.rig.names)
     body0 = next(p for p in f0.parts if p.name == 'body')
     bp, bn = body0.rest_positions.astype(float), body0.rest_normals.astype(float)
+    if retopo:                                                  # outer shell only, decimated on its geometry, unwrapped afresh
+        import xatlas
+        from opengl_decimate import simplify, SimplifyOptions
+        body_ = next(p for p in f0.parts if p.name == 'body'); bpos, bnrm = body_.rest_positions.astype(float), body_.rest_normals.astype(float)
+        fn = np.cross(Cn[T_[:, 1]] - Cn[T_[:, 0]], Cn[T_[:, 2]] - Cn[T_[:, 0]]); cen = Cn[T_].mean(1)
+        away = cen - bpos[cKDTree(bpos).query(cen)[1]]
+        outer = (fn * away).sum(1) > 0
+        if verbose: print('scan outer shell: %d of %d triangles face away from the body' % (outer.sum(), len(outer)))
+        To = T_[outer]; used = np.unique(To); rm = -np.ones(len(Cn), np.int64); rm[used] = np.arange(len(used)); To = rm[To]; Po = Cn[used]
+        Po, To, _ = lib.weld(Po, To)
+        if fill_holes:
+            Po, To, filled = lib.fill_small_holes(Po, To, fill_holes)
+            if verbose: print('scan holes closed: %d loops under %.2f m' % (filled, fill_holes))
+        r = simplify({'POSITION': Po.astype(np.float32)}, To.astype(np.uint32).ravel(), SimplifyOptions(target_count=int(retopo), weld_tolerance=1e-5))
+        Pd = r.attributes['POSITION'].astype(np.float64); Td = r.indices.reshape(-1, 3).astype(np.uint32)
+        vmap, Ti, uvs = xatlas.parametrize(Pd.astype(np.float32), Td)
+        Cn = Pd[vmap]; T_ = Ti.astype(np.int64); UV_ = np.column_stack([uvs[:, 0], 1.0 - uvs[:, 1]]).astype(np.float32)
+        if verbose: print('scan retopologised: %d triangles, %d vertices (deviation %.4f m), %d atlas vertices' % (len(T_), len(Pd), r.error, len(Cn)))
+    elif decimate:                                              # fewer triangles, the UV charts kept
+        from opengl_decimate import simplify, SimplifyOptions
+        r = simplify({'POSITION': Cn.astype(np.float32), 'TEXCOORD_0': UV_.astype(np.float32)}, T_.astype(np.uint32).ravel(), SimplifyOptions(target_ratio=decimate))
+        Cn = r.attributes['POSITION'].astype(float); UV_ = r.attributes['TEXCOORD_0'].astype(np.float32); T_ = r.indices.reshape(-1, 3).astype(np.int64)
+        if verbose: print('scan decimated: %d triangles, %d vertices, deviation %.4f m' % (len(T_), len(Cn), r.error))
     Cn, arm_shares = lib.snap_sleeves(names, f0.heads, Cn)
     for k in range(4): Cn, need = lib.push_out(Cn, T_, bp, bn, clearance=clearance, reach=0.10)
     if verbose: print('inside after push-out: vertices %.3f triangles %.3f' % tuple(inside_fraction(Cn, bp, bn, T_)))
     holds = lib.scan_holds(names, f0.heads, Cn, arm_shares)
     uv = np.column_stack([UV_[:, 0], 1.0 - UV_[:, 1]]).astype(np.float32)
-    wardrobe.RECIPES['xplaced'] = lib.PlacedByPart(positions=Cn, triangles=T_, texcoords=uv, image=texture or IMG, holds=holds, shape=f0.positions.copy())
+    wardrobe.RECIPES['xplaced'] = lib.PlacedByPart(positions=Cn, triangles=T_, texcoords=uv, image=(None if retopo else (texture or IMG)), holds=holds, shape=f0.positions.copy())
     nrm = lib.oriented_vertex_normals(Cn, T_, bp)
     if rear is not None:
         import hair_pipeline
-        V, tris, uv_b, tex_b = hair_pipeline.braid_mesh(f0, Cn, T_, rear)
+        V, tris, uv_b, tex_b = hair_pipeline.braid_mesh(f0, Cn, T_, rear, sides=braid_sides, ring_step=braid_step)
         wardrobe.RECIPES['xbraid'] = lib.PlacedByPart(positions=V, triangles=tris, texcoords=uv_b, image=tex_b, holds=None, shape=f0.positions.copy(), slot='hair', name='braid')
         hair = 'xbraid'
     wardrobe.RECIPES['xhair'] = lib.HairOverCloth(shell=Cn, shell_normals=nrm, shape=f0.positions.copy())
     if boots: wardrobe.RECIPES['xboots'] = lib.TallBoots(top=boots, shape=f0.positions.copy())
-    f = make(dict(SPEC, over='xplaced', hair='xhair' if hair == 'plait_red' else hair, eyes=EYES, **({'shoes': 'xboots'} if boots else {}))); f.reshape(macros, details)
+    f = make(dict(SPEC, over='xplaced', hair='xhair' if hair == 'plait_red' else hair, eyes=EYES, level=level, **({'shoes': 'xboots'} if boots else {}))); f.reshape(macros, details)
     smooth_normals(f)
     return f, Cn, (macros, details)
 

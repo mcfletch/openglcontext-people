@@ -27,11 +27,47 @@ def labels():
         out[:, x0:x0 + 608] = lab
     return out
 
+CAM_ADJUST = {'front': (1.0, 0.0, 0.0), 'back': (1.0, 0.0, 0.0)}      # scale multiplier, dx, dy in pixels, per view
+
 def camera(view, scale, ground):
-    cx = SCALE_CX[view]; sgn = 1.0 if view == 'front' else -1.0
+    m, dx, dy = CAM_ADJUST[view]
+    cx = SCALE_CX[view] + dx; sgn = 1.0 if view == 'front' else -1.0; scale = scale * m; ground = ground + dy
     def project(P): return np.stack([cx + scale * sgn * P[:, 0], ground - scale * P[:, 1]], 1)
     def depth(P): return sgn * P[:, 2]
     return project, depth, sgn
+
+def silhouette(f, view, scale, ground, adjust):
+    """The figure's filled silhouette in ``view`` under a camera adjustment, as a boolean image."""
+    m, dx, dy = adjust; cx = SCALE_CX[view] + dx; sgn = 1.0 if view == 'front' else -1.0; sc = scale * m; gr = ground + dy
+    img = Image.new('L', (W, H), 0); d = ImageDraw.Draw(img)
+    for p in f.parts:
+        P = p.rest_positions.astype(float); q = np.stack([cx + sc * sgn * P[:, 0], gr - sc * P[:, 1]], 1)
+        for t in p.triangles: d.polygon([tuple(q[i]) for i in t], fill=255)
+    return np.asarray(img) > 0
+
+def refine_cameras(f, verbose=True):
+    """Per view, the scale multiplier and offset that best overlap the figure's silhouette with the photo's."""
+    lab = labels(); scale, ground = figure_scale(f)
+    for view, sl in (('front', slice(0, 608)), ('back', slice(608, 1216))):
+        fg = np.zeros((H, W), bool); fg[:, sl] = lab[:, sl] > 0
+        # swords and belts stand out of the figure; compare against the body and cloth only
+        def iou(adj):
+            s = silhouette(f, view, scale, ground, adj); s2 = np.zeros_like(s); s2[:, sl] = s[:, sl]
+            return (s2 & fg).sum() / max((s2 | fg).sum(), 1)
+        best = (1.0, 0.0, 0.0); best_v = iou(best)
+        for step_s, step_p in ((0.02, 8), (0.01, 4), (0.005, 2), (0.0025, 1)):
+            improved = True
+            while improved:
+                improved = False
+                for ds in (-step_s, 0, step_s):
+                    for dx in (-step_p, 0, step_p):
+                        for dy in (-step_p, 0, step_p):
+                            cand = (best[0] + ds, best[1] + dx, best[2] + dy)
+                            if cand == best: continue
+                            v = iou(cand)
+                            if v > best_v + 1e-5: best, best_v, improved = cand, v, True
+        CAM_ADJUST[view] = best
+        if verbose: print('camera %s: scale x%.3f dx %.0f dy %.0f  silhouette IoU %.3f' % ((view,) + best + (best_v,)))
 
 def figure_scale(f, top_px=22, ground_px=812):
     top = max(p.rest_positions[:, 1].max() for p in f.parts if p.name == 'body' or p.name.startswith('hair'))
@@ -142,7 +178,7 @@ def bake_texture(f, name):
     acc, wsum, tri_map, (vacc, vw, bpart) = bake_part(f, name)
     vcol = diffuse_vertex_colours(bpart, vacc, vw)
     base = part.garment.texture if part.garment.texture is not None else Image.new('RGB', (64, 64), (30, 30, 30))
-    tex, w = compose(acc, wsum, tri_map, base, vcol, bpart)
+    tex, w = compose(acc, wsum, tri_map, base, vcol, bpart, detail=0.2 if part.garment.texture is not None else 0.0)
     return tex, w, vcol, part
 
 if __name__ == '__main__':
@@ -150,7 +186,9 @@ if __name__ == '__main__':
     from PIL import Image as _I
     from dataclasses import replace
     from opengl_people.export import export_glb
-    f, Cn, (macros, details) = build_figure(sys.argv[1], rear=_I.open('rear_2.png').convert('RGB'))
+    pass
+    f, Cn, (macros, details) = build_figure(sys.argv[1], rear=_I.open('rear_2.png').convert('RGB'), decimate=float(os.environ['DECIMATE']) if os.environ.get('DECIMATE') else None, retopo=int(os.environ['RETOPO']) if os.environ.get('RETOPO') else None, level=os.environ.get('LEVEL') or None, braid_step=int(os.environ.get('BRAID_STEP', 8)), braid_sides=int(os.environ.get('BRAID_SIDES', 8)))
+    if os.environ.get('REFINE', '1') == '1': refine_cameras(f)
     baked = {}
     for name in ('scanned', 'madmanny_tight_leather_boots'):
         if not any(p.name == name for p in f.parts): continue
@@ -166,4 +204,5 @@ if __name__ == '__main__':
     skin = _b.scalp(f, skin, _b.hair_colour())
     import hair_pipeline
     skin = hair_pipeline.paint_head_hair(f, skin, _I.open('rear_2.png').convert('RGB'), portrait, lm_p, lm_m, info)
+    print('triangles by part:', {p.name: len(p.triangles) for p in f.parts}, 'total', sum(len(p.triangles) for p in f.parts))
     open(sys.argv[2] + '.glb', 'wb').write(export_glb(f, skin, clips=['Idle_Loop', 'Walk_Loop'])); print('wrote', sys.argv[2])
