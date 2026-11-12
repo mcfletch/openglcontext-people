@@ -189,6 +189,7 @@ if __name__ == '__main__':
     from opengl_people.export import export_glb
     pass
     import json
+    if char.get('sculpt'): lib.load_face_sculpt()
     face_extra = json.load(open('face_sliders.json')) if os.environ.get('FACE', '1') == '1' else None
     f, Cn, (macros, details) = build_figure(sys.argv[1], extra=face_extra, rear=(_I.open(char.get('rear')).convert('RGB') if char.get('braid') else None), decimate=float(os.environ['DECIMATE']) if os.environ.get('DECIMATE') else None, retopo=int(os.environ['RETOPO']) if os.environ.get('RETOPO') else None, level=os.environ.get('LEVEL') or None, braid_step=int(os.environ.get('BRAID_STEP', 8)), braid_sides=int(os.environ.get('BRAID_SIDES', 8)))
     import views as _views

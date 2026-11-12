@@ -58,6 +58,9 @@ garments from an image-to-3D scan, every texture projected from the images. The 
   bands on dark neutral cloth down to a leather albedo before projection; the effect on the woman is small.
 - A normal map from the portrait's shading on the face (`face_relief`, off) turns the nose and eye sockets into dark
   smudges: the portrait's shading is not height.
+- A depth sculpt of the face from the portrait's landmark relief (`sculpt`, off; `facefit.py sculpt` writes
+  `face_disp.npz`, added to the shaped mesh) moves the landmarks by 5 mm rms, 1.3 cm at most: the nose and cheeks gain
+  definition and the mouth gap widens. No clear gain.
 - The face geometry is MakeHuman's; the likeness is in the features, not the bone structure.
 - The scan's edges at hems and sides are as the scan has them after cleaning; large missing areas are not rebuilt.
 - One character; the segmentation prompts and classes are written for this outfit.

@@ -120,6 +120,46 @@ def fit_face(xpath='aligned5.npy', portrait_path=None, verbose=True):
     f0.reshape(macros, details)
     return sliders(theta)
 
-if __name__ == '__main__':
+if __name__ == '__main__' and 'sculpt' not in sys.argv:
     out = fit_face()
     json.dump(out, open('face_sliders.json', 'w'), indent=1)
+
+def sculpt_depth(xpath='aligned5.npy', portrait_path=None, limit=0.014, amount=1.0):
+    """A depth displacement of the face from the portrait's landmark relief, saved as ``face_disp.npz`` on base-mesh vertices."""
+    from scipy.interpolate import RBFInterpolator
+    from scipy import ndimage as ndi
+    portrait_path = portrait_path or char.get('portrait')
+    x = np.load(xpath); macros, details = shape_of(x)
+    details = {**details, **json.load(open('face_sliders.json'))}
+    lib.FACE_DISP['idx'] = None
+    f0 = make(dict(SPEC, hair='none', eyes=EYES)); f0.reshape(macros, details)
+    body = next(p for p in f0.parts if p.name == 'body')
+    skin = skin_of(f0, macros, face_pipeline.portrait_colour(portrait_path))
+    img, info = headrender.render_head(f0, {'body': skin}); info['body_index'] = [i for i, p in enumerate(f0.parts) if p.name == 'body'][0]
+    img.save('sculpt_head.png')
+    lms = face_pipeline.landmarks(portrait_path, 'sculpt_head.png'); lm_p, lm_m = lms[portrait_path], lms['sculpt_head.png']
+    keep, verts, bary = attach(body, info, lm_m)
+    P = body.rest_positions.astype(float); L = (P[verts] * bary[:, :, None]).sum(1)
+    zp = np.array([lm_p[i][2] for i in keep]); xp = np.array([lm_p[i][0] for i in keep])
+    pos = {int(i): k for k, i in enumerate(keep)}
+    k_scale = abs(L[pos[454], 0] - L[pos[234], 0]) / abs(xp[pos[454]] - xp[pos[234]])           # metres per portrait pixel
+    target = -zp * k_scale                                                                      # nearer the camera is larger z
+    dz = target - L[:, 2]; dz -= np.median(dz)
+    interior = np.array([i not in facebake.OVAL for i in keep]); dz = np.clip(dz * amount, -limit, limit)
+    print('landmark depth error before: rms %.4f m, after the sculpt it will be ~0 at the landmarks' % np.sqrt((dz[interior] ** 2).mean()))
+    # the field over the head's front vertices, fading to nothing at the face oval
+    top = P[:, 1].max(); head = (P[:, 1] > top - 0.27) & (body.rest_normals[:, 2] > -0.2)
+    rbf = RBFInterpolator(L[:, :2], dz, kernel='thin_plate_spline', smoothing=2e-6, neighbors=40)
+    field = np.zeros(len(P)); field[head] = rbf(P[head, :2])
+    W, H = info['size']; sc = info['scale']; cx, cy = info['centre']
+    oval = np.array([lm_m[i][:2] for i in facebake.OVAL]); inside = facebake.polygon_mask(oval, (W, H)); depth_in = ndi.distance_transform_edt(inside)
+    q = np.stack([W / 2 + sc * (P[:, 0] - cx), H / 2 - sc * (P[:, 1] - cy)], 1); qi = np.clip(np.round(q).astype(int), 0, [W - 1, H - 1])
+    fade = np.clip(depth_in[qi[:, 1], qi[:, 0]] / 25.0, 0, 1) * (P[:, 2] > np.median(P[head, 2]) - 0.02)
+    disp = np.zeros(len(P)); disp[head] = (field * fade)[head]
+    sel = np.nonzero(np.abs(disp) > 2e-4)[0]
+    src = body.mesh.source
+    np.savez('face_disp.npz', idx=src[sel].astype(np.int64), vec=np.c_[np.zeros(len(sel)), np.zeros(len(sel)), disp[sel]])
+    print('sculpt: %d head vertices displaced, max %.4f m' % (len(sel), np.abs(disp[sel]).max()))
+
+if __name__ == '__main__' and 'sculpt' in sys.argv:
+    sculpt_depth()

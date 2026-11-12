@@ -508,3 +508,19 @@ def orient_triangles(P, T, body_pos):
     flip = (fn * away).sum(1) < 0
     T[flip] = T[flip][:, [0, 2, 1]]
     return T, int(flip.sum())
+
+# -- a fixed displacement added to the shaped base mesh (the face sculpt) ---------------------------------------------
+from opengl_people.bodyshape import Shaper as _Shaper
+FACE_DISP = {'idx': None, 'vec': None}
+_shape_without_sculpt = _Shaper.shape
+
+def _shape_with_sculpt(self, macros, details=None):
+    p = _shape_without_sculpt(self, macros, details)
+    if FACE_DISP['idx'] is not None: p[FACE_DISP['idx']] += FACE_DISP['vec']
+    return p
+_Shaper.shape = _shape_with_sculpt
+
+def load_face_sculpt(path='face_disp.npz'):
+    import os
+    if os.path.exists(path):
+        d = np.load(path); FACE_DISP['idx'], FACE_DISP['vec'] = d['idx'], d['vec']
