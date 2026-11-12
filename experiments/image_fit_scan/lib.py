@@ -337,3 +337,47 @@ def cover_skin(skin, part, weight, colour):
     _, (iy, ix) = ndi.distance_transform_edt(~covered, return_indices=True)
     img = img[iy, ix]
     return _Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), 'RGB')
+
+# -- hair laid over the scanned clothes -----------------------------------------------------------------
+from opengl_people.hair import build_style as _build_style
+from opengl_people.tailoring import bind_points as _bind_points
+
+def oriented_vertex_normals(P, T, body_pos):
+    """Area-weighted vertex normals of the shell, each turned to face away from the body."""
+    fn = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]); N = np.zeros_like(P)
+    for k in range(3): np.add.at(N, T[:, k], fn)
+    N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
+    away = P - body_pos[_KD(body_pos).query(P)[1]]
+    return np.where(((N * away).sum(1) < 0)[:, None], -N, N)
+
+@dataclass(frozen=True)
+class HairOverCloth(wardrobe.Recipe):
+    """A hair style built for the head, fitted to the shaped body and then pushed outside a shell worn over it."""
+    style: str = 'plait'
+    colour: str = 'red'
+    shell: object = None
+    shell_normals: object = None
+    shape: object = None
+    clearance: float = 0.012
+    reach: float = 0.15
+    slot: str = 'hair'
+    def build(self, pack, neutral, level=None, body=None, under=()):
+        g = _build_style(self.style, self.colour, body, neutral)
+        P = g.fit(self.shape).astype(float)
+        tree = _KD(self.shell); dist, idx = tree.query(P)
+        signed = ((P - self.shell[idx]) * self.shell_normals[idx]).sum(1)
+        need = np.where((dist < self.reach) & (signed < self.clearance), self.clearance - signed, 0.0)
+        P2 = P + need[:, None] * self.shell_normals[idx]
+        a, w, o = _bind_points(body, self.shape, P2)
+        print('hair vertices pushed outside the cloth: %d of %d, up to %.3f m' % ((need > 0).sum(), len(P), need.max()))
+        return [_replace(g, anchors=a, weights=w, offsets=o)]
+
+def welded_normals(P, T, tolerance=1e-4):
+    """Vertex normals where vertices at one position (the copies along UV seams) share one normal."""
+    key = np.round(np.asarray(P, float) / tolerance).astype(np.int64)
+    _, node = np.unique(key, axis=0, return_inverse=True); node = node.ravel()
+    fn = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]])          # area weighted
+    acc = np.zeros((node.max() + 1, 3))
+    for k in range(3): np.add.at(acc, node[T[:, k]], fn)
+    acc /= np.maximum(np.linalg.norm(acc, axis=1, keepdims=True), 1e-12)
+    return acc[node].astype(np.float32)

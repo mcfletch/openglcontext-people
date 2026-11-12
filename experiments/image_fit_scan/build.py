@@ -14,6 +14,11 @@ def shape_of(x, extra=None):
     details.update(extra or {})
     return macros, details
 
+def smooth_normals(f):
+    """The scan's normals welded across its UV seams, as the scan's vertices are laid out."""
+    part = next(p for p in f.parts if p.name == 'scanned')
+    part.rest_normals = lib.welded_normals(part.rest_positions.astype(float), part.triangles)
+
 def inside_fraction(P, bp, bn):
     out = []
     for Q in (P, P[T].mean(1)):
@@ -35,7 +40,10 @@ def build(xpath, extra=None, hair='plait_red', clearance=0.010, texture=None, ve
     holds = lib.scan_holds(names, f0.heads, Cn, arm_shares)
     uv = np.column_stack([UV[:, 0], 1.0 - UV[:, 1]]).astype(np.float32)
     wardrobe.RECIPES['xplaced'] = lib.PlacedByPart(positions=Cn, triangles=T, texcoords=uv, image=texture or IMG, holds=holds, shape=f0.positions.copy())
-    f = make(dict(SPEC, over='xplaced', hair=hair)); f.reshape(macros, details)
+    nrm = lib.oriented_vertex_normals(Cn, T, bp)
+    wardrobe.RECIPES['xhair'] = lib.HairOverCloth(shell=Cn, shell_normals=nrm, shape=f0.positions.copy())
+    f = make(dict(SPEC, over='xplaced', hair='xhair' if hair == 'plait_red' else hair)); f.reshape(macros, details)
+    smooth_normals(f)
     return f, Cn, (macros, details)
 
 def skin_of(f, macros):
@@ -44,7 +52,29 @@ def skin_of(f, macros):
     colour = tuple(np.median(photo[cy], axis=0) / 255.0)
     return tint(skin_for(f, {'age': macros.age, 'weight': macros.weight, 'muscle': macros.muscle, 'height': macros.height, 'proportions': macros.proportions, 'gender': 0.0, 'african': 0.0, 'asian': 0.0, 'caucasian': 1.0}), colour)
 
-def cover(f, skin, Cn, texture=None):
+def hair_colour():
+    """The median colour of the photo's hair pixels (back view, where most of the hair shows)."""
+    photo = np.array(Image.open('back.png').convert('RGB')); seg = np.array(Image.open('s_back_1.png').convert('RGB')).astype(float)
+    m = np.linalg.norm(seg - np.array([110, 75, 20]), axis=2) < 50
+    px = photo[m]; px = px[px.max(1) > 60]
+    return np.median(px, axis=0)
+
+def scalp(f, skin, colour, below=0.05, back=0.075, feather=0.012):
+    """``skin`` with the scalp painted the hair's colour: the top of the head above the brow line and the back of it."""
+    body = next(p for p in f.parts if p.name == 'body')
+    names = list(f.rig.names); head_bones = [i for i, n in enumerate(names) if n.lower() in ('head', 'neck', 'jaw') or 'head' in n.lower()]
+    hw = np.zeros(len(body.rest_positions))
+    for k in range(body.bones.shape[1]): hw += body.weights[:, k] * np.isin(body.bones[:, k], head_bones)
+    eyes = [p for p in f.parts if p.name == 'low-poly' or p.garment.slot == 'eyes']
+    E = np.concatenate([p.rest_positions for p in eyes]).mean(0) if eyes else None
+    P = body.rest_positions.astype(float)
+    s = lambda v, w: np.clip(v / w + 0.5, 0, 1)
+    top = s(P[:, 1] - (E[1] + below), feather)                                  # above the brow line
+    rear = s((E[2] - back) - P[:, 2], feather) * s(P[:, 1] - (E[1] - 0.10), feather)         # behind the ears
+    w = np.clip(np.maximum(top, rear), 0, 1) * np.clip(hw * 2 - 0.5, 0, 1)
+    return lib.cover_skin(skin, body, w, np.tile(colour, (len(P), 1)))
+
+def cover(f, skin, Cn, texture=None, vcol=None):
     """The body's texture under the clothes takes the clothes' colour; only the head, neck, hands and the chest near the
     neckline stay skin."""
     texture = texture or IMG
@@ -58,7 +88,8 @@ def cover(f, skin, Cn, texture=None):
     px = np.clip((UV[:, 0] * texture.width).astype(int), 0, texture.width - 1); py = np.clip((UV[:, 1] * texture.height).astype(int), 0, texture.height - 1)
     near = np.clip((0.05 - dist) / 0.02, 0.0, 1.0)
     weight = np.clip(np.maximum(near, 1.0 - skin_w * 2.0) , 0.0, 1.0) * (1.0 - np.clip(skin_w * 2.0, 0, 1))
-    return lib.cover_skin(skin, body, weight, blur[py, px][idx])
+    colour = vcol[idx] if vcol is not None else blur[py, px][idx]
+    return lib.cover_skin(skin, body, weight, colour)
 
 if __name__ == '__main__':
     xpath, out = sys.argv[1], sys.argv[2]

@@ -5,6 +5,7 @@ from scipy import ndimage as ndi
 import lib
 
 W, H = 1216, 832
+TOLERANCE = 0.02
 PHOTO = np.asarray(Image.open('easy.png').convert('RGB'), np.float32)
 SCALE_CX = {'front': 304.0, 'back': 912.0}
 
@@ -56,7 +57,7 @@ def zbuffer(parts, project, depth):
             sub = Z[ya:yb + 1, xa:xb + 1]; upd = inside & (zz > sub); sub[upd] = zz[upd]
     return Z
 
-def bake_part(f, part_name, T=2048, allowed=(3,), base=None, min_facing=0.1):
+def bake_part(f, part_name, T=2048, allowed=(3,), base=None, min_facing=0.1, tolerance=TOLERANCE):
     lab = labels(); scale, ground = figure_scale(f)
     parts = [p for p in f.parts if p.name != 'low-poly']
     part = next(p for p in parts if p.name == part_name)
@@ -67,19 +68,22 @@ def bake_part(f, part_name, T=2048, allowed=(3,), base=None, min_facing=0.1):
     e2 = part.rest_positions[part.triangles[:, 2]] - part.rest_positions[part.triangles[:, 0]]
     nrm = np.cross(e1, e2); nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-12)
     acc = np.zeros((T, T, 3), np.float32); wsum = np.zeros((T, T), np.float32)
+    vacc = np.zeros((len(part.rest_positions), 3)); vw = np.zeros(len(part.rest_positions))
     for view in ('front', 'back'):
         project, depth, sgn = camera(view, scale, ground)
         Z = zbuffer(parts, project, depth)
         pos = project(Pw); px = np.clip(np.round(pos[:, 0]).astype(int), 0, W - 1); py = np.clip(np.round(pos[:, 1]).astype(int), 0, H - 1)
-        zt = depth(Pw); seen = zt >= Z[py, px] - 0.006
+        zt = depth(Pw); seen = zt >= Z[py, px] - tolerance
         d = np.array([0, 0, sgn]); facing = np.abs(nrm[tri] @ d)
         ok_label = np.zeros(len(tri), bool)
         for c in allowed: ok_label |= ndi.binary_erosion(lab == c, iterations=3)[py, px]
         ok = seen & ok_label & (facing > min_facing)
         col = lib_bilinear(PHOTO, pos[ok]); w = (facing[ok] ** 2).astype(np.float32)
         np.add.at(acc, (ys[ok], xs[ok]), col * w[:, None]); np.add.at(wsum, (ys[ok], xs[ok]), w)
+        for k in range(3):
+            np.add.at(vacc, tt[ok][:, k], col * (w * bc[ok][:, k])[:, None]); np.add.at(vw, tt[ok][:, k], w * bc[ok][:, k])
         print(view, 'texels seen: %.0f%%' % (100 * (wsum > 0).sum() / len(tri) if False else 100 * ok.mean()), flush=True)
-    return acc, wsum, tri_map
+    return acc, wsum, tri_map, (vacc, vw, part)
 
 def lib_bilinear(img, xy):
     x = np.clip(xy[:, 0] - 0.5, 0, img.shape[1] - 1.001); y = np.clip(xy[:, 1] - 0.5, 0, img.shape[0] - 1.001)
@@ -87,32 +91,53 @@ def lib_bilinear(img, xy):
 
 FILL_SIGMA = 14.0
 
-def compose(acc, wsum, tri_map, base, saturate=0.35, detail=0.5):
-    """The photo where views saw the texel; elsewhere the photo's nearest colours with the scan texture's fine detail on top."""
+def diffuse_vertex_colours(part, vacc, vw, iterations=400):
+    """Colour per vertex: the photo's where seen, elsewhere diffused over the mesh (vertices at one position are one node)."""
+    import scipy.sparse as sp
+    P = part.rest_positions.astype(float); T = part.triangles
+    key = np.round(P / 1e-4).astype(np.int64); _, node = np.unique(key, axis=0, return_inverse=True); node = node.ravel(); n = node.max() + 1
+    colour = np.zeros((n, 3)); weight = np.zeros(n)
+    np.add.at(colour, node, vacc); np.add.at(weight, node, vw)
+    known = weight > 1e-6; colour[known] /= weight[known][:, None]
+    e = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]); a, b = node[e[:, 0]], node[e[:, 1]]
+    A = sp.coo_matrix((np.ones(len(a)), (a, b)), shape=(n, n)); A = (A + A.T).tocsr(); A.data[:] = 1.0
+    deg = np.asarray(A.sum(1)).ravel()
+    c = colour.copy(); c[~known] = colour[known].mean(0)
+    for _ in range(iterations):
+        c = (A @ c) / np.maximum(deg, 1)[:, None]; c[known] = colour[known]
+    print('vertex nodes %d, seen %.0f%%' % (n, 100 * known.mean()))
+    return c[node]
+
+def compose(acc, wsum, tri_map, base, vcol, part, saturate=0.35, detail=0.2):
+    """The photo where views saw the texel; elsewhere the surface-diffused colour with the scan texture's fine detail on top."""
     T = acc.shape[0]
     seen = wsum > 0
     photo = np.where(seen[:, :, None], acc / np.maximum(wsum, 1e-9)[:, :, None], 0)
-    sm = ndi.gaussian_filter(seen.astype(np.float32), FILL_SIGMA)
-    filled = np.stack([ndi.gaussian_filter(photo[:, :, k], FILL_SIGMA) for k in range(3)], 2) / np.maximum(sm, 1e-4)[:, :, None]
-    _, (iy, ix) = ndi.distance_transform_edt(sm < 0.02, return_indices=True)    # beyond the blur's reach, the nearest value
-    filled = filled[iy, ix]
+    ys, xs = np.nonzero(tri_map >= 0); tri = tri_map[ys, xs]
+    # bary of every texel is needed again: recompute from the raster
+    _, bary = lib.uv_raster(part.mesh.texcoords.astype(np.float64), part.triangles, T)
+    bc = bary[ys, xs]; corners = part.triangles[tri]
+    interp = np.zeros((T, T, 3), np.float32); interp[ys, xs] = (vcol[corners] * bc[:, :, None]).sum(1)
+    covered = tri_map >= 0
+    _, (iy, ix) = ndi.distance_transform_edt(~covered, return_indices=True); interp = interp[iy, ix]          # the gutter
     b = np.asarray(base.resize((T, T), Image.LANCZOS).convert('RGB'), np.float32)
     fine = b - np.stack([ndi.gaussian_filter(b[:, :, k], 5.0) for k in range(3)], 2)
     w = ndi.gaussian_filter(np.clip(wsum / saturate, 0, 1), 1.0) * seen
-    out = w[:, :, None] * photo + (1 - w[:, :, None]) * (filled + detail * fine)
+    out = w[:, :, None] * photo + (1 - w[:, :, None]) * (interp + detail * fine)
     return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), 'RGB'), w
 
 if __name__ == '__main__':
     from build import build as build_figure
     f, Cn, (macros, details) = build_figure(sys.argv[1])
     part = next(p for p in f.parts if p.name == 'scanned')
-    t0 = time.time(); acc, wsum, tri_map = bake_part(f, 'scanned'); print('baked in %.0fs' % (time.time() - t0))
-    tex, w = compose(acc, wsum, tri_map, part.garment.texture)
+    t0 = time.time(); acc, wsum, tri_map, (vacc, vw, bpart) = bake_part(f, 'scanned'); print('baked in %.0fs' % (time.time() - t0))
+    vcol = diffuse_vertex_colours(bpart, vacc, vw)
+    tex, w = compose(acc, wsum, tri_map, part.garment.texture, vcol, bpart)
     tex.save(sys.argv[2] + '_cloth.png'); print('photo share of layout: %.0f%%' % (100 * (w[tri_map >= 0] > 0.5).mean()))
     Image.fromarray((w * 255).astype(np.uint8)).save(sys.argv[2] + '_weight.png')
     from dataclasses import replace
     from opengl_people.export import export_glb
     part.garment = replace(part.garment, texture=tex)
     import build as _b
-    skin = _b.cover(f, _b.skin_of(f, macros), Cn, tex)
+    skin = _b.scalp(f, _b.cover(f, _b.skin_of(f, macros), Cn, tex, vcol), _b.hair_colour())
     open(sys.argv[2] + '.glb', 'wb').write(export_glb(f, skin, clips=['Idle_Loop', 'Walk_Loop'])); print('wrote', sys.argv[2])
