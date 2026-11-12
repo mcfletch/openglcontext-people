@@ -197,3 +197,29 @@ if __name__ == '__main__':
     open(out + '.glb', 'wb').write(export_glb(f, skin, clips=['Idle_Loop', 'Walk_Loop'])); print('wrote', out)
     if len(sys.argv) > 3:
         import overlay; overlay.overlay(f, np.asarray(Image.open('easy.png').convert('RGB')), sys.argv[3])
+
+IRIS_CENTRES = ((300, 720), (722, 300))      # the two irises in the pack's eye picture
+IRIS_RADIUS = 118
+
+def iris_colour(portrait, lm):
+    """Median colour of the portrait's irises (landmarks 468 and 473 are the centres, 469-472 and 474-477 the rims)."""
+    a = np.asarray(portrait.convert('RGB'), np.float32); cols = []
+    for c, rim in ((468, range(469, 473)), (473, range(474, 478))):
+        centre = np.array(lm[c][:2]); r = np.mean([np.linalg.norm(np.array(lm[i][:2]) - centre) for i in rim])
+        yy, xx = np.mgrid[0:a.shape[0], 0:a.shape[1]]; m = (xx - centre[0]) ** 2 + (yy - centre[1]) ** 2 < (0.75 * r) ** 2
+        px = a[m]; lum = px @ np.array([0.3, 0.59, 0.11]); px = px[(lum > 45) & (lum < 215)]
+        if len(px): cols.append(np.median(px, axis=0))
+    return np.mean(cols, axis=0)
+
+def recolour_eyes(f, target):
+    """The eye picture with its irises in ``target`` (RGB 0-255), keeping the picture's own fibre detail."""
+    eye = next(p for p in f.parts if p.name == 'low-poly'); g = eye.garment
+    a = np.asarray(g.texture.convert('RGB'), np.float32).copy(); lum = a @ np.array([0.3, 0.59, 0.11], np.float32)
+    yy, xx = np.mgrid[0:a.shape[0], 0:a.shape[1]]
+    for cx, cy in IRIS_CENTRES:
+        d = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2); disc = (d < IRIS_RADIUS) & (lum > 55)
+        mean = lum[disc].mean(); edge = np.clip((IRIS_RADIUS - d) / 6.0, 0, 1)
+        tone = np.clip(lum / mean, 0.3, 1.8)[..., None] * np.asarray(target, np.float32)
+        w = (disc * edge)[..., None]; a = a * (1 - w) + tone * w
+    from dataclasses import replace as _r
+    eye.garment = _r(g, texture=Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), 'RGB'))

@@ -36,7 +36,8 @@ garments from an image-to-3D scan, every texture projected from the images. The 
 10. Face geometry. The face sliders fitted so landmarks attached to the head mesh match the portrait's after a
     similarity alignment; head width and height solved so the face measures what the photo's does in the engine's own
     capture.
-11. Braid. A tube along the rear-most surface of cloth and body at the spine, textured with the portrait's braid
+11. Eyes. The pack's eye picture with its irises recoloured from the portrait's iris landmarks, keeping the fibre detail.
+12. Braid. A tube along the rear-most surface of cloth and body at the spine, textured with the portrait's braid
     straightened into a strip, with a relief from the strip.
 
 ## Measured

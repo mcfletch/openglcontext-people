@@ -203,6 +203,7 @@ if __name__ == '__main__':
     tex, vcol = baked['scanned']; tex.save(sys.argv[2] + '_cloth.png')
     import build as _b
     import face_pipeline
+    _lm = face_pipeline.landmarks('face_1.png')['face_1.png']; _iris = _b.iris_colour(Image.open('face_1.png').convert('RGB'), _lm); print('iris colour', _iris.round(0)); _b.recolour_eyes(f, _iris)
     skin = _b.skin_of(f, macros, face_pipeline.portrait_colour())
     skin = _b.cover(f, skin, Cn, tex, vcol)
     skin = _b.match_hand_tone(f, skin)
