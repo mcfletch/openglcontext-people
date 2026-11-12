@@ -27,7 +27,7 @@ def inside_fraction(P, bp, bn, T):
         dist, idx = cKDTree(bp).query(Q); out.append((((Q - bp[idx]) * bn[idx]).sum(1) < 0.004).mean())
     return out
 
-def build(xpath, extra=None, hair='plait_red', clearance=0.010, texture=None, verbose=True, rear=None, boots=0.44, decimate=None, retopo=None, level=None, braid_step=8, braid_sides=8, fill_holes=0.3):
+def build(xpath, extra=None, hair='plait_red', clearance=0.010, texture=None, verbose=True, rear=None, boots=0.44, decimate=None, retopo=None, level=None, braid_step=8, braid_sides=8, fill_holes=0.3, clean_edges=True):
     x = np.load(xpath); macros, details = shape_of(x)
     m = ScanFit(); m.shape(x)
     Cn = unpose(m, x)                                           # the scan, in the frame of the body ScanFit fitted
@@ -56,6 +56,9 @@ def build(xpath, extra=None, hair='plait_red', clearance=0.010, texture=None, ve
         if fill_holes:
             Po, To, filled = lib.fill_small_holes(Po, To, fill_holes)
             if verbose: print('scan holes closed: %d loops under %.2f m' % (filled, fill_holes))
+        if clean_edges:
+            Po, To, cnt = lib.clean_boundary(Po, To)
+            if verbose: print('scan boundary cleaned: %(fragments)d fragment triangles, %(slivers)d sliver triangles dropped' % cnt)
         r = simplify({'POSITION': Po.astype(np.float32)}, To.astype(np.uint32).ravel(), SimplifyOptions(target_count=int(retopo), weld_tolerance=1e-5))
         Pd = r.attributes['POSITION'].astype(np.float64); Td = r.indices.reshape(-1, 3).astype(np.uint32)
         vmap, Ti, uvs = xatlas.parametrize(Pd.astype(np.float32), Td)
@@ -131,6 +134,27 @@ def visible_skin(f, T):
         ok = vis & skin_px & ((N @ view.dvec) > 0.05)
         out[ys[ok], xs[ok]] = 1.0
     return out
+
+def match_hand_tone(f, skin):
+    """The skin below the head with a per-channel gain so the hands' texels have the median colour of the photo's hands."""
+    body = next(p for p in f.parts if p.name == 'body'); names = list(f.rig.names)
+    def weight_of(keys):
+        bones = [i for i, n in enumerate(names) if any(k in n for k in keys)]; w = np.zeros(len(body.rest_positions))
+        for k in range(body.bones.shape[1]): w += body.weights[:, k] * np.isin(body.bones[:, k], bones)
+        return w
+    hand_w = weight_of(('Hand', 'Thumb', 'Index', 'Middle', 'Ring', 'Little')); head_w = weight_of(('head', 'Head', 'neck', 'Neck', 'jaw', 'Jaw'))
+    T = skin.width; tri_map, bary = lib.uv_raster(body.mesh.texcoords.astype(np.float64), body.triangles, T)
+    ys, xs = np.nonzero(tri_map >= 0); tt = body.triangles[tri_map[ys, xs]]
+    hand = hand_w[tt].min(1) > 0.8; below = head_w[tt].max(1) < 0.3
+    view = VIEWS['front']; rows = np.arange(view.photo.shape[0])[:, None] * np.ones((1, view.photo.shape[1]))
+    sel = (view.lab == 1) & (rows > 280)
+    sel[:, 608:] = False
+    target = np.median(view.photo[sel], axis=0)
+    img = np.asarray(skin.convert('RGB'), np.float32).copy()
+    base = img[ys[hand], xs[hand]].mean(0); gain = np.clip(target / base, 0.45, 1.2)
+    print('hand tone: base %s photo %s gain %s' % (base.round(0), target.round(0), gain.round(2)))
+    img[ys[below], xs[below]] *= gain
+    return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), 'RGB')
 
 def cover(f, skin, Cn, texture=None, vcol=None):
     """The body's texture under the clothes takes the clothes' colour; only the head, neck, hands and the chest near the

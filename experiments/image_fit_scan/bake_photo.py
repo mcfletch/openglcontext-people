@@ -95,7 +95,7 @@ def zbuffer(parts, project, depth):
             sub = Z[ya:yb + 1, xa:xb + 1]; upd = inside & (zz > sub); sub[upd] = zz[upd]
     return Z
 
-def bake_part(f, part_name, views, T=2048, allowed=(3,), min_facing=0.1, tolerance=TOLERANCE):
+def bake_part(f, part_name, views, T=2048, allowed=(3,), min_facing=0.1, tolerance=TOLERANCE, erosion=3):
     parts = [p for p in f.parts if p.name != 'low-poly']
     part = next(p for p in parts if p.name == part_name)
     tri_map, bary = lib.uv_raster(part.mesh.texcoords.astype(np.float64), part.triangles, T)
@@ -112,7 +112,7 @@ def bake_part(f, part_name, views, T=2048, allowed=(3,), min_facing=0.1, toleran
         seen = view.depth(Pw) >= Z[py, px] - tolerance
         facing = np.abs(nrm[tri] @ view.dvec)
         ok_label = np.zeros(len(tri), bool)
-        for c in allowed: ok_label |= ndi.binary_erosion(view.lab == c, iterations=3)[py, px]
+        for c in allowed: ok_label |= ndi.binary_erosion(view.lab == c, iterations=erosion)[py, px]
         ok = seen & ok_label & (facing > min_facing)
         col = lib_bilinear(view.photo, pos[ok]); w = (facing[ok] ** 2).astype(np.float32)
         np.add.at(acc, (ys[ok], xs[ok]), col * w[:, None]); np.add.at(wsum, (ys[ok], xs[ok]), w)
@@ -185,7 +185,9 @@ if __name__ == '__main__':
     from dataclasses import replace
     from opengl_people.export import export_glb
     pass
-    f, Cn, (macros, details) = build_figure(sys.argv[1], rear=_I.open('rear_2.png').convert('RGB'), decimate=float(os.environ['DECIMATE']) if os.environ.get('DECIMATE') else None, retopo=int(os.environ['RETOPO']) if os.environ.get('RETOPO') else None, level=os.environ.get('LEVEL') or None, braid_step=int(os.environ.get('BRAID_STEP', 8)), braid_sides=int(os.environ.get('BRAID_SIDES', 8)))
+    import json
+    face_extra = json.load(open('face_sliders.json')) if os.environ.get('FACE', '1') == '1' else None
+    f, Cn, (macros, details) = build_figure(sys.argv[1], extra=face_extra, rear=_I.open('rear_2.png').convert('RGB'), decimate=float(os.environ['DECIMATE']) if os.environ.get('DECIMATE') else None, retopo=int(os.environ['RETOPO']) if os.environ.get('RETOPO') else None, level=os.environ.get('LEVEL') or None, braid_step=int(os.environ.get('BRAID_STEP', 8)), braid_sides=int(os.environ.get('BRAID_SIDES', 8)))
     import views as _views
     views = _views.setup_views(f, names=os.environ.get('VIEWS', 'front,back,left,right').split(','), refine=os.environ.get('REFINE', '1') == '1')
     import build as _bb; _bb.VIEWS = views
@@ -203,8 +205,10 @@ if __name__ == '__main__':
     import face_pipeline
     skin = _b.skin_of(f, macros, face_pipeline.portrait_colour())
     skin = _b.cover(f, skin, Cn, tex, vcol)
+    skin = _b.match_hand_tone(f, skin)
+    acc_s, w_s, _, (_, _, body_part) = bake_part(f, 'body', views, T=skin.width, allowed=(1,), erosion=1, min_facing=0.2)
+    skin = lib.skin_from_views(skin, body_part, w_s, acc_s)                    # hands, neck and chest from the photos
     skin, (portrait, lm_p, lm_m, info) = face_pipeline.apply_face(f, skin)
-    skin = _b.scalp(f, skin, _b.hair_colour())
     import hair_pipeline
     skin = hair_pipeline.paint_head_hair(f, skin, _I.open('rear_2.png').convert('RGB'), portrait, lm_p, lm_m, info)
     print('triangles by part:', {p.name: len(p.triangles) for p in f.parts}, 'total', sum(len(p.triangles) for p in f.parts))

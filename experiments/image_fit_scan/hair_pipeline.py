@@ -117,14 +117,16 @@ def paint_head_hair(f, skin, rear, portrait, lm_portrait, lm_model, info, flat=N
     cxp = 0.5 * (np.nonzero(hair_mask(rear)[ear])[0].min() + np.nonzero(hair_mask(rear)[ear])[0].max())
     px = cxp - s * P[:, 0]; py = r0 + (top - P[:, 1]) * s
     ia = np.clip(np.round(py).astype(int), 0, rear.height - 1); ib = np.clip(np.round(px).astype(int), 0, rear.width - 1)
-    wr = np.clip((-N[:, 2] - 0.05) / 0.4, 0, 1) * ndi.gaussian_filter(mask_r.astype(np.float32), 1.5)[ia, ib]
+    eyes = [p for p in f.parts if p.name == 'low-poly' or p.garment.slot == 'eyes']; eye_y = np.concatenate([p.rest_positions for p in eyes])[:, 1].mean()
+    above_mouth = np.clip((P[:, 1] - (eye_y - 0.075)) / 0.02, 0, 1)                    # hair is above the nape and the ears' lower edge
+    wr = np.clip((-N[:, 2] - 0.05) / 0.4, 0, 1) * ndi.gaussian_filter(mask_r.astype(np.float32), 1.5)[ia, ib] * above_mouth
     colr = facebake.bilinear(np.asarray(rear, np.float32), np.c_[px, py])
     # front: the portrait's hair above and beside the face oval
     W, H = info['size']; sc = info['scale']; cx, cy = info['centre']
     q = np.stack([W / 2 + sc * (P[:, 0] - cx), H / 2 - sc * (P[:, 1] - cy)], 1); qi = np.clip(np.round(q).astype(int), 0, [W - 1, H - 1])
     inside = facebake.polygon_mask(np.array([lm_model[i][:2] for i in facebake.OVAL]), (W, H))
     src = np.array([lm_model[i][:2] for i in range(468)]); dst = np.array([lm_portrait[i][:2] for i in range(468)])
-    use = (N[:, 2] > 0.0) & ~inside[qi[:, 1], qi[:, 0]]
+    use = (N[:, 2] > 0.0) & ~inside[qi[:, 1], qi[:, 0]] & (q[:, 1] < lm_model[1][1])          # above the nose: the hair at the temples and crown
     warp = RBFInterpolator(src, dst, kernel='thin_plate_spline', smoothing=2.0)
     pp = np.zeros_like(q); pp[use] = warp(q[use])
     pa = np.asarray(portrait, np.float32)

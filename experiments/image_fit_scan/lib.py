@@ -449,3 +449,54 @@ def register_level(name, total, like='high'):
     """A level of detail of ``total`` triangles for the whole figure, with the deviation limits of ``like``."""
     import opengl_people.lod as lod, opengl_people.figure as fig
     lod.LEVELS[name] = total; fig.HAIR_ERROR[name] = fig.HAIR_ERROR[like]; fig.GARMENT_ERROR[name] = fig.GARMENT_ERROR[like]
+
+def clean_boundary(P, T, min_angle=14.0, rounds=3, fragment=0.02, smooth=4):
+    """The welded mesh without floating fragments (areas under ``fragment`` of the largest) or sliver triangles on its
+    boundary (smallest angle under ``min_angle`` degrees), and with the boundary lines smoothed. Returns P, T, counts."""
+    T = np.asarray(T, np.int64); dropped_frag = 0; dropped_sliver = 0
+    def tri_areas(T): return 0.5 * np.linalg.norm(np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]), axis=1)
+    # fragments
+    parent = np.arange(len(P))
+    def find(a):
+        while parent[a] != a: parent[a] = parent[parent[a]]; a = parent[a]
+        return a
+    for t in T:
+        for a, b in ((t[0], t[1]), (t[1], t[2])): parent[find(a)] = find(b)
+    root = np.array([find(t[0]) for t in T]); area = tri_areas(T)
+    total = {r: area[root == r].sum() for r in np.unique(root)}; big = max(total.values())
+    keep = np.array([total[r] >= fragment * big for r in root]); dropped_frag = int((~keep).sum()); T = T[keep]
+    for _ in range(rounds):
+        edges = _dd(int)
+        for t in T:
+            for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])): edges[(min(a, b), max(a, b))] += 1
+        on_boundary = np.array([any(edges[(min(a, b), max(a, b))] == 1 for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0]))) for t in T])
+        A, B, C = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]
+        def ang(u, v, w):
+            a_, b_ = v - u, w - u; return np.degrees(np.arccos(np.clip((a_ * b_).sum(1) / np.maximum(np.linalg.norm(a_, axis=1) * np.linalg.norm(b_, axis=1), 1e-12), -1, 1)))
+        smallest = np.minimum(np.minimum(ang(A, B, C), ang(B, C, A)), ang(C, A, B))
+        bad = on_boundary & (smallest < min_angle); dropped_sliver += int(bad.sum())
+        if not bad.any(): break
+        T = T[~bad]
+    # smooth the boundary lines
+    edges = _dd(int)
+    for t in T:
+        for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])): edges[(min(a, b), max(a, b))] += 1
+    adj = _dd(list)
+    for (a, b), c in edges.items():
+        if c == 1: adj[a].append(b); adj[b].append(a)
+    chain = [v for v, n in adj.items() if len(n) == 2]
+    P = P.copy()
+    for _ in range(smooth):
+        Q = P.copy()
+        for v in chain: Q[v] = 0.5 * P[v] + 0.25 * (P[adj[v][0]] + P[adj[v][1]])
+        P = Q
+    used = np.unique(T); remap = -np.ones(len(P), np.int64); remap[used] = np.arange(len(used))
+    return P[used], remap[T], dict(fragments=dropped_frag, slivers=dropped_sliver)
+
+def skin_from_views(skin, part, wsum, acc, saturate=0.35):
+    """``skin`` with the texels the views saw (as skin) taking the photo's colour."""
+    from scipy import ndimage as _nd
+    seen = wsum > 0; photo = np.where(seen[:, :, None], acc / np.maximum(wsum, 1e-9)[:, :, None], 0)
+    w = _nd.gaussian_filter(np.clip(wsum / saturate, 0, 1), 1.0) * seen
+    img = np.asarray(skin.convert('RGB'), np.float32)
+    return _Image.fromarray(np.clip(img * (1 - w[:, :, None]) + photo * w[:, :, None], 0, 255).astype(np.uint8), 'RGB')
