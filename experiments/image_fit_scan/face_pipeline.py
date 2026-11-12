@@ -19,4 +19,4 @@ def apply_face(f, skin, portrait_path='face_1.png'):
     info['body_index'] = [i for i, p in enumerate(f.parts) if p.name == 'body'][0]
     img.save('head_run.png')
     lms = landmarks(portrait_path, 'head_run.png')
-    return facebake.bake_face(f, skin, portrait, lms[portrait_path], lms['head_run.png'], info)
+    return facebake.bake_face(f, skin, portrait, lms[portrait_path], lms['head_run.png'], info), (portrait, lms[portrait_path], lms['head_run.png'], info)

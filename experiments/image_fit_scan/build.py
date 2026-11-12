@@ -27,7 +27,7 @@ def inside_fraction(P, bp, bn):
         dist, idx = cKDTree(bp).query(Q); out.append((((Q - bp[idx]) * bn[idx]).sum(1) < 0.004).mean())
     return out
 
-def build(xpath, extra=None, hair='plait_red', clearance=0.010, texture=None, verbose=True):
+def build(xpath, extra=None, hair='plait_red', clearance=0.010, texture=None, verbose=True, rear=None):
     x = np.load(xpath); macros, details = shape_of(x)
     m = ScanFit(); m.shape(x)
     Cn = unpose(m, x)                                           # the scan, in the frame of the body ScanFit fitted
@@ -43,6 +43,11 @@ def build(xpath, extra=None, hair='plait_red', clearance=0.010, texture=None, ve
     uv = np.column_stack([UV[:, 0], 1.0 - UV[:, 1]]).astype(np.float32)
     wardrobe.RECIPES['xplaced'] = lib.PlacedByPart(positions=Cn, triangles=T, texcoords=uv, image=texture or IMG, holds=holds, shape=f0.positions.copy())
     nrm = lib.oriented_vertex_normals(Cn, T, bp)
+    if rear is not None:
+        import hair_pipeline
+        V, tris, uv_b, tex_b = hair_pipeline.braid_mesh(f0, Cn, T, rear)
+        wardrobe.RECIPES['xbraid'] = lib.PlacedByPart(positions=V, triangles=tris, texcoords=uv_b, image=tex_b, holds=None, shape=f0.positions.copy(), slot='hair', name='braid')
+        hair = 'xbraid'
     wardrobe.RECIPES['xhair'] = lib.HairOverCloth(shell=Cn, shell_normals=nrm, shape=f0.positions.copy())
     f = make(dict(SPEC, over='xplaced', hair='xhair' if hair == 'plait_red' else hair, eyes=EYES)); f.reshape(macros, details)
     smooth_normals(f)
@@ -76,6 +81,25 @@ def scalp(f, skin, colour, below=0.05, back=0.075, feather=0.012):
     w = np.clip(np.maximum(top, rear), 0, 1) * np.clip(hw * 2 - 0.5, 0, 1)
     return lib.cover_skin(skin, body, w, np.tile(colour, (len(P), 1)))
 
+def visible_skin(f, T):
+    """Per body texel (T x T): 1 where a photo view sees the body's surface and the photo labels that pixel skin."""
+    import bake_photo as B
+    body = next(p for p in f.parts if p.name == 'body'); lab = B.labels()
+    scale, ground = B.figure_scale(f); parts = [p for p in f.parts if p.name != 'low-poly']
+    tri_map, bary = lib.uv_raster(body.mesh.texcoords.astype(np.float64), body.triangles, T)
+    ys, xs = np.nonzero(tri_map >= 0); tri = tri_map[ys, xs]; tt = body.triangles[tri]; bc = bary[ys, xs]
+    P = (body.rest_positions.astype(float)[tt] * bc[:, :, None]).sum(1)
+    N = (body.rest_normals[tt].astype(float) * bc[:, :, None]).sum(1)
+    out = np.zeros((T, T), np.float32)
+    for view in ('front', 'back'):
+        project, depth, sgn = B.camera(view, scale, ground); Z = B.zbuffer(parts, project, depth)
+        q = project(P); px = np.clip(np.round(q[:, 0]).astype(int), 0, B.W - 1); py = np.clip(np.round(q[:, 1]).astype(int), 0, B.H - 1)
+        vis = depth(P) >= Z[py, px] - 0.006
+        skin_px = ndi.binary_erosion(lab == 1, iterations=1)[py, px] | ndi.binary_erosion(lab == 2, iterations=1)[py, px]
+        ok = vis & skin_px & (sgn * N[:, 2] > 0.05)
+        out[ys[ok], xs[ok]] = 1.0
+    return out
+
 def cover(f, skin, Cn, texture=None, vcol=None):
     """The body's texture under the clothes takes the clothes' colour; only the head, neck, hands and the chest near the
     neckline stay skin."""
@@ -91,7 +115,10 @@ def cover(f, skin, Cn, texture=None, vcol=None):
     near = np.clip((0.05 - dist) / 0.02, 0.0, 1.0)
     weight = np.clip(np.maximum(near, 1.0 - skin_w * 2.0) , 0.0, 1.0) * (1.0 - np.clip(skin_w * 2.0, 0, 1))
     colour = vcol[idx] if vcol is not None else blur[py, px][idx]
-    return lib.cover_skin(skin, body, weight, colour)
+    covered = lib.cover_skin(skin, body, weight, colour)
+    keep = ndi.gaussian_filter(visible_skin(f, skin.width), 2.0)[:, :, None]
+    a = np.asarray(skin.convert('RGB'), np.float32); c = np.asarray(covered.convert('RGB'), np.float32)
+    return Image.fromarray(np.clip(c * (1 - keep) + a * keep, 0, 255).astype(np.uint8), 'RGB')
 
 if __name__ == '__main__':
     xpath, out = sys.argv[1], sys.argv[2]

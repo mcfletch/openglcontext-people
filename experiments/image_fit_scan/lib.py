@@ -245,8 +245,9 @@ class PlacedByPart(wardrobe.Recipe):
     holds: object = None
     shape: object = None        # the body's base-mesh positions in the frame ``positions`` is in
     slot: str = 'over'
+    name: str = 'scanned'
     def build(self, pack, neutral, level=None, body=None, under=()):
-        g = _attachment(body, self.shape if self.shape is not None else neutral, 'scanned', self.positions, self.triangles, slot=self.slot, holds=self.holds)
+        g = _attachment(body, self.shape if self.shape is not None else neutral, self.name, self.positions, self.triangles, slot=self.slot, holds=self.holds)
         mesh = _GroupMesh(g.mesh.name, g.mesh.source, self.texcoords, g.mesh.triangles, g.mesh.base_triangles)
         return [_replace(g, mesh=mesh, texture=self.image, colour=(1, 1, 1), double_sided=True)]
 

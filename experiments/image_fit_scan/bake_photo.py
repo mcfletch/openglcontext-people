@@ -6,6 +6,8 @@ import lib
 
 W, H = 1216, 832
 TOLERANCE = 0.02
+import os
+NORMALS = os.environ.get('NORMALS', '1') == '1'
 PHOTO = np.asarray(Image.open('easy.png').convert('RGB'), np.float32)
 SCALE_CX = {'front': 304.0, 'back': 912.0}
 
@@ -126,9 +128,18 @@ def compose(acc, wsum, tri_map, base, vcol, part, saturate=0.35, detail=0.2):
     out = w[:, :, None] * photo + (1 - w[:, :, None]) * (interp + detail * fine)
     return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), 'RGB'), w
 
+def normal_map(tex, weight, strength=0.02, fine=1.0, coarse=7.0):
+    """A tangent-space normal picture from the band-passed luminance of ``tex``, where ``weight`` says the photo was seen."""
+    a = np.asarray(tex.convert('RGB'), np.float32); lum = a @ np.array([0.3, 0.59, 0.11], np.float32)
+    h = (ndi.gaussian_filter(lum, fine) - ndi.gaussian_filter(lum, coarse)) * np.clip(weight, 0, 1)
+    gy, gx = np.gradient(h)
+    n = np.stack([-strength * gx * 8, strength * gy * 8, np.ones_like(h)], -1); n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    return Image.fromarray(((n * 0.5 + 0.5) * 255).astype(np.uint8), 'RGB')
+
 if __name__ == '__main__':
     from build import build as build_figure
-    f, Cn, (macros, details) = build_figure(sys.argv[1])
+    from PIL import Image as _I
+    f, Cn, (macros, details) = build_figure(sys.argv[1], rear=_I.open('rear_2.png').convert('RGB'))
     part = next(p for p in f.parts if p.name == 'scanned')
     t0 = time.time(); acc, wsum, tri_map, (vacc, vw, bpart) = bake_part(f, 'scanned'); print('baked in %.0fs' % (time.time() - t0))
     vcol = diffuse_vertex_colours(bpart, vacc, vw)
@@ -137,11 +148,14 @@ if __name__ == '__main__':
     Image.fromarray((w * 255).astype(np.uint8)).save(sys.argv[2] + '_weight.png')
     from dataclasses import replace
     from opengl_people.export import export_glb
-    part.garment = replace(part.garment, texture=tex)
+    nmap = normal_map(tex, w); nmap.save(sys.argv[2] + '_normal.png')
+    part.garment = replace(part.garment, texture=tex, normal=nmap if NORMALS else None)
     import build as _b
     import face_pipeline
     skin = _b.skin_of(f, macros, face_pipeline.portrait_colour())
     skin = _b.cover(f, skin, Cn, tex, vcol)
-    skin = face_pipeline.apply_face(f, skin)
+    skin, (portrait, lm_p, lm_m, info) = face_pipeline.apply_face(f, skin)
     skin = _b.scalp(f, skin, _b.hair_colour())
+    import hair_pipeline
+    skin = hair_pipeline.paint_head_hair(f, skin, _I.open('rear_2.png').convert('RGB'), portrait, lm_p, lm_m, info)
     open(sys.argv[2] + '.glb', 'wb').write(export_glb(f, skin, clips=['Idle_Loop', 'Walk_Loop'])); print('wrote', sys.argv[2])
