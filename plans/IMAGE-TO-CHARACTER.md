@@ -21,6 +21,8 @@ garments from an image-to-3D scan, every texture projected from the images. The 
    UV seams; close loops under 0.7 m; drop fragments and boundary slivers (under 24 degrees); smooth the boundary.
 4. Retopologise. Decimate on geometry alone (`opengl_decimate`), unwrap the result with `xatlas`. Decimating with the
    scan's own atlas kept leaves hundreds of small charts and the bake cannot fill them.
+4a. Winding. After the decimation, hole fill and unwrap, about 40% of the scan's triangles face into the body; each is
+    turned to face away from it before binding, or the engine's normals light the coat from behind.
 5. Bind. Each vertex follows its nearest body surface, an arm's axis, a leg's axis, or (cloth hanging below the hips)
    both legs, through `tailoring.attachment` with holds. Binding is against `figure.positions` of the fitted shape;
    `figure.neutral()` is a fixed reference body.
@@ -47,6 +49,10 @@ garments from an image-to-3D scan, every texture projected from the images. The 
 - Side profile: face front edge within 2 px of the photo's.
 
 ## Limits
+
+- A band of olive-grey on the coat's right flank (from the belt down) remains; it is not in the vertex colours (dark
+  leather) and is milder with the body hidden. Clearance (0.010 to 0.026 m), gear labels and the side views were each ruled
+  out as its cause.
 
 - The photo's lighting is in the colour and the relief. `delight` (a setting, off by default) brings the broad highlight
   bands on dark neutral cloth down to a leather albedo before projection; the effect on the woman is small.

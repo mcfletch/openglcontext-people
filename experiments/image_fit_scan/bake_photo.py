@@ -112,10 +112,12 @@ def bake_part(f, part_name, views, T=2048, allowed=(3,), min_facing=0.1, toleran
         pos = view.project(Pw); px = np.clip(np.round(pos[:, 0]).astype(int), 0, W - 1); py = np.clip(np.round(pos[:, 1]).astype(int), 0, H - 1)
         seen = view.depth(Pw) >= Z[py, px] - tolerance
         facing = np.abs(nrm[tri] @ view.dvec)
+        side = view.name in ('left', 'right')
+        view_min = char.get('side_min_facing') if side else min_facing
         ok_label = np.zeros(len(tri), bool)
         for c in allowed: ok_label |= ndi.binary_erosion(view.lab == c, iterations=erosion)[py, px]
-        ok = seen & ok_label & (facing > min_facing)
-        col = lib_bilinear(view.photo, pos[ok]); w = (facing[ok] ** 2).astype(np.float32)
+        ok = seen & ok_label & (facing > view_min)
+        col = lib_bilinear(view.photo, pos[ok]); w = (facing[ok] ** 2).astype(np.float32) * (char.get('side_weight') if side else 1.0)
         np.add.at(acc, (ys[ok], xs[ok]), col * w[:, None]); np.add.at(wsum, (ys[ok], xs[ok]), w)
         for k in range(3):
             np.add.at(vacc, tt[ok][:, k], col * (w * bc[ok][:, k])[:, None]); np.add.at(vw, tt[ok][:, k], w * bc[ok][:, k])

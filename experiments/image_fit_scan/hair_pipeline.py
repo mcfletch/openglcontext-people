@@ -3,6 +3,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
 import lib
+import char
 
 def hair_mask(img):
     a = np.asarray(img.convert('RGB'), np.float32); r, g, b = a[..., 0], a[..., 1], a[..., 2]
@@ -60,7 +61,7 @@ def braid_mesh(f, Cn, T, rear, sides=8, ring_step=8, thickness=0.85):
     mask, centre, half, ok, top_row, bottom_row = braid_strip(rear)
     s, r0, ear, top_m = rear_scale(f, mask)
     # the braid begins where it leaves the head (the first row whose run is narrow and central) and runs to the tuft's end
-    narrow = np.nonzero(ok & (half < 62))[0]; root = int(max(narrow.min(), r0 + 0.26 * (ear - r0) * 0 + 150)); tip = int(bottom_row)
+    narrow = np.nonzero(ok & (half < 62))[0]; root = int(max(narrow.min(), char.get('braid_root_row'))); tip = int(bottom_row)
     # the hair tie: where the half width drops sharply
     hw = ndi.uniform_filter1d(half, 9); drop = np.nonzero((hw[1:] < 0.7 * hw[:-1]) & (np.arange(1, len(hw)) > root + 100))[0]
     tie = int(drop[0]) if len(drop) else int(root + 0.7 * (tip - root))
@@ -122,6 +123,10 @@ def paint_head_hair(f, skin, rear, portrait, lm_portrait, lm_model, info, flat=N
     above_mouth = np.clip((P[:, 1] - (eye_y - 0.075)) / 0.02, 0, 1)                    # hair is above the nape and the ears' lower edge
     wr = np.clip((-N[:, 2] - 0.05) / 0.4, 0, 1) * ndi.gaussian_filter(mask_r.astype(np.float32), 1.5)[ia, ib] * above_mouth
     colr = facebake.bilinear(np.asarray(rear, np.float32), np.c_[px, py])
+    # the braid is its own mesh: where the sample falls on it, the head takes the plain hair colour
+    _, centre_b, half_b, ok_b, _, _ = braid_strip(rear); idx_b = np.nonzero(ok_b)[0]
+    cb = np.interp(py, idx_b, centre_b[idx_b]); hb = np.interp(py, idx_b, half_b[idx_b])
+    on_braid = (py > 190) & (np.abs(px - cb) < 1.25 * hb)
     # front: the portrait's hair above and beside the face oval
     W, H = info['size']; sc = info['scale']; cx, cy = info['centre']
     q = np.stack([W / 2 + sc * (P[:, 0] - cx), H / 2 - sc * (P[:, 1] - cy)], 1); qi = np.clip(np.round(q).astype(int), 0, [W - 1, H - 1])
@@ -137,6 +142,7 @@ def paint_head_hair(f, skin, rear, portrait, lm_portrait, lm_model, info, flat=N
     colf = facebake.bilinear(pa, pp)
     # a flat base of the portrait's hair colour above the hairline, under the detail
     ra = np.asarray(rear, np.float32); base_col = np.median(ra[hair_mask(rear)], axis=0)
+    colr = np.where(on_braid[:, None], base_col, colr)
     wb = np.clip((P[:, 1] - (eye_y + 0.062)) / 0.015, 0, 1)
     k = wb > 0.01; img[ys[k], xs[k]] = img[ys[k], xs[k]] * (1 - wb[k, None]) + base_col * wb[k, None]
     for w, col in ((wf, colf), (wr, colr)):

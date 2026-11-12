@@ -28,7 +28,7 @@ def inside_fraction(P, bp, bn, T):
         dist, idx = cKDTree(bp).query(Q); out.append((((Q - bp[idx]) * bn[idx]).sum(1) < 0.004).mean())
     return out
 
-def build(xpath, extra=None, hair=None, clearance=0.010, texture=None, verbose=True, rear=None, boots=char.get('boots'), decimate=None, retopo=None, level=None, braid_step=8, braid_sides=8, fill_holes=float(os.environ.get('FILL', 0.7)), clean_edges=True):
+def build(xpath, extra=None, hair=None, clearance=float(os.environ.get('CLEARANCE', 0.010)), texture=None, verbose=True, rear=None, boots=char.get('boots'), decimate=None, retopo=None, level=None, braid_step=8, braid_sides=8, fill_holes=float(os.environ.get('FILL', 0.7)), clean_edges=True):
     hair = hair or char.get('hair')
     x = np.load(xpath); macros, details = shape_of(x)
     m = ScanFit(); m.shape(x)
@@ -82,6 +82,8 @@ def build(xpath, extra=None, hair=None, clearance=0.010, texture=None, verbose=T
     Cn, arm_shares = lib.snap_sleeves(names, f0.heads, Cn)
     for k in range(4): Cn, need = lib.push_out(Cn, T_, bp, bn, clearance=clearance, reach=0.10)
     if verbose: print('inside after push-out: vertices %.3f triangles %.3f' % tuple(inside_fraction(Cn, bp, bn, T_)))
+    T_, turned = lib.orient_triangles(Cn, T_, bp)
+    if verbose: print('triangles wound outward: %d of %d turned' % (turned, len(T_)))
     holds = lib.scan_holds(names, f0.heads, Cn, arm_shares)
     uv = np.column_stack([UV_[:, 0], 1.0 - UV_[:, 1]]).astype(np.float32)
     wardrobe.RECIPES['xplaced'] = lib.PlacedByPart(positions=Cn, triangles=T_, texcoords=uv, image=(None if retopo else (texture or IMG)), holds=holds, shape=f0.positions.copy())

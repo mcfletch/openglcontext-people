@@ -500,3 +500,11 @@ def skin_from_views(skin, part, wsum, acc, saturate=0.35):
     w = _nd.gaussian_filter(np.clip(wsum / saturate, 0, 1), 1.0) * seen
     img = np.asarray(skin.convert('RGB'), np.float32)
     return _Image.fromarray(np.clip(img * (1 - w[:, :, None]) + photo * w[:, :, None], 0, 255).astype(np.uint8), 'RGB')
+
+def orient_triangles(P, T, body_pos):
+    """``T`` with each triangle wound so its normal points away from the body; returns the triangles and how many were turned."""
+    T = np.asarray(T).copy(); fn = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]); cen = P[T].mean(1)
+    away = cen - body_pos[_KD(body_pos).query(cen)[1]]
+    flip = (fn * away).sum(1) < 0
+    T[flip] = T[flip][:, [0, 2, 1]]
+    return T, int(flip.sum())

@@ -13,6 +13,8 @@ def classify(seg):
     d_bg = np.linalg.norm(s - 255, axis=2); d_skin = np.linalg.norm(s - np.array([0, 255, 255]), axis=2); d_hair = np.linalg.norm(s - np.array([110, 75, 20]), axis=2)
     lab = np.full(s.shape[:2], 3, np.uint8)
     lab[d_bg < 90] = 0; lab[d_skin < 110] = 1; lab[d_hair < 60] = 2
+    d_gear = np.linalg.norm(s - np.array([0, 70, 230]), axis=2)
+    if char.get('gear_class'): lab[(d_gear < 90) & (lab == 3)] = 4      # belts and swords: a class of their own, so the coat does not take their colour
     lab[s.max(2) < 70] = 255                                                  # outline pixels take the nearest label
     _, (iy, ix) = ndi.distance_transform_edt(lab == 255, return_indices=True)
     return lab[iy, ix]
