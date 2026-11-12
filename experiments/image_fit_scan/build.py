@@ -21,35 +21,42 @@ def smooth_normals(f):
     part = next(p for p in f.parts if p.name == 'scanned')
     part.rest_normals = lib.welded_normals(part.rest_positions.astype(float), part.triangles)
 
-def inside_fraction(P, bp, bn):
+def inside_fraction(P, bp, bn, T):
     out = []
     for Q in (P, P[T].mean(1)):
         dist, idx = cKDTree(bp).query(Q); out.append((((Q - bp[idx]) * bn[idx]).sum(1) < 0.004).mean())
     return out
 
-def build(xpath, extra=None, hair='plait_red', clearance=0.010, texture=None, verbose=True, rear=None):
+def build(xpath, extra=None, hair='plait_red', clearance=0.010, texture=None, verbose=True, rear=None, boots=0.44):
     x = np.load(xpath); macros, details = shape_of(x)
     m = ScanFit(); m.shape(x)
     Cn = unpose(m, x)                                           # the scan, in the frame of the body ScanFit fitted
+    T_, UV_ = T, UV
+    if boots:                                                   # the scan's boots give way to the kit's: its legs are cut off at the boot top
+        keep = Cn[:, 1] > boots - 0.01
+        T_ = T[keep[T].all(1)]; used = np.unique(T_); remap = -np.ones(len(Cn), np.int64); remap[used] = np.arange(len(used))
+        T_ = remap[T_]; Cn = Cn[used]; UV_ = UV[used]
+        if verbose: print('scan cut at %.2f m: %d vertices, %d triangles kept' % (boots, len(used), len(T_)))
     macros, details = shape_of(x, extra)
     f0 = make(dict(SPEC, hair='none', eyes=EYES)); f0.reshape(macros, details)      # the body the figure will have
     names = list(f0.rig.names)
     body0 = next(p for p in f0.parts if p.name == 'body')
     bp, bn = body0.rest_positions.astype(float), body0.rest_normals.astype(float)
     Cn, arm_shares = lib.snap_sleeves(names, f0.heads, Cn)
-    for k in range(4): Cn, need = lib.push_out(Cn, T, bp, bn, clearance=clearance, reach=0.10)
-    if verbose: print('inside after push-out: vertices %.3f triangles %.3f' % tuple(inside_fraction(Cn, bp, bn)))
+    for k in range(4): Cn, need = lib.push_out(Cn, T_, bp, bn, clearance=clearance, reach=0.10)
+    if verbose: print('inside after push-out: vertices %.3f triangles %.3f' % tuple(inside_fraction(Cn, bp, bn, T_)))
     holds = lib.scan_holds(names, f0.heads, Cn, arm_shares)
-    uv = np.column_stack([UV[:, 0], 1.0 - UV[:, 1]]).astype(np.float32)
-    wardrobe.RECIPES['xplaced'] = lib.PlacedByPart(positions=Cn, triangles=T, texcoords=uv, image=texture or IMG, holds=holds, shape=f0.positions.copy())
-    nrm = lib.oriented_vertex_normals(Cn, T, bp)
+    uv = np.column_stack([UV_[:, 0], 1.0 - UV_[:, 1]]).astype(np.float32)
+    wardrobe.RECIPES['xplaced'] = lib.PlacedByPart(positions=Cn, triangles=T_, texcoords=uv, image=texture or IMG, holds=holds, shape=f0.positions.copy())
+    nrm = lib.oriented_vertex_normals(Cn, T_, bp)
     if rear is not None:
         import hair_pipeline
-        V, tris, uv_b, tex_b = hair_pipeline.braid_mesh(f0, Cn, T, rear)
+        V, tris, uv_b, tex_b = hair_pipeline.braid_mesh(f0, Cn, T_, rear)
         wardrobe.RECIPES['xbraid'] = lib.PlacedByPart(positions=V, triangles=tris, texcoords=uv_b, image=tex_b, holds=None, shape=f0.positions.copy(), slot='hair', name='braid')
         hair = 'xbraid'
     wardrobe.RECIPES['xhair'] = lib.HairOverCloth(shell=Cn, shell_normals=nrm, shape=f0.positions.copy())
-    f = make(dict(SPEC, over='xplaced', hair='xhair' if hair == 'plait_red' else hair, eyes=EYES)); f.reshape(macros, details)
+    if boots: wardrobe.RECIPES['xboots'] = lib.TallBoots(top=boots, shape=f0.positions.copy())
+    f = make(dict(SPEC, over='xplaced', hair='xhair' if hair == 'plait_red' else hair, eyes=EYES, **({'shoes': 'xboots'} if boots else {}))); f.reshape(macros, details)
     smooth_normals(f)
     return f, Cn, (macros, details)
 

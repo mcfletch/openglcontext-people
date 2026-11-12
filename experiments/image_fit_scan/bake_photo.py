@@ -136,20 +136,28 @@ def normal_map(tex, weight, strength=0.02, fine=1.0, coarse=7.0):
     n = np.stack([-strength * gx * 8, strength * gy * 8, np.ones_like(h)], -1); n /= np.linalg.norm(n, axis=-1, keepdims=True)
     return Image.fromarray(((n * 0.5 + 0.5) * 255).astype(np.uint8), 'RGB')
 
+def bake_texture(f, name):
+    """Photo-baked texture, its weight map and per-vertex colours for the part called ``name``."""
+    part = next(p for p in f.parts if p.name == name)
+    acc, wsum, tri_map, (vacc, vw, bpart) = bake_part(f, name)
+    vcol = diffuse_vertex_colours(bpart, vacc, vw)
+    base = part.garment.texture if part.garment.texture is not None else Image.new('RGB', (64, 64), (30, 30, 30))
+    tex, w = compose(acc, wsum, tri_map, base, vcol, bpart)
+    return tex, w, vcol, part
+
 if __name__ == '__main__':
     from build import build as build_figure
     from PIL import Image as _I
-    f, Cn, (macros, details) = build_figure(sys.argv[1], rear=_I.open('rear_2.png').convert('RGB'))
-    part = next(p for p in f.parts if p.name == 'scanned')
-    t0 = time.time(); acc, wsum, tri_map, (vacc, vw, bpart) = bake_part(f, 'scanned'); print('baked in %.0fs' % (time.time() - t0))
-    vcol = diffuse_vertex_colours(bpart, vacc, vw)
-    tex, w = compose(acc, wsum, tri_map, part.garment.texture, vcol, bpart)
-    tex.save(sys.argv[2] + '_cloth.png'); print('photo share of layout: %.0f%%' % (100 * (w[tri_map >= 0] > 0.5).mean()))
-    Image.fromarray((w * 255).astype(np.uint8)).save(sys.argv[2] + '_weight.png')
     from dataclasses import replace
     from opengl_people.export import export_glb
-    nmap = normal_map(tex, w); nmap.save(sys.argv[2] + '_normal.png')
-    part.garment = replace(part.garment, texture=tex, normal=nmap if NORMALS else None)
+    f, Cn, (macros, details) = build_figure(sys.argv[1], rear=_I.open('rear_2.png').convert('RGB'))
+    baked = {}
+    for name in ('scanned', 'madmanny_tight_leather_boots'):
+        if not any(p.name == name for p in f.parts): continue
+        t0 = time.time(); tex, w, vcol, part = bake_texture(f, name); print(name, 'baked in %.0fs' % (time.time() - t0))
+        nmap = normal_map(tex, w); part.garment = replace(part.garment, texture=tex, normal=nmap if NORMALS else None)
+        baked[name] = (tex, vcol)
+    tex, vcol = baked['scanned']; tex.save(sys.argv[2] + '_cloth.png')
     import build as _b
     import face_pipeline
     skin = _b.skin_of(f, macros, face_pipeline.portrait_colour())

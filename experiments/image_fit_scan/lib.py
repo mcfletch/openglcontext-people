@@ -382,3 +382,21 @@ def welded_normals(P, T, tolerance=1e-4):
     for k in range(3): np.add.at(acc, node[T[:, k]], fn)
     acc /= np.maximum(np.linalg.norm(acc, axis=1, keepdims=True), 1e-12)
     return acc[node].astype(np.float32)
+
+# -- boots taller than the kit's ------------------------------------------------------------------------
+@dataclass(frozen=True)
+class TallBoots(wardrobe.Recipe):
+    """A pack boot whose shaft is stretched above the ankle to reach ``top`` metres on the shaped body ``shape``."""
+    base: str = 'madmanny_tight_leather_boots'
+    top: float = 0.44
+    pivot: float = 0.09
+    shape: object = None
+    slot: str = 'shoes'
+    def build(self, pack, neutral, level=None, body=None, under=()):
+        g = Garment.load(pack, 'shoes', self.base)
+        P = g.fit(self.shape).astype(float); own = P[:, 1].max()
+        k = (self.top - self.pivot) / (own - self.pivot)
+        P2 = P.copy(); up = P[:, 1] > self.pivot; P2[up, 1] = self.pivot + (P[up, 1] - self.pivot) * k
+        a, w, o = _bind_points(body, self.shape, P2)
+        print('boots stretched x%.2f above %.2f m: top %.3f -> %.3f m' % (k, self.pivot, own, P2[:, 1].max()))
+        return [_replace(g, anchors=a, weights=w, offsets=o, texture=None, colour=(0.1, 0.1, 0.1))]
