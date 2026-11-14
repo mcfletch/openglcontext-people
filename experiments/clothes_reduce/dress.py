@@ -29,6 +29,48 @@ def nearest_body(P, bones, weights, names, points, K=6):
     return dist, free[near]
 
 
+def repaired(M, t, points, triangles, limit=1.5, rounds=12, smooth=12):
+    """The per-vertex transforms (``M``, rotations, and ``t``, offsets) with those that tear the cloth replaced.
+
+    Un-posing a vertex is ``M.T @ (point - t)``.  A vertex of which more than half the edges come out more than ``limit`` times longer (or shorter than its reciprocal)
+    than they are in the posed cloth took its transform from a body part the cloth beside it does not follow; it takes the average of its
+    neighbours' that have no such edge, repeating for ``rounds`` or until none tears; the transforms within three edges of a tear that remains
+    are then blended into each other ``smooth`` times.  ``points`` and ``triangles`` are the posed cloth, with
+    vertices a texture seam splits at one place sharing an index.
+    """
+    import numpy as np
+    M, t = M.copy(), t.copy()
+    edges = np.concatenate([triangles[:, [0, 1]], triangles[:, [1, 2]], triangles[:, [2, 0]]])
+    edges = np.unique(np.sort(edges[edges[:, 0] != edges[:, 1]], axis=1), axis=0)
+    a, b = edges[:, 0], edges[:, 1]; degree = np.bincount(a, minlength=len(points)) + np.bincount(b, minlength=len(points)); posed = np.maximum(np.linalg.norm(points[a] - points[b], axis=1), 1e-6)
+    for _ in range(rounds):
+        out = np.einsum('cji,cj->ci', M, points - t); ratio = np.linalg.norm(out[a] - out[b], axis=1) / posed
+        torn = ((ratio > limit) | (ratio < 1.0 / limit)).astype(float)
+        count = np.bincount(a, weights=torn, minlength=len(points)) + np.bincount(b, weights=torn, minlength=len(points))
+        bad = count > 0.5 * degree                                  # most of its edges tear: it is the vertex that is wrong, not its neighbour
+        if not bad.any():
+            break
+        flat = np.concatenate([M.reshape(len(M), 9), t], axis=1); total = np.zeros_like(flat); count = np.zeros(len(points))
+        for x, y in ((a, b), (b, a)):
+            ok = bad[x] & ~bad[y]; np.add.at(total, x[ok], flat[y[ok]]); np.add.at(count, x[ok], 1.0)
+        fix = count > 0; flat[fix] = total[fix] / count[fix, None]
+        U, _, Vt = np.linalg.svd(flat[fix, :9].reshape(-1, 3, 3)); M[fix] = U @ Vt; t[fix] = flat[fix, 9:]
+    # a cluster that took another part's transform tears only along its border: the transforms near any remaining tear are blended into each other
+    out = np.einsum('cji,cj->ci', M, points - t); ratio = np.linalg.norm(out[a] - out[b], axis=1) / posed
+    torn = (ratio > limit) | (ratio < 1.0 / limit); near = np.zeros(len(points), bool); near[a[torn]] = True; near[b[torn]] = True
+    for _ in range(3):
+        reach = near.copy(); reach[a[near[b]]] = True; reach[b[near[a]]] = True; near = reach
+    if near.any():
+        flat = np.concatenate([M.reshape(len(M), 9), t], axis=1)
+        for _ in range(smooth):
+            total = np.zeros_like(flat); count = np.zeros(len(points))
+            for x, y in ((a, b), (b, a)):
+                np.add.at(total, x, flat[y]); np.add.at(count, x, 1.0)
+            flat[near] = 0.5 * flat[near] + 0.5 * total[near] / np.maximum(count[near], 1.0)[:, None]
+        U, _, Vt = np.linalg.svd(flat[near, :9].reshape(-1, 3, 3)); M[near] = U @ Vt; t[near] = flat[near, 9:]
+    return M, t
+
+
 def smoothed_unpose(build, rounds, arm_bind=True):
     """``place.unpose`` with each vertex's blended transform averaged with its neighbours in the garment's own connectivity ``rounds`` times.
 
@@ -63,8 +105,10 @@ def smoothed_unpose(build, rounds, arm_bind=True):
         if rounds:
             A = surface.adjacency(welded[build.T], n); deg = np.maximum(np.asarray(A.sum(1)).ravel(), 1)[:, None]
             for _ in range(rounds): mean = 0.5 * mean + 0.5 * (A @ mean) / deg
-        M = mean[welded][:, :9].reshape(-1, 3, 3); t = mean[welded][:, 9:]
-        U, _, Vt = np.linalg.svd(M); M = U @ Vt                                   # a blend of rotations is not one: the nearest rotation keeps the blend from shrinking and its inverse from flinging a vertex
+        U, _, Vt = np.linalg.svd(mean[:, :9].reshape(-1, 3, 3))                  # a blend of rotations is not one: the nearest rotation keeps the blend from shrinking and its inverse from flinging a vertex
+        first = np.zeros(n, np.int64); first[welded] = np.arange(len(welded))
+        Mw, tw = repaired(U @ Vt, mean[:, 9:], Cp[first], welded[build.T])
+        M, t = Mw[welded], tw[welded]
         return np.einsum('cji,cj->ci', M, Cp - t)
     return unpose
 
