@@ -14,7 +14,7 @@ fn = np.cross(C[T[:, 1]] - C[T[:, 0]], C[T[:, 2]] - C[T[:, 0]]); CN = np.zeros_l
 for k in range(3): np.add.at(CN, T[:, k], fn)
 CN /= np.maximum(np.linalg.norm(CN, axis=1, keepdims=True), 1e-12)
 rng = np.random.default_rng(0)
-CS = rng.choice(len(C), 6000, replace=False)
+CS = rng.choice(len(C), min(6000, len(C)), replace=False)
 ctree = cKDTree(C)
 
 ARMS = ['leftUpperArm', 'rightUpperArm', 'leftLowerArm', 'rightLowerArm', 'leftUpperLeg', 'rightUpperLeg', 'leftLowerLeg', 'rightLowerLeg']
