@@ -198,6 +198,11 @@ if __name__ == '__main__':
     baked = {}
     for name in ('scanned', 'madmanny_tight_leather_boots'):
         if not any(p.name == name for p in f.parts): continue
+        if name == 'scanned' and os.environ.get('KEEP_GARMENT_TEXTURE') == '1':      # the garment's own picture was baked from the clothes-only sheet; the figure's photos see the coat smaller and under other light
+            part = next(p for p in f.parts if p.name == name); tex = part.garment.texture
+            u, v = part.mesh.texcoords[:, 0], part.mesh.texcoords[:, 1]; px = np.asarray(tex.convert('RGB'), np.float32)
+            vcol = px[np.clip(((1 - v) * tex.height).astype(int), 0, tex.height - 1), np.clip((u * tex.width).astype(int), 0, tex.width - 1)]
+            baked[name] = (tex, vcol); print(name, 'texture kept'); continue
         t0 = time.time(); tex, w, vcol, part = bake_texture(f, name, views); print(name, 'baked in %.0fs' % (time.time() - t0))
         nmap = normal_map(tex, w); part.garment = replace(part.garment, texture=tex, normal=nmap if NORMALS else None, **({'fabric': char.get('fabric')} if (char.get('fabric') and name == 'scanned') else {}))
         baked[name] = (tex, vcol)

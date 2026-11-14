@@ -25,7 +25,11 @@ with blade, hilt and belt vertices held; `photo_bake.py` projects the front and 
 pose and slider fit from MediaPipe landmarks on the photographs).
 
     python dress.py results/redhead-clothes-1500.glb ../image_fit_scan/aligned5.npy OUT.glb [--keep-covered] [--state OUT.npz]
-    LEVEL=hero BRAID_STEP=12 BRAID_SIDES=8 python dress_full.py results/redhead-clothes-1500.glb ../image_fit_scan/aligned5.npy OUT
+    KEEP_GARMENT_TEXTURE=1 LEVEL=hero BRAID_STEP=12 BRAID_SIDES=8 python dress_full.py results/redhead-clothes-1500.glb ../image_fit_scan/aligned5.npy OUT
+
+`KEEP_GARMENT_TEXTURE=1` keeps the garment's own picture, baked from the clothes-only sheet, and gives it no normal map; without it `bake_photo.py`
+re-projects the figure's photos over it (the coat is smaller there and lit differently, so the pattern blurs) and derives a normal map from the
+result's luminance, which embosses a pattern that is already in the colour.
 
 `dress.py` is the body and garment with a plain skin. `dress_full.py` is `image_fit_scan/bake_photo.py` (photo textures, face, hair, braid,
 boots) with the two changes below, and writes `OUT.glb`. `peek.py` renders close-ups of the body (skin colour) and garment (grey) from a
