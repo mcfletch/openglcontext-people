@@ -40,6 +40,12 @@ def protrusions(body: fuse.Surface, P: np.ndarray, T: np.ndarray, reach: float =
     return Finding('protruding scraps', float(scraps), limit, scraps <= limit, '%d clusters of fewer than %d triangles more than %.2f m out' % ((sizes < smallest).sum(), smallest, reach))
 
 
+def stretched(P: np.ndarray, T: np.ndarray, longest: float = 0.5, limit: float = 0.0) -> Finding:
+    """The number of triangles with an edge longer than ``longest`` metres: a vertex thrown far from the rest of the cloth by a bad binding."""
+    edge = np.linalg.norm(P[T] - P[np.roll(T, 1, axis=1)], axis=2).max(1); count = int((edge > longest).sum())
+    return Finding('stretched triangles', float(count), limit, count <= limit, 'longest edge %.2f m' % float(edge.max()))
+
+
 def _facing(body: fuse.Surface, P: np.ndarray, T: np.ndarray, reach: float = 0.03):
     """(near, dot): the triangles within ``reach`` of the body, and how far each one's normal points along the body's outward normal there."""
     c = P[T]; n = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]); n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
@@ -84,7 +90,7 @@ def sleeve_coverage(P: np.ndarray, uv: np.ndarray, size: int, arms: dict[int, np
 
 def audit(body: fuse.Surface, P: np.ndarray, T: np.ndarray, uv: np.ndarray | None = None, size: int = 0, arms: dict | None = None) -> list[Finding]:
     """Every check on the garment (P, T) worn on ``body``; the sleeve checks need its ``uv`` (v down), the atlas ``size`` and the body's ``arms`` by side."""
-    findings = [loose_pieces(P, T), protrusions(body, P, T), winding(body, P, T), inner_lips(body, P, T)]
+    findings = [loose_pieces(P, T), protrusions(body, P, T), stretched(P, T), winding(body, P, T), inner_lips(body, P, T)]
     if uv is not None and arms is not None: findings += sleeve_coverage(P, uv, size, arms)
     return findings
 

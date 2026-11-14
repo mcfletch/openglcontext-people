@@ -34,3 +34,11 @@ def test_a_few_faces_toward_the_body_in_a_piece_wound_outward_are_not_a_winding_
     body = fuse.Surface(*sphere(1.0)); P, T = sphere(1.02); T = T.copy(); T[:20] = T[:20][:, [0, 2, 1]]
     assert audit.winding(body, P, T).ok
     assert audit.inner_lips(body, P, T).value > 0.0
+
+
+def test_a_vertex_thrown_across_the_garment_makes_stretched_triangles():
+    P, T = sphere(1.02)
+    assert audit.stretched(P, T, longest=0.5).ok
+    thrown = P.copy(); thrown[T[0, 0]] += [3.0, 0.0, 0.0]
+    found = audit.stretched(thrown, T, longest=0.5)
+    assert not found.ok and found.value >= 1

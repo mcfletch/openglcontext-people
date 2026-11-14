@@ -12,6 +12,23 @@ import argparse, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIT = os.path.join(os.path.dirname(HERE), 'image_fit_scan')
 
+HANDS = ('Hand', 'Thumb', 'Index', 'Middle', 'Ring', 'Little')
+
+
+def nearest_body(P, bones, weights, names, points, K=6):
+    """(distances, indices) of the ``K`` body vertices nearest each of ``points``, leaving out those whose main bone is in a hand.
+
+    Cloth that lies against a posed hand, a pocket or a belt held in it, would take the hand's transform and be thrown far from the cloth around
+    it; a garment is bound to the arm, never to the fingers.
+    """
+    import numpy as np
+    from scipy.spatial import cKDTree
+    main = bones[np.arange(len(bones)), np.argmax(weights, axis=1)]
+    free = np.nonzero([not any(k in names[b] for k in HANDS) for b in main])[0]
+    dist, near = cKDTree(P[free]).query(points, k=K)
+    return dist, free[near]
+
+
 def smoothed_unpose(build, rounds, arm_bind=True):
     """``place.unpose`` with each vertex's blended transform averaged with its neighbours in the garment's own connectivity ``rounds`` times.
 
@@ -24,7 +41,7 @@ def smoothed_unpose(build, rounds, arm_bind=True):
         P, p = m.posed(x); body = m.body
         Rb = np.einsum('vkij,vk->vij', p.rotation[body.bones], body.weights); tb = np.einsum('vki,vk->vi', p.offset[body.bones], body.weights)
         Cp = build.C * x[0] + x[1:4]
-        dist, idx = cKDTree(P).query(Cp, k=K)
+        dist, idx = nearest_body(P, body.bones, body.weights, list(m.f.rig.names), Cp, K)
         w = 1.0 / np.maximum(dist, 1e-4) ** 2; w /= w.sum(1, keepdims=True)
         M = np.einsum('ck,ckij->cij', w, Rb[idx]); t = np.einsum('ck,cki->ci', w, tb[idx])
         if arm_bind:

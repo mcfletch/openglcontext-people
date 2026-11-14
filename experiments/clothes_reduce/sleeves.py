@@ -184,6 +184,7 @@ def placer(profile, size, clearance=0.012):
     def place(P, uv, names, heads, arms, scale):
         P = P.copy(); h = lambda n: heads[list(names).index(n)]; row = uv[:, 1] * size; strip = row >= size - STRIP + 0.5 * MARGIN; half = size // 2
         for side, sg in (('left', 1), ('right', -1)):
+            if str(sg) not in profile: continue                                  # no sleeve was found on this side
             info = profile[str(sg)]; mine = np.nonzero(strip & ((uv[:, 0] < 0.5) == (sg == 1)))[0]
             if not len(mine): continue
             upper, elbow, wrist = h(side + 'UpperArm'), h(side + 'LowerArm'), h(side + 'Hand')

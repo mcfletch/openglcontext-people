@@ -163,3 +163,14 @@ def test_a_sleeve_the_surface_skips_a_stretch_of_still_has_a_profile_all_along()
 def test_a_stub_on_a_torso_that_a_growth_would_run_down_is_not_a_sleeve():
     body, body_f = box(cells=10); stub, stub_f = tube_garment(length=0.05)
     assert not sleeves.find_sleeve(np.concatenate([body, stub]), np.concatenate([body_f, stub_f + len(body)]), 1).any()
+
+
+def test_the_placer_serves_a_garment_with_a_sleeve_on_one_side():
+    from PIL import Image
+    P, F, per_tube = torso_with_sleeves(); F = np.concatenate([F[:per_tube], F[2 * per_tube:]]); uv = np.random.default_rng(0).random((len(P), 2)) * 0.5
+    new_P, new_F, new_uv, picture, profile = sleeves.rebuild(P, F, uv, Image.new('RGB', (64, 64)))
+    names = [side + bone for side in ('left', 'right') for bone in ('UpperArm', 'LowerArm', 'Hand')]
+    heads = np.array([[s * x, 0.0, 0.0] for s in (1, -1) for x in (0.2, 0.5, 0.8)])
+    arms = {'left': np.array([[0.5, 0.0, 0.0]]), 'right': np.array([[-0.5, 0.0, 0.0]])}
+    placed = sleeves.placer(profile, picture.size[0])(new_P, new_uv, names, heads, arms, 1.0)
+    assert np.isfinite(placed).all() and len(placed) == len(new_P)

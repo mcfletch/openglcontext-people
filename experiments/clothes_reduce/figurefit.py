@@ -25,6 +25,9 @@ LIMBS = ['leftUpperArm', 'rightUpperArm', 'leftLowerArm', 'rightLowerArm', 'left
 DETAILS = ['torso-scale-horiz-decr-incr', 'measure-shoulder-dist-decr-incr', 'hip-scale-horiz-decr-incr', 'measure-upperarm-length-decr-incr',
            'measure-lowerarm-length-decr-incr', 'measure-upperleg-height-decr-incr', 'measure-lowerleg-height-decr-incr', 'buttocks-volume-decr-incr',
            'hip-scale-depth-decr-incr', 'torso-scale-vert-decr-incr']
+#: The direction (across, down) of an arm with no sleeve to follow, and how far in radians it may turn from it.
+RELAXED = (0.7, 0.7)
+HANG = 0.5
 POSE = 4                                  # the vector: scale, translation (3), then three numbers a limb bone, then weight, details, height
 NV = POSE + 3 * len(LIMBS)
 
@@ -146,20 +149,21 @@ class Fit:
             K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]]); return np.eye(3) + K + K @ K / (1 + c)
         names = list(self.figure.rig.names); heads = self.figure.heads; done = []
         for side, sg in (('left', 1), ('right', -1)):
-            mask = sleeves.find_sleeve(self.C, self.T, sg)
-            if mask.sum() < 20: continue
-            found = sleeves.Sleeve(self.C, self.T, mask, sg); out = found.axis                   # from the shoulder toward the cuff
-            iu, il, ih = (names.index(side + k) for k in ('UpperArm', 'LowerArm', 'Hand'))
+            mask = sleeves.find_sleeve(self.C, self.T, sg); iu, il, ih = (names.index(side + k) for k in ('UpperArm', 'LowerArm', 'Hand'))
+            if mask.sum() >= 20: out = sleeves.Sleeve(self.C, self.T, mask, sg).axis                  # from the shoulder toward the cuff
+            else: out = np.array([sg * RELAXED[0], -RELAXED[1], 0.0])                           # nothing to pin the arm to: it hangs, and stays near there
             A = arc(heads[il] - heads[iu], out); B = arc(A @ (heads[ih] - heads[il]), out)
             for bone, rot in ((side + 'UpperArm', R.from_matrix(A).as_rotvec()), (side + 'LowerArm', R.from_matrix(A.T @ B @ A).as_rotvec())):
-                k = LIMBS.index(bone); self.x[POSE + 3 * k: POSE + 3 * k + 3] = np.clip(rot, self.lo[POSE + 3 * k: POSE + 3 * k + 3], self.hi[POSE + 3 * k: POSE + 3 * k + 3])
-            done.append(side)
+                k = LIMBS.index(bone); lo, hi = POSE + 3 * k, POSE + 3 * k + 3
+                self.x[lo:hi] = np.clip(rot, self.lo[lo:hi], self.hi[lo:hi])
+                if mask.sum() < 20: self.lo[lo:hi], self.hi[lo:hi] = np.maximum(self.lo[lo:hi], self.x[lo:hi] - HANG), np.minimum(self.hi[lo:hi], self.x[lo:hi] + HANG)
+            if mask.sum() >= 20: done.append(side)
         return done
 
     def run(self, rounds: int = 3, iterations: int = 30, start: np.ndarray | None = None) -> dict[str, float]:
         """Fit everything; from ``start`` (a solution for the same garment) if given, else from the arms along their sleeves."""
-        if start is None: self.aimed = self.aim_arms()
-        else: self.x = np.clip(start.copy(), self.lo, self.hi); self.aimed = ['warm']
+        self.aimed = self.aim_arms()                                         # also bounds the arms of a garment with no sleeves
+        if start is not None: self.x = np.clip(start.copy(), self.lo, self.hi); self.aimed = ['warm']
         self.pose0 = self.x[POSE:NV].copy(); everything = np.arange(len(self.x))
         for _ in range(rounds): self.optimise(everything, iterations)
         return self.report()
