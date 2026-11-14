@@ -153,12 +153,29 @@ def tube(sleeve, base_vertex, x0, width, size, top):
     return pos, tri + base_vertex, uv
 
 
-def rebuild(P, F, uv, texture, sides=(1, -1), worn=None, scale=1.0, masks=None):
+AMBIGUOUS = 22.0     # distance in Lab (lightness counting a third) within which a sleeve's colour is taken for skin
+
+
+def skin_like(P, F, uv, mask, tex, W, H0, S, hand) -> bool:
+    """Whether the mean colour of the garment triangles in ``mask`` is near the hand colour ``hand`` (Lab), so that the photograph cannot tell them from the arm."""
+    from arms import to_lab
+    corners = uv[F[mask]].mean(1) * np.array([S / W, S / H0])
+    rgb = tex[np.clip((corners[:, 1] * H0).astype(int), 0, H0 - 1), np.clip((corners[:, 0] * W).astype(int), 0, W - 1)]
+    mean = to_lab(rgb.mean(0))
+    return bool(np.linalg.norm((mean - np.asarray(hand)) * [0.35, 1.0, 1.0]) < AMBIGUOUS)
+
+
+def rebuild(P, F, uv, texture, sides=(1, -1), worn=None, scale=1.0, masks=None, skin=None, roots=None):
     """The garment (P, F, uv with v down, texture) with its sleeves replaced; returns the same four, the texture square again with a strip added, and each side's profile.
 
     ``worn`` is the length in metres of each arm that the person's photograph shows covered, from the shoulder ({side: metres}); ``scale`` is the garment's
     units to metres.  A sleeve longer than that is cut to it, taking its colour from the end nearest the shoulder and marked ``anchored`` in its profile so
     that ``placer`` puts it at the shoulder, and a side whose arm is shown bare gets no sleeve at all.  A side not in ``worn`` keeps the scan's sleeve.
+
+    ``skin`` ({side: Lab colour of the hand in the photograph}) says where a reading of ``worn`` is trusted: a sleeve whose colour in the scan lies within
+    ``AMBIGUOUS`` of it could not be told from the arm in the photograph, and its ``worn`` is ignored.
+
+    ``roots`` (``arm_masks`` with ``beyond`` below zero) is all the cloth lying against each arm, shoulder included, and is removed where the arm is shown bare.
 
     ``masks`` (from ``arm_masks``) names the cloth lying against each arm: it is the sleeve where ``find_sleeve`` finds none, and is removed with the sleeve where it finds one."""
     W, H0 = texture.size; S = max(W, H0) + STRIP
@@ -175,8 +192,11 @@ def rebuild(P, F, uv, texture, sides=(1, -1), worn=None, scale=1.0, masks=None):
         if not mask.any(): print('sleeve %+d: none found' % side); continue                  # a sleeveless side keeps its garment as it is
         remove |= mask; whole = Sleeve(P, F, mask, side, axis=axis); full = whole.stop - whole.start
         limit = None if worn is None or side not in worn else worn[side] / scale
+        if limit is not None and skin and side in skin and skin_like(P, F, uv, mask, tex, W, H0, S, skin[side]): limit = None
         if limit is not None and limit < BARE * full:
-            print('sleeve %+d: the photograph shows the arm bare' % side); continue
+            print('sleeve %+d: the photograph shows the arm bare' % side)
+            if roots and side in roots: remove |= roots[side][0]                  # the scan's sleeve down to its shoulder: no stub is left on a bare arm
+            continue
         anchored = limit is not None and limit < full; sleeve = Sleeve(P, F, mask, side, limit, axis) if anchored else whole
         print('sleeve %+d: %d triangles replaced by %d; axis %s, length %.2f, half-width %.3f..%.3f, half-depth %.3f..%.3f' % (
             side, mask.sum(), 2 * RING * (STATIONS - 1), sleeve.axis.round(2), sleeve.stop - sleeve.start, sleeve.halves[:, 0].min(), sleeve.halves[:, 0].max(), sleeve.halves[:, 1].min(), sleeve.halves[:, 1].max()))
@@ -209,16 +229,20 @@ if __name__ == '__main__':
     ap.add_argument('--fit', help='the fit stage\'s directory (fit.npy, fit_state.npz): cloth lying against an arm of the fitted body is that side\'s sleeve where no cuff is found')
     a = ap.parse_args()
     d = np.load(a.base + '_mesh.npz'); P, F, uv = d['Q'], d['F'], d['uv']; texture = Image.open(a.base + '.png')
-    worn = {int(side): found['worn'] for side, found in json.load(open(a.worn)).items()} if a.worn else None
-    masks = None
+    read = json.load(open(a.worn)) if a.worn else {}
+    worn = {int(side): found['worn'] for side, found in read.items()} or None
+    skin = {int(side): found['hand'] for side, found in read.items()} or None
+    masks = roots = None
     if a.fit:
         import os
 
         import arms
 
         x = np.load(os.path.join(a.fit, 'fit.npy')); state = np.load(os.path.join(a.fit, 'fit_state.npz'))
-        masks = arm_masks(P, F, float(x[0]), x[1:4], state['body_P'], arms.neutral_arms())
-    P2, F2, uv2, tex, profile = rebuild(P, F, uv, texture, worn=worn, scale=a.scale, masks=masks)
+        neutral = arms.neutral_arms()
+        masks = arm_masks(P, F, float(x[0]), x[1:4], state['body_P'], neutral)
+        roots = arm_masks(P, F, float(x[0]), x[1:4], state['body_P'], neutral, beyond=-1.0)
+    P2, F2, uv2, tex, profile = rebuild(P, F, uv, texture, worn=worn, scale=a.scale, masks=masks, skin=skin, roots=roots)
     json.dump({'size': tex.size[0], 'sides': profile}, open(a.out + '_sleeves.json', 'w'))
     import surface
     N = surface.vertex_normals(P2, F2); np.savez(a.out + '_mesh.npz', Q=P2, F=F2, uv=uv2, N=N); tex.save(a.out + '.png'); print('wrote', a.out, len(F2), 'triangles')

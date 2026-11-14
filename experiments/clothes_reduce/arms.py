@@ -21,6 +21,8 @@ LIGHT = 0.35
 FOREGROUND = 0.4  # least share of the arm's vertices that must land on the person for the reading to count
 HUE = (15.0, 75.0)  # degrees of Lab hue of a skin colour
 BINS = 10
+TURN = 0.004  # score lost per degree an arm is turned
+ANGLES = np.radians(np.arange(-110, 111, 2.0))  # turns tried when laying an arm onto the photograph
 ARM_BONES = ('UpperArm', 'LowerArm', 'Hand')
 
 
@@ -55,14 +57,48 @@ class Unreadable(Exception):
     """An arm that the photograph cannot be read along; the message says why."""
 
 
-def covered(body_P, indices, view, pix, skin=SKIN, mask=None) -> dict:
+def aligned(
+    xy, shoulder, mask, centre, angles=ANGLES, scales=(0.85, 1.0, 1.15)
+) -> np.ndarray:
+    """The arm's pixel positions ``xy`` turned and scaled about ``shoulder`` to lie best on the person outside the torso column.
+
+    The torso column is the pixels between the figure's centre line at column ``centre`` and as far on the other side as ``shoulder`` is: a pixel of
+    ``mask`` inside it may be torso, so only points outside it count.  The fit hangs an arm by the cloth it was fitted to, and the person in the
+    photograph may hold theirs differently; an arm that already lies on the person is left alone.
+    """
+    half = abs(shoulder[0] - centre)
+    height, width = mask.shape
+
+    def hit(points) -> float:
+        ix = np.rint(points[:, 0]).astype(int)
+        iy = np.rint(points[:, 1]).astype(int)
+        inside = (ix >= 0) & (ix < width) & (iy >= 0) & (iy < height)
+        on = np.zeros(len(points), bool)
+        on[inside] = mask[iy[inside], ix[inside]] & (np.abs(points[inside, 0] - centre) > 0.9 * half)
+        return float(on.mean())
+
+    best, best_score = xy, hit(xy)                                         # the fit's own arm, which a turn must beat after its penalty
+    for angle in angles:
+        c, s = np.cos(angle), np.sin(angle)
+        for scale in scales:
+            moved = shoulder + scale * (xy - shoulder) @ np.array([[c, s], [-s, c]])
+            score = hit(moved) - TURN * abs(np.degrees(angle)) - 0.2 * abs(scale - 1.0)
+            if score > best_score + 1e-6:
+                best, best_score = moved, score
+    return best
+
+
+def covered(body_P, indices, view, pix, skin=SKIN, mask=None, centre=None) -> dict:
     """Raises ``Unreadable`` where the reading is not to be trusted: fewer than ``FOREGROUND`` of the arm's vertices land on the person (``mask``, where given; only those are read), or the hand's colour is not a skin colour.  Otherwise {'skin': per-tenth share of skin-coloured pixels shoulder to wrist, 'length': fraction of the arm covered, 'arm': shoulder to wrist in metres, 'worn': metres covered, 'hand': the hand's colour} for one arm."""
     P = body_P[indices]
     shoulder = P[np.argmin(np.abs(P[:, 0]))]
     wrist = P[np.argmax(np.linalg.norm(P - shoulder, axis=1))]
     axis = (wrist - shoulder) / np.linalg.norm(wrist - shoulder)
     along = (P - shoulder) @ axis / np.linalg.norm(wrist - shoulder)
-    xy = np.rint(view.project(P)).astype(int)
+    xy = view.project(P)
+    if mask is not None and centre is not None:
+        xy = aligned(xy, view.project(shoulder[None])[0], mask, centre)
+    xy = np.rint(xy).astype(int)
     H, W = pix.shape[:2]
     inside = (xy[:, 0] >= 0) & (xy[:, 0] < W) & (xy[:, 1] >= 0) & (xy[:, 1] < H)
     if mask is not None:
@@ -101,7 +137,18 @@ def neutral_arms() -> dict[int, np.ndarray]:
     """``arm_vertices`` of the body at neutral settings; the body's vertices and bone weights are the same at any setting."""
     from lib import make
 
-    spec = {'gender': 0.5, 'age': 0.5, 'weight': 0.5, 'muscle': 0.5, 'height': 0.5, 'top': 'none', 'bottom': 'none', 'over': 'none', 'shoes': 'none', 'hair': 'none'}
+    spec = {
+        'gender': 0.5,
+        'age': 0.5,
+        'weight': 0.5,
+        'muscle': 0.5,
+        'height': 0.5,
+        'top': 'none',
+        'bottom': 'none',
+        'over': 'none',
+        'shoes': 'none',
+        'hair': 'none',
+    }
     return arm_vertices(make(spec))
 
 
@@ -119,10 +166,11 @@ def of_character(name: str, arms: dict, root: str | None = None) -> dict:
         os.path.join(root, 'person.png'),
     )
     mask = view.mask()
+    centre = float(view.project(np.array([[state['body_P'][:, 0].mean(), 0.0, 0.0]]))[0][0])
     out = {}
     for side in (1, -1):
         try:
-            out[str(side)] = covered(state['body_P'], arms[side], view, pix, mask=mask)
+            out[str(side)] = covered(state['body_P'], arms[side], view, pix, mask=mask, centre=centre)
         except Unreadable as why:
             out[str(side)] = str(why)
     return out

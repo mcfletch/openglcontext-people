@@ -66,6 +66,38 @@ def test_dark_skin_with_a_light_palm_counts_as_skin_along_the_arm():
 def test_only_the_vertices_that_land_on_the_person_are_read():
     P, indices, pix = arm_and_photo(0.5)
     mask = np.ones(pix.shape[:2], bool)
-    mask[:, 300:340] = False                                      # the person's mask has a gap where the arm projects
+    mask[:, 300:340] = False  # the person's mask has a gap where the arm projects
     found = arms.covered(P, indices, Camera(), pix, mask=mask)
     assert found['length'] == pytest.approx(0.5, abs=0.11)
+
+
+def test_an_arm_drawn_at_the_wrong_angle_is_turned_onto_the_one_in_the_photograph():
+    centre = 300.0
+    shoulder = np.array([350.0, 200.0])
+    mask = np.zeros((600, 700), bool)
+    mask[:, 250:350] = True  # the torso column
+    for t in np.linspace(
+        0, 1, 200
+    ):  # the arm in the photograph: down and outward at 30 degrees below horizontal
+        x, y = shoulder + t * 250 * np.array([np.cos(np.radians(30)), np.sin(np.radians(30))])
+        mask[int(y) - 12 : int(y) + 12, int(x) - 12 : int(x) + 12] = True
+    drawn = np.array(
+        [
+            shoulder + t * 250 * np.array([np.cos(np.radians(-5)), np.sin(np.radians(-5))])
+            for t in np.linspace(0, 1, 60)
+        ]
+    )  # the fitted arm, nearly horizontal
+    moved = arms.aligned(drawn, shoulder, mask, centre)
+    angle = np.degrees(np.arctan2(*(moved[-1] - moved[0])[::-1]))
+    assert angle == pytest.approx(30, abs=6)
+
+
+def test_an_arm_that_already_lies_on_the_person_outside_the_torso_is_left_where_it_is():
+    centre = 300.0
+    shoulder = np.array([350.0, 200.0])
+    mask = np.zeros((600, 700), bool)
+    mask[:, 250:350] = True
+    drawn = np.array([shoulder + t * 250 * np.array([1.0, 0.0]) for t in np.linspace(0, 1, 60)])
+    for x, y in drawn:
+        mask[int(y) - 12 : int(y) + 12, int(x) - 12 : int(x) + 12] = True
+    assert arms.aligned(drawn, shoulder, mask, centre) == pytest.approx(drawn)

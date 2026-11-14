@@ -274,3 +274,33 @@ def test_the_tube_vertices_of_a_side_are_those_in_its_half_of_the_strip_below_th
     assert len(left) == len(right) == sleeves.STATIONS * (sleeves.RING + 1)
     assert (new_P[left][:, 0] > 0).all() and (new_P[right][:, 0] < 0).all()
     assert not set(left) & set(right)
+
+
+def test_a_photograph_reading_is_ignored_where_the_sleeve_is_the_colour_of_skin():
+    from PIL import Image
+    P, F, uv, _ = sleeved_garment()
+    skin = Image.new('RGB', (64, 64), (200, 150, 130))
+    hand = [67.0, 17.0, 20.0]                                         # Lab of that colour, roughly
+    _, _, _, _, profile = sleeves.rebuild(P, F, uv, skin, worn={1: 0.0, -1: 0.0}, scale=1.0, skin={1: hand, -1: hand})
+    assert set(profile) == {'1', '-1'} and not profile['1']['anchored']
+
+
+def test_a_photograph_reading_is_used_where_the_sleeve_is_not_the_colour_of_skin():
+    from PIL import Image
+    P, F, uv, _ = sleeved_garment()
+    blue = Image.new('RGB', (64, 64), (40, 70, 140))
+    hand = [67.0, 17.0, 20.0]
+    _, _, _, _, profile = sleeves.rebuild(P, F, uv, blue, worn={1: 0.0, -1: 0.0}, scale=1.0, skin={1: hand, -1: hand})
+    assert profile == {}
+
+
+def test_an_arm_shown_bare_loses_the_root_of_the_scans_sleeve_at_the_shoulder_too(monkeypatch):
+    from PIL import Image
+    P, F, per_tube = torso_with_sleeves(); body, arms = bodies_with_arms(); uv = np.random.default_rng(0).random((len(P), 2)) * 0.5
+    masks = sleeves.arm_masks(P, F, 1.0, np.zeros(3), body, arms)
+    roots = sleeves.arm_masks(P, F, 1.0, np.zeros(3), body, arms, beyond=-1.0)
+    assert roots[1][0].sum() > masks[1][0].sum()
+    new_P, new_F, new_uv, _, profile = sleeves.rebuild(P, F, uv, Image.new('RGB', (64, 64), (90, 90, 90)), worn={1: 0.0}, scale=1.0, masks=masks, roots=roots)
+    old = new_uv[new_F][:, :, 1].max(1) < 0.15
+    left = new_P[new_F[old]].mean(1)[:, 0] > 0.21
+    assert '1' not in profile and left.sum() == 0

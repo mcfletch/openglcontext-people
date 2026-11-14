@@ -70,8 +70,11 @@ the skin colour and reports, per tenth of each arm from the shoulder, the share 
 third); the arm is covered out to the first two consecutive tenths that are mostly skin. `pipeline.py` runs it as the `worn` stage, writing
 `work/worn.json`, and `sleeves.py --worn` cuts a longer sleeve to that length from the shoulder (its colour taken from the shoulder end of the scan's
 sleeve, `anchored` in the profile so `placer` starts at the shoulder), and leaves a side off where the photograph shows less than 15% of the scan's
-sleeve covered. A side is not read, and keeps the scan's sleeve, where fewer than 85% of the arm's vertices land on the person or where the hand's
-colour is not a skin hue (an arm the fit has hung differently from the photograph).
+sleeve covered; for a bare arm the cloth against the whole arm, shoulder included, is removed with the scan's sleeve. The fit hangs an arm by the
+cloth it was fitted to, and the person may hold theirs differently, so `arms.aligned` first turns (up to 110 degrees, 0.004 of score per degree) and
+scales the projected arm about its shoulder to lie best on the person outside the torso column. A side is not read, and keeps the scan's sleeve,
+where fewer than 40% of the arm's vertices land on the person, where the hand's colour is not a skin hue, or where the scan's sleeve is itself
+within 22 (Lab, lightness a third) of the hand's colour (tan buckskin, a khaki shirt), because the photograph cannot tell that cloth from the arm.
 
 `find_sleeve` needs a cuff that reaches out from the torso, so a short or loose sleeve (a T-shirt's, a rolled sleeve) gives it nothing, and the stub
 is then carried onto the posed arm as torn flaps. `sleeves.py --fit DIR` also reads the fit stage's body: `arm_masks` takes the cloth triangles whose
