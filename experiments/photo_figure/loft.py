@@ -84,12 +84,14 @@ def profile(
     clearance: float = 0.02,
     depth: float = 0.78,
     opens: int = 9,
+    side: tuple[np.ndarray, object] | None = None,
 ) -> dict[str, np.ndarray]:
     """The rings of the cloth from height ``top`` down to ``hem`` (metres): {'y', 'a' half-width, 'x' centre, 'b' half-depth, 'z' centre}, ordered top to bottom.
 
     The half-width and the middle at each height are the person's silhouette's in ``camera`` (a ``silhouette.Camera`` for the mask ``person``); the cloth
     is no narrower than the rest-pose ``body`` (vertices, height up) plus ``clearance``, and its half-depth is ``depth`` of its half-width or the body's plus
-    ``clearance``, whichever is more.  The first ``opens`` rings go from the body's own size to that.
+    ``clearance``, whichever is more.  ``side`` (the person's mask in a side view and its ``Camera``) gives the half-depth and the middle in z at each height
+    in place of ``depth``.  The first ``opens`` rings go from the body's own size to that.
     """
     ys = np.linspace(top, hem, max(2, int(np.ceil((top - hem) / step)) + 1))
     a, x, b, z = [], [], [], []
@@ -118,8 +120,16 @@ def profile(
         own_b.append(zh + clearance)
         a.append(half)
         x.append(centre)
-        b.append(max(depth * half, zh + clearance))
-        z.append(zc)
+        deep, zmid = depth * half, zc
+        if side is not None:
+            mask, cam = side
+            line = int(np.clip(round(cam.ground - cam.scale * y), 0, mask.shape[0] - 1))
+            span = blob(mask[line], int(round(cam.cx + cam.scale * zc)))
+            if span is not None:
+                near_z, far_z = (span[0] - cam.cx) / cam.scale, (span[1] - cam.cx) / cam.scale
+                deep, zmid = 0.5 * (far_z - near_z), 0.5 * (near_z + far_z)
+        b.append(max(deep, zh + clearance))
+        z.append(zmid)
     ramp = np.clip(
         np.arange(len(ys)) / float(opens), 0.0, 1.0
     )  # the first rings hug the body and the cloth opens below them

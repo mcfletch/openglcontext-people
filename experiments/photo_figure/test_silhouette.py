@@ -60,3 +60,35 @@ def test_a_view_can_ignore_rows_so_that_a_silhouette_only_scores_above_them():
     body[:20, 10:30] = True  # the body matches the person above row 20 only
     views = bodyfit.Views({'front': person}, 40, ignore=(20, 39))
     assert silhouette.iou(views.cleared(body, views.ignore), views.masks['front']) == pytest.approx(1.0)
+
+
+def test_in_the_side_view_the_front_of_the_body_is_to_the_right():
+    camera = silhouette.Camera('side', 400, 200.0, 200.0, 380.0)
+    ahead = camera.project(np.array([[0.0, 1.0, 0.2]]))
+    behind = camera.project(np.array([[0.0, 1.0, -0.2]]))
+    assert ahead[0, 0] > 200 > behind[0, 0]
+    assert ahead[0, 1] == pytest.approx(180)
+    assert camera.project(np.array([[0.3, 1.0, 0.0]]))[0, 0] == pytest.approx(200)  # a step sideways does not move it across the view
+
+
+def test_the_window_of_a_side_camera_is_offset_along_depth():
+    camera = silhouette.Camera('side', 400, 200.0, 220.0, 380.0)
+    centre, extent = camera.window()
+    assert extent == pytest.approx(1.0)
+    assert centre == pytest.approx((0.0, (380 - 200) / 200, (200 - 220) / 200))
+
+
+def test_a_side_camera_is_fitted_to_the_depth_of_the_body():
+    P = np.array([[0.0, y, z] for z in np.linspace(-0.1, 0.3, 5) for y in np.linspace(0.0, 1.8, 19)])
+    mask = np.zeros((400, 400), bool)
+    mask[50:350, 100:180] = True
+    camera = silhouette.Camera.fitted('side', mask, P)
+    xy = camera.project(P)
+    assert 0.5 * (xy[:, 0].min() + xy[:, 0].max()) == pytest.approx(140, abs=1)
+
+
+def test_the_depth_of_a_point_is_its_distance_towards_the_camera():
+    P = np.array([[0.3, 1.0, 0.2]])
+    assert silhouette.toward('front', P)[0] == pytest.approx(0.2)
+    assert silhouette.toward('back', P)[0] == pytest.approx(-0.2)
+    assert silhouette.toward('side', P)[0] == pytest.approx(-0.3)

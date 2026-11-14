@@ -1,5 +1,5 @@
 import numpy as np
-from back_view import sheet
+from more_views import sheet
 from PIL import Image
 
 

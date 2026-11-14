@@ -41,9 +41,12 @@ photograph; no jagged pieces; no sleeves where none exist. Heavy (innkeeper, bak
 2. Legs on muscular builds (forge, guard) are still heavy-calved. Weight and muscle are now fitted from the rows above the hips only (`fit(upper=...)`), which
    fixed ranger and merchant; forge and guard keep muscle 0.88 because their torsos ask for it. The calf bulge is the MakeHuman muscle slider; limit it
    per region or cap the muscle slider for the legs.
-3. A character photographed from the front only gets its back from the image service: `python experiments/photo_figure/back_view.py NAME` (see below). Done for
+3. A character photographed from the front only gets its back from the image service: `python experiments/photo_figure/more_views.py NAME --back` (see below). Done for
    fighter (the only single-view character in the corpus); the back is now textured from a generated rear view.
-4. Side views are blotchy because only front and back are photographed; a side view from the service would fix both the sides and the shell depth.
+4. Side views (`more_views.py NAME --side`, done for all 18) give the body its depth and paint the sides and face profiles; the shell takes its depth and
+   middle from the side silhouette (`loft.profile(side=...)`). The generated side picture invents detail the front does not have (a belt on the dancer,
+   boots on a barefoot figure), so it is a fallback view in `project.bake`: it counts only where the front and back see a texel obliquely or not at all.
+   Open: the side silhouette includes the arms, which the generator poses differently from the front; the stride in a walking side pose is not fitted.
 5. Face detail is low (the photograph's face is a few hundred pixels): projecting at 2048 and from a closer crop of the head would help; eyes show dark
    marks on some faces.
 6. Hands, fingers and shoes are flat; the soles and any part no view sees take the nearest texel's colour.
@@ -58,11 +61,10 @@ photograph; no jagged pieces; no sleeves where none exist. Heavy (innkeeper, bak
 192.168.15.65:8000), not at `localhost`; check with `curl -s http://172.17.0.1:8000/health`. Image edit: `POST /v1/images/edits` multipart with
 `image[]=@file.png`, `prompt`, `size=1024x1024`, `seed`; the response is JSON with `data[0].b64_json`; an edit takes about 20 s.
 
-`experiments/photo_figure/back_view.py NAME` sends `corpus/NAME/person.png` with the rear-view prompt, writes `person-back.png`, keeps the original as
-`person-front-only.png` and replaces `person.png` with the 1216 by 832 two-view sheet (front left, back right) that `photo_figure.sheet_views` reads. One
-request at a time: an earlier host crash (see the memory note on GPU experiments) was a GPU load. Side views would need a third camera in `silhouette.py`
-and `project.py` (the `DIRECTION` and `Camera` tables hold front and back only).
-
+`experiments/photo_figure/more_views.py NAME --back` sends `corpus/NAME/person.png` with the rear-view prompt, writes `person-back.png`, keeps the original as
+`person-front-only.png` and replaces `person.png` with the 1216 by 832 two-view sheet (front left, back right) that `photo_figure.sheet_views` reads. `--side`
+writes `person-side.png` (profile facing right, arms relaxed), which `photo_figure` adds as a third view (`silhouette.py` has the `side` camera at -x). One
+request at a time: an earlier host crash (see the memory note on GPU experiments) was a GPU load. 
 ## Memory notes worth reading
 
 `figure-review-needs-textured-contact-sheets` (judge on the sheets, not on numbers), `gpu-experiments-can-take-down-the-desktop`,

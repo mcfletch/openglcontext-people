@@ -30,7 +30,10 @@ FIT_SIZE = 416
 
 
 def sheet_views(person: str) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray], int]:
-    """({view: the person's mask}, {view: the photograph}), each a square the height of the sheet, and that height."""
+    """({view: the person's mask}, {view: the photograph}), each a square the height of the sheet, and that height.
+
+    The views are the sheet's front and back and, where ``person-side.png`` lies beside the sheet, a side view.
+    """
     pix = np.asarray(Image.open(person).convert('RGB'), np.float32)
     count = photo.view_count(pix)
     mask = photo.foreground(pix, count) > 0
@@ -41,6 +44,11 @@ def sheet_views(person: str) -> tuple[dict[str, np.ndarray], dict[str, np.ndarra
         lo, hi = k * edge, (k + 1) * edge if k < count - 1 else width
         masks[view] = silhouette.square(mask[:, lo:hi], height)
         photos[view] = silhouette.square(pix[:, lo:hi], height)
+    side = os.path.join(os.path.dirname(person), 'person-side.png')
+    if os.path.exists(side):
+        picture = np.asarray(Image.open(side).convert('RGB'), np.float32)
+        masks['side'] = silhouette.square(photo.foreground(picture, 1) > 0, height)
+        photos['side'] = silhouette.square(picture, height)
     return masks, photos, height
 
 
@@ -75,7 +83,12 @@ def skirt(body, shape, cameras, small_masks, raster, baked, P, rows, log=print):
     top_y = hips_y + 0.10
     log('skirt from %.2f m to %.2f m' % (top_y, hem_y))
     rings = loft.profile(
-        small_masks['front'], front, top_y, hem_y, body.body.rest_positions[trunk_vertices(body)]
+        small_masks['front'],
+        front,
+        top_y,
+        hem_y,
+        body.body.rest_positions[trunk_vertices(body)],
+        side=(small_masks['side'], cameras['side']) if 'side' in small_masks else None,
     )
     positions, triangles, uv = loft.loft(rings)
     picture = Image.fromarray(loft.colours(rings, baked))
@@ -117,6 +130,8 @@ def build(person: str, gender: float, age: float, kind: str, size: int = 2048, l
     body = bodyfit.PhotoBody(gender, age)
     shape, overlap = bodyfit.fit(views, body, kind, log=log, upper=upper)
     P = body.posed(shape)
+    for view, camera in views.cameras(P).items():
+        log('%s overlap %.3f' % (view, silhouette.iou(views.cleared(views.raster.mask(camera, P, body.triangles), robe), views.masks[view])))
     N = surface.vertex_normals(P, body.triangles)
     raster = silhouette.Rasteriser(height)
     baked = []
@@ -132,6 +147,7 @@ def build(person: str, gender: float, age: float, kind: str, size: int = 2048, l
                     'photo': photos[view],
                     'mask': ndimage.binary_erosion(masks[view], iterations=3),
                     'depth': depth,
+                    'fallback': view == 'side',
                 },
             )()
         )

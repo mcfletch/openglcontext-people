@@ -60,3 +60,17 @@ def test_a_texel_no_view_sees_takes_the_nearest_views_pixel_at_its_position_not_
     assert (
         atlas[32, 8, 0] > 200 and atlas[32, 56, 1] > 200
     )  # left red and right green, as the photograph has them at those positions
+
+
+def test_a_fallback_view_counts_only_where_the_other_views_see_a_point_poorly():
+    P, T, N, uv = quad_mesh()
+    sure, extra = View(), View()
+    sure.photo[:] = (255, 0, 0)
+    extra.photo[:] = (0, 0, 255)
+    extra.fallback = True
+    atlas = project.bake(P, T, N, uv, [extra, sure], size=32)
+    assert atlas[16, 16, 0] > 250 and atlas[16, 16, 2] < 5  # a view that faces the point squarely leaves nothing for the fallback
+    assert project.bake(P, T, N, uv, [extra], size=32)[16, 16, 2] > 250  # alone it is the whole answer
+    slanted = np.tile([0.0, np.sqrt(1 - 0.3**2), 0.3], (4, 1))  # facing the camera at 0.3
+    grazing = project.bake(P, T, slanted, uv, [extra, sure], size=32)
+    assert 60 < grazing[16, 16, 2] < 200  # a view that only grazes the point shares it

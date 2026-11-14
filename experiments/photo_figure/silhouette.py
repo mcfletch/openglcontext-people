@@ -1,6 +1,7 @@
 """A person's photograph and a body drawn in the same pixels.
 
-The sheet holds a front view and, for most characters, a back view side by side.  Each view is padded to a square the height of the sheet so that one
+The sheet holds a front view and, for most characters, a back view side by side; a side view (the camera at -x, the figure facing the right of the picture)
+may follow.  Each view is padded to a square the height of the sheet so that one
 orthographic window of the GL renderer covers it exactly, and ``Camera`` says which window that is: the scale in pixels per metre, the column of the
 figure's middle and the row of its feet.  ``Camera.fitted`` sets those from the person's mask and a posed body, so that a body of the right height
 stands where the person does.
@@ -17,12 +18,20 @@ os.environ.setdefault('LIBGL_ALWAYS_SOFTWARE', '1')
 
 import numpy as np
 
-DIRECTIONS = {'front': (0.0, 0.0, 1.0), 'back': (0.0, 0.0, -1.0)}
+#: From the figure towards each view's camera.
+DIRECTIONS = {'front': (0.0, 0.0, 1.0), 'back': (0.0, 0.0, -1.0), 'side': (-1.0, 0.0, 0.0)}
+#: The direction of increasing column in each view.
+RIGHT = {'front': (1.0, 0.0, 0.0), 'back': (-1.0, 0.0, 0.0), 'side': (0.0, 0.0, 1.0)}
+
+
+def toward(view: str, P: np.ndarray) -> np.ndarray:
+    """How far each point of ``P`` lies towards the camera of ``view``."""
+    return P @ np.array(DIRECTIONS[view])
 
 
 @dataclass
 class Camera:
-    """Pixels of a square view: ``scale`` per metre, ``cx`` the column of x = 0 (of -x for the back view), ``ground`` the row of y = 0."""
+    """Pixels of a square view: ``scale`` per metre, ``cx`` the column of the figure's middle (x = 0, or -x for the back view, or z = 0 for the side view), ``ground`` the row of y = 0."""
 
     view: str
     size: int
@@ -31,7 +40,7 @@ class Camera:
     ground: float
 
     def across(self, P: np.ndarray) -> np.ndarray:
-        return P[:, 0] if self.view == 'front' else -P[:, 0]
+        return P @ np.array(RIGHT[self.view])
 
     def project(self, P: np.ndarray) -> np.ndarray:
         """The (column, row) of each point."""
@@ -41,8 +50,9 @@ class Camera:
         """The (centre, extent) of the orthographic window that covers exactly the square view, for ``glview.Viewer.render``."""
         extent = self.size / (2.0 * self.scale)
         u = (self.size / 2.0 - self.cx) / self.scale
-        centre = (u if self.view == 'front' else -u, (self.ground - self.size / 2.0) / self.scale, 0.0)
-        return centre, extent
+        right = np.array(RIGHT[self.view])
+        centre = u * right + np.array([0.0, (self.ground - self.size / 2.0) / self.scale, 0.0])
+        return (float(centre[0]), float(centre[1]), float(centre[2])), extent
 
     @classmethod
     def fitted(cls, view: str, mask: np.ndarray, P: np.ndarray) -> Camera:
@@ -50,7 +60,7 @@ class Camera:
         rows = np.nonzero(mask.any(1))[0]
         cols = np.nonzero(mask.any(0))[0]
         scale = (rows.max() - rows.min() + 1) / float(P[:, 1].max() - P[:, 1].min())
-        across = P[:, 0] if view == 'front' else -P[:, 0]
+        across = P @ np.array(RIGHT[view])
         cx = 0.5 * (cols.min() + cols.max() + 1) - scale * 0.5 * (across.min() + across.max())
         return cls(view, mask.shape[0], scale, cx, rows.max() + 1 + scale * P[:, 1].min())
 
