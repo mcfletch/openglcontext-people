@@ -41,7 +41,8 @@ photograph; no jagged pieces; no sleeves where none exist. Heavy (innkeeper, bak
 2. Legs on muscular builds (forge, guard) are still heavy-calved. Weight and muscle are now fitted from the rows above the hips only (`fit(upper=...)`), which
    fixed ranger and merchant; forge and guard keep muscle 0.88 because their torsos ask for it. The calf bulge is the MakeHuman muscle slider; limit it
    per region or cap the muscle slider for the legs.
-3. A single-view sheet (fighter) has a blotchy back: the sheet has no back view. **Ask the FLUX service for one** (see below).
+3. A character photographed from the front only gets its back from the image service: `python experiments/photo_figure/back_view.py NAME` (see below). Done for
+   fighter (the only single-view character in the corpus); the back is now textured from a generated rear view.
 4. Side views are blotchy because only front and back are photographed; a side view from the service would fix both the sides and the shell depth.
 5. Face detail is low (the photograph's face is a few hundred pixels): projecting at 2048 and from a closer crop of the head would help; eyes show dark
    marks on some faces.
@@ -53,20 +54,14 @@ photograph; no jagged pieces; no sleeves where none exist. Heavy (innkeeper, bak
 
 ## The FLUX service (asking it for a missing image)
 
-`flux-server/` runs on this machine, port 8000 (`./run.sh`; the user starts it). Image edit: `POST /v1/images/edits` multipart with `image[]=@file.png`,
-`prompt`, `size=1024x1024`, `seed`; the response is JSON with `data[0].b64_json`. The prompt for a back view that was prepared:
+`flux-server/` runs on the host, port 8000 (`./run.sh`; the user starts it). From the container it answers at `http://172.17.0.1:8000` (or
+192.168.15.65:8000), not at `localhost`; check with `curl -s http://172.17.0.1:8000/health`. Image edit: `POST /v1/images/edits` multipart with
+`image[]=@file.png`, `prompt`, `size=1024x1024`, `seed`; the response is JSON with `data[0].b64_json`; an edit takes about 20 s.
 
-    The same character seen from directly behind: rear view, full body, standing in the same pose with the arms relaxed, the same outfit, boots,
-    belts and lighting, on the same plain grey background.
-
-For the fighter (`corpus/fighter/person.png`, 1024 by 1024, front only) generate that, then build a two-view sheet in the layout the others use: 1216 by
-832, the front view in the left 608 columns and the back view in the right 608, each figure centred and standing on the same rows. `photo_figure.sheet_views`
-reads that layout (`photo.view_count` counts the views). Side views, if made, need a third camera in `silhouette.py` and `project.py` (the
-`DIRECTION` and `Camera` tables hold front and back only).
-
-**On 2026-11-14 the service stopped answering after one edit request (it had answered `/health` a minute before), and the user is rebooting to
-recover the GPU.** After the reboot the user starts it. Do not send the request again without checking that `curl -s localhost:8000/health` answers,
-and do one request at a time: the earlier host crash (see the memory note on GPU experiments) was also a GPU load.
+`experiments/photo_figure/back_view.py NAME` sends `corpus/NAME/person.png` with the rear-view prompt, writes `person-back.png`, keeps the original as
+`person-front-only.png` and replaces `person.png` with the 1216 by 832 two-view sheet (front left, back right) that `photo_figure.sheet_views` reads. One
+request at a time: an earlier host crash (see the memory note on GPU experiments) was a GPU load. Side views would need a third camera in `silhouette.py`
+and `project.py` (the `DIRECTION` and `Camera` tables hold front and back only).
 
 ## Memory notes worth reading
 
