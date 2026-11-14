@@ -18,15 +18,41 @@ import urllib.request
 
 #: The MakeHuman age slider (0 is one year, 0.1875 eleven, 0.5 twenty-five, 1 ninety) for each age group the model may answer.
 AGE = {'child': 0.2, 'adult': 0.5, 'elderly': 0.9}
+#: The engine's hair asset for each style the model may answer; the heads of covered and shaven people have none.
+HAIR = {
+    'bald': 'none',
+    'covered': 'none',
+    'short': 'short02',
+    'bob': 'bob01',
+    'long': 'long01',
+    'ponytail': 'ponytail01',
+    'braid': 'braid01',
+    'afro': 'afro01',
+}
+#: The mean colour (sRGB, 0 to 1) the hair asset's picture is tinted to, for each hair colour the model may answer; black keeps the asset's own.
+HAIR_COLOURS = {
+    'black': None,
+    'brown': (0.35, 0.22, 0.13),
+    'blonde': (0.82, 0.67, 0.41),
+    'red': (0.59, 0.25, 0.13),
+    'grey': (0.60, 0.60, 0.61),
+    'white': (0.88, 0.88, 0.86),
+}
 SCHEMA = {
     'type': 'object',
     'properties': {
         'body_type': {'type': 'string', 'enum': ['female', 'male']},
         'age': {'type': 'string', 'enum': list(AGE)},
+        'hair_style': {'type': 'string', 'enum': list(HAIR)},
+        'hair_colour': {'type': 'string', 'enum': list(HAIR_COLOURS)},
     },
-    'required': ['body_type', 'age'],
+    'required': ['body_type', 'age', 'hair_style', 'hair_colour'],
 }
-PROMPT = 'Describe the person in this photograph for a 3D character body: is the body female or male, and the age group? Answer in JSON.'
+PROMPT = (
+    'Describe the person in this photograph for a 3D character: is the body female or male, the age group, and the hair. '
+    'For the hair style choose the nearest of: bald (shaven or none), covered (a hood, hat or scarf hides it), short, bob (chin length), long '
+    '(past the shoulders, loose), ponytail, braid, afro (tight curls standing out). Answer in JSON.'
+)
 
 
 def ask(host: str, model: str, image: bytes, timeout: float = 600.0) -> dict:
@@ -63,12 +89,22 @@ def front_view(person: str) -> bytes:
 
 
 def settings_for(answer: dict) -> dict:
-    """The fit settings (``gender`` 1 for a male body, ``age`` on the MakeHuman slider) that follow from the model's ``answer``."""
-    return {'gender': 1.0 if answer['body_type'] == 'male' else 0.0, 'age': AGE[answer['age']]}
+    """What follows from the model's ``answer``: ``gender`` (1 for a male body), ``age`` on the MakeHuman slider, the ``hair`` asset and its ``hair_colour``."""
+    return {
+        'gender': 1.0 if answer['body_type'] == 'male' else 0.0,
+        'age': AGE[answer['age']],
+        'hair': HAIR[answer.get('hair_style', 'bald')],
+        'hair_colour': answer.get('hair_colour', 'black'),
+    }
+
+
+def fit_settings(found: dict) -> dict:
+    """The part of ``settings_for``'s result that is a field of the fit's ``Settings``."""
+    return {key: found[key] for key in ('gender', 'age') if key in found}
 
 
 def describe(person: str, host: str, model: str, asker=ask) -> dict:
-    """The fit settings for the person in the photograph at ``person``."""
+    """``settings_for`` the model's answer about the person in the photograph at ``person``."""
     return settings_for(asker(host, model, front_view(person)))
 
 

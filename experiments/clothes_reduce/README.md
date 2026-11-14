@@ -137,6 +137,18 @@ the front and back values; a slit in a skirt over a second layer counts as skin 
 `contact.py OUT.png [NAME ...]` writes one row per character: the person's photograph and the textured `figure.glb` from the front, back and
 side, for a person to look at.
 
+## Attributes and hair
+
+`attributes.py NAME` (the `attributes` stage) shows a vision-language model on an Ollama server (default `qwen3.8:27b` at 192.168.15.65) the front view
+of the person's photograph and asks four things, each answered from a fixed list: female or male body, age group (child 0.2, adult 0.5, elderly 0.9 on
+the MakeHuman slider), hair style and hair colour. `work/attributes.json` holds `gender`, `age`, `hair` and `hair_colour`. The fit stage takes
+`gender` and `age` as fixed (`attributes.fit_settings`). The dress stage writes `hair` into the character it builds: `bob`, `short`, `long`, `ponytail`,
+`braid` and `afro` are the engine's MakeHuman hair assets `bob01`, `short02`, `long01`, `ponytail01`, `braid01` and `afro01`; `bald` and `covered` (a
+hood, hat or scarf hides the hair) have none. `dress.tinted_hair` recolours the hair's picture to the mean colour of `black` (the asset's own), `brown`,
+`blonde`, `red`, `grey` or `white`: the picture's lightness relative to its own mean carries the strands, softened so that a pale colour does not clip.
+Eighteen of eighteen corpus characters get the body type and age group the photograph shows; the hair choices match the photographs except where the
+asset set has no nearer style (a topknot is a ponytail, tight curls an afro).
+
 ## Driver
 
 `driver.py NAME` lets a vision-language model on an Ollama server (default `qwen3.8:27b` at 192.168.15.65) correct one figure. It looks at a render

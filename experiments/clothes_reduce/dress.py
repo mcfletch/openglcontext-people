@@ -153,6 +153,27 @@ def audited(figure, size, expected=None, scan_edge=None):
     return audit.audit(fuse.Surface(body.rest_positions.astype(float), body.triangles), cloth.rest_positions.astype(float), cloth.triangles, uv, size, arms, expected, scan_edge)
 
 
+def tinted_hair(figure, name, colour):
+    """The picture of the figure's hair part ``name`` recoloured to the mean colour ``attributes.HAIR_COLOURS`` gives ``colour``; black, or no hair, leaves it.
+
+    The picture's lightness relative to its own mean, softened, carries the strands; scaling the channels instead would turn a dark picture's noise to white.
+    """
+    import attributes
+    import numpy as np
+    from dataclasses import replace
+    from PIL import Image
+    mean = attributes.HAIR_COLOURS.get(colour)
+    if not mean: return
+    for part in figure.parts:
+        if part.name != name: continue
+        pixels = np.asarray(part.garment.texture.convert('RGB'), float) / 255.0; light = pixels.mean(2)
+        relative = np.clip(light / max(light.mean(), 1e-3), 0.0, 2.5) ** 0.6; relative /= max(relative.mean(), 1e-3)
+        room = 1.0 / max(mean) - 1.0; peak = max(float(relative.max()) - 1.0, 1e-3)                  # a pale colour has little room above its mean for the strands
+        relative = 1.0 + (relative - 1.0) * min(1.0, room / peak)
+        out = np.clip(np.asarray(mean)[None, None, :] * relative[:, :, None], 0.0, 1.0)
+        part.garment = replace(part.garment, texture=Image.fromarray((out * 255.0 + 0.5).astype(np.uint8), 'RGB'))
+
+
 def hide_covered(figure):
     """The figure with the body's triangles that the garment covers dropped; returns the share dropped."""
     import fuse
@@ -165,6 +186,7 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0]); ap.add_argument('garment'); ap.add_argument('pose'); ap.add_argument('out'); ap.add_argument('--state', help='also write the body, garment and hair arrays to this .npz'); ap.add_argument('--keep-covered', action='store_true', help='leave the body triangles under the garment in')
     a = ap.parse_args(); out = os.path.abspath(a.out)
     figure, cloth, (macros, details), build = dressed(a.garment, a.pose)
+    tinted_hair(figure, build.char.get('hair'), build.char.CFG.get('hair_colour'))
     from opengl_people.export import export_glb
     skin = build.skin_of(figure, macros) if os.path.exists(os.path.join(FIT, build.char.get('front_half'))) and os.path.exists(os.path.join(FIT, build.char.get('seg_front'))) else plain_skin(build, figure, macros)
     import audit as _audit, json as _json

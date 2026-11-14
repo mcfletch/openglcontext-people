@@ -6,6 +6,8 @@ The stages call the project's scripts as subprocesses so that each starts from a
 """
 import json, os, subprocess, sys, time
 
+import attributes
+
 HERE = os.path.dirname(os.path.abspath(__file__)); PY = sys.executable
 FIT = os.path.join(os.path.dirname(HERE), 'image_fit_scan')
 ENV = dict(os.environ, PYOPENGL_PLATFORM='egl', EGL_PLATFORM='surfaceless', LIBGL_ALWAYS_SOFTWARE='1', NORMALS='0')
@@ -47,7 +49,8 @@ def fit_stage(name):
     held = os.path.join(work, 'overrides.json')                         # Settings fields a person or the driver has fixed for this character
     chosen = {}
     for source in ('attributes.json', 'overrides.json'):                  # what the model saw in the photograph, then what a person or the driver fixed
-        if os.path.exists(os.path.join(work, source)): chosen.update(json.load(open(os.path.join(work, source))))
+        if os.path.exists(os.path.join(work, source)):
+            found = json.load(open(os.path.join(work, source))); chosen.update(attributes.fit_settings(found) if source == 'attributes.json' else found)
     code, t, out = run([PY, 'figurefit.py', os.path.join(root, 'garment.glb'), os.path.join(work, 'fit'), os.path.join(root, 'clothes.png'), os.path.join(root, 'person.png')], HERE, os.path.join(work, 'fit.log'),
                         dict(ENV, FIT_OVERRIDES=json.dumps(chosen)))
     result['ok'] = code == 0; result['seconds'] = round(t, 1)
@@ -80,7 +83,8 @@ def sleeves_stage(name):
 def dress_stage(name):
     """The garment on the fitted figure, bound and audited: work/figure.glb and the audit findings."""
     root, work = paths(name); fit = json.load(open(os.path.join(work, 'fit', 'fit.json'))); s = fit['settings']; result = {'stage': 'dress'}
-    char = {'gender': s['gender'], 'age': s['age'], 'muscle': s['muscle'], 'hair': 'none', 'eyes': 'brown', 'boots': None, 'braid': False, 'paint_hair': False, 'recolour_iris': False, 'extra_details': list(s['extra_details'])}
+    look = json.load(open(os.path.join(work, 'attributes.json'))) if os.path.exists(os.path.join(work, 'attributes.json')) else {}
+    char = {'gender': s['gender'], 'age': s['age'], 'muscle': s['muscle'], 'hair': look.get('hair', 'none'), 'hair_colour': look.get('hair_colour', 'black'), 'eyes': 'brown', 'boots': None, 'braid': False, 'paint_hair': False, 'recolour_iris': False, 'extra_details': list(s['extra_details'])}
     json.dump(char, open(os.path.join(work, 'char.json'), 'w'))
     garment = os.path.join(work, 'garment-sleeves.glb' if os.path.exists(os.path.join(work, 'garment-sleeves.glb')) else 'garment.glb')
     env = dict(ENV, CHAR=os.path.join(work, 'char.json')); start = time.time()
