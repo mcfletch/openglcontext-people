@@ -80,22 +80,21 @@ def unfold(P, F, shift, turn=0.5, rounds=40):
         shift[hit] = 0.5 * shift[hit] + 0.5 * ((A @ shift) / deg)[hit] * 0.6
     return shift
 
-def register_shell(src, faces, P, F, sheet, limit=0.03, relax=20):
-    """``P`` (welded vertices of the faces ``faces`` of the trimesh ``src``, triangles ``F``) moved to where the photographs of ``sheet`` have its features.
+def register_shell(src, faces, P, F, sheet, limit=0.05, relax=6, passes=3):
+    """``P`` (welded vertices of the faces ``faces`` of the trimesh ``src``, triangles ``F`` in the faces' order) moved to where the photographs of ``sheet`` have its features.
 
-    ``src`` supplies the colour texture the offsets are measured with.  Each vertex moves at most ``limit`` (the scan's units) and the shifts are
-    averaged over each vertex's neighbours ``relax`` times so that the surface moves as a piece.  Returns the moved vertices."""
+    ``src`` supplies the colour texture the offsets are measured with.  One pass under-corrects a large offset, so the scan is rendered again from the
+    moved vertices and the remaining offset applied, ``passes`` times.  Within a pass the shifts are averaged over each vertex's neighbours ``relax``
+    times and over all passes a vertex moves at most ``limit`` (the scan's units) and no face turns by more than 60 degrees from where it began.  Returns the moved vertices."""
     import photo, surface
     views, pix = photo.load_views(P, F, sheet)
     tex = np.asarray(src.visual.material.baseColorTexture.convert('RGB')); fs = np.asarray(src.faces)[faces]
     uv = src.visual.uv[fs] * np.array([1.0, -1.0]) + np.array([0.0, 1.0])          # the texture's rows run down, trimesh's v up
-    shot = classes(pix); flows = {}
-    for name, v in views.items():
-        albedo, _ = render_albedo(v, np.asarray(src.vertices, float), fs, uv, tex, pix)
-        flows[name] = flow(classes(albedo), shot)
-    N = surface.vertex_normals(P, F); shift = vertex_shift(views, flows, P, N)
-    A = surface.adjacency(F, len(P)); deg = np.maximum(np.asarray(A.sum(1)).ravel(), 1)[:, None]
-    for _ in range(relax): shift = 0.5 * shift + 0.5 * (A @ shift) / deg
-    shift = unfold(P, F, shift)
-    length = np.linalg.norm(shift, axis=1, keepdims=True)
-    return P + shift * np.minimum(1.0, limit / np.maximum(length, 1e-12))
+    shot = classes(pix); A = surface.adjacency(F, len(P)); deg = np.maximum(np.asarray(A.sum(1)).ravel(), 1)[:, None]; moved = P.copy()
+    for _ in range(passes):
+        flows = {name: flow(classes(render_albedo(v, moved, F, uv, tex, pix)[0]), shot) for name, v in views.items()}
+        shift = vertex_shift(views, flows, moved, surface.vertex_normals(moved, F))
+        for _ in range(relax): shift = 0.5 * shift + 0.5 * (A @ shift) / deg
+        step = unfold(P, F, moved + shift - P); length = np.linalg.norm(step, axis=1, keepdims=True)
+        moved = P + step * np.minimum(1.0, limit / np.maximum(length, 1e-12))
+    return moved
