@@ -81,7 +81,8 @@ def build(xpath, extra=None, hair=None, clearance=float(os.environ.get('CLEARANC
         r = simplify({'POSITION': Cn.astype(np.float32), 'TEXCOORD_0': UV_.astype(np.float32)}, T_.astype(np.uint32).ravel(), SimplifyOptions(target_ratio=decimate))
         Cn = r.attributes['POSITION'].astype(float); UV_ = r.attributes['TEXCOORD_0'].astype(np.float32); T_ = r.indices.reshape(-1, 3).astype(np.int64)
         if verbose: print('scan decimated: %d triangles, %d vertices, deviation %.4f m' % (len(T_), len(Cn), r.error))
-    Cn, arm_shares = lib.snap_sleeves(names, f0.heads, Cn, shoulder=float(os.environ.get('SLEEVE_RAMP', 0.10)), T=T_ if os.environ.get('SLEEVE_BY_TOPOLOGY', '1') == '1' else None)
+    if SLEEVE_PLACER: arm_shares = None             # rebuilt tubes carry the sleeves, and a garment with none has nothing in the arm's region to move
+    else: Cn, arm_shares = lib.snap_sleeves(names, f0.heads, Cn, shoulder=float(os.environ.get('SLEEVE_RAMP', 0.10)), T=T_ if os.environ.get('SLEEVE_BY_TOPOLOGY', '1') == '1' else None)
     if SLEEVE_PLACER:
         arms = {}
         for side in ('left', 'right'):
