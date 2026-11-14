@@ -25,9 +25,10 @@ LIMBS = ['leftUpperArm', 'rightUpperArm', 'leftLowerArm', 'rightLowerArm', 'left
 DETAILS = ['torso-scale-horiz-decr-incr', 'measure-shoulder-dist-decr-incr', 'hip-scale-horiz-decr-incr', 'measure-upperarm-length-decr-incr',
            'measure-lowerarm-length-decr-incr', 'measure-upperleg-height-decr-incr', 'measure-lowerleg-height-decr-incr', 'buttocks-volume-decr-incr',
            'hip-scale-depth-decr-incr', 'torso-scale-vert-decr-incr']
-#: The direction (across, down) of an arm with no sleeve to follow, and how far in radians it may turn from it.
+#: The direction (across, down) of an arm with no sleeve to follow, and how far in radians each arm bone may turn from where it starts:
+#: a sleeve's axis or the hanging direction fixes the arm, and a larger turn is the fit folding the arm onto the chest.
 RELAXED = (0.7, 0.7)
-HANG = 0.5
+HANG = 0.6
 POSE = 4                                  # the vector: scale, translation (3), then three numbers a limb bone, then weight, details, height
 NV = POSE + 3 * len(LIMBS)
 
@@ -140,7 +141,7 @@ class Fit:
         self.x[free] = r.x; return float(r.cost)
 
     def aim_arms(self) -> list[str]:
-        """Start each arm along its sleeve where the garment has one: a sleeve's axis is found from its cuff, and the upper and lower arm are turned to it."""
+        """Start each arm along its sleeve where the garment has one (hanging where it has none), and bound the arm bones to ``HANG`` around that: a sleeve's axis is found from its cuff, and the upper and lower arm are turned to it."""
         import sleeves
         from scipy.spatial.transform import Rotation as R
         def arc(a, b):
@@ -156,7 +157,7 @@ class Fit:
             for bone, rot in ((side + 'UpperArm', R.from_matrix(A).as_rotvec()), (side + 'LowerArm', R.from_matrix(A.T @ B @ A).as_rotvec())):
                 k = LIMBS.index(bone); lo, hi = POSE + 3 * k, POSE + 3 * k + 3
                 self.x[lo:hi] = np.clip(rot, self.lo[lo:hi], self.hi[lo:hi])
-                if mask.sum() < 20: self.lo[lo:hi], self.hi[lo:hi] = np.maximum(self.lo[lo:hi], self.x[lo:hi] - HANG), np.minimum(self.hi[lo:hi], self.x[lo:hi] + HANG)
+                self.lo[lo:hi], self.hi[lo:hi] = np.maximum(self.lo[lo:hi], self.x[lo:hi] - HANG), np.minimum(self.hi[lo:hi], self.x[lo:hi] + HANG)
             if mask.sum() >= 20: done.append(side)
         return done
 

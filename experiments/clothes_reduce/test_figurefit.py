@@ -16,3 +16,12 @@ def test_a_garment_with_no_sleeves_keeps_its_arms_near_a_hanging_pose():
     for bone in ('leftUpperArm', 'rightUpperArm'):
         k = figurefit.LIMBS.index(bone); lo, hi = figurefit.POSE + 3 * k, figurefit.POSE + 3 * k + 3
         assert (fit.hi[lo:hi] - fit.lo[lo:hi] <= 2 * figurefit.HANG + 1e-9).all()
+
+
+def test_an_arm_aimed_along_its_sleeve_is_bounded_around_the_aim():
+    from test_sleeves import torso_with_sleeves
+    P, T, _ = torso_with_sleeves(); fit = figurefit.Fit(P, T, figurefit.Settings())
+    assert fit.aim_arms() == ['left', 'right']
+    for bone in ('leftUpperArm', 'leftLowerArm', 'rightUpperArm', 'rightLowerArm'):
+        k = figurefit.LIMBS.index(bone); lo, hi = figurefit.POSE + 3 * k, figurefit.POSE + 3 * k + 3
+        assert (fit.hi[lo:hi] - fit.lo[lo:hi] <= 2 * figurefit.HANG + 1e-9).all()
