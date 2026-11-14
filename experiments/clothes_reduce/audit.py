@@ -46,7 +46,7 @@ def protrusions(body: fuse.Surface, P: np.ndarray, T: np.ndarray, reach: float =
 
 
 def stretched(P: np.ndarray, T: np.ndarray, longest: float = 0.5, limit: float = 0.0) -> Finding:
-    """The number of triangles with an edge longer than ``longest`` metres: a vertex thrown far from the rest of the cloth by a bad binding."""
+    """The number of triangles with an edge longer than ``longest`` metres (the ``audit`` function gives one and a half times the scan's longest edge): a vertex thrown far from the rest of the cloth by a bad binding."""
     edge = np.linalg.norm(P[T] - P[np.roll(T, 1, axis=1)], axis=2).max(1); count = int((edge > longest).sum())
     return Finding('stretched triangles', float(count), limit, count <= limit, 'longest edge %.2f m' % float(edge.max()))
 
@@ -77,12 +77,12 @@ def inner_lips(body: fuse.Surface, P: np.ndarray, T: np.ndarray, limit: float = 
     return Finding('inner lips', inward, limit, inward <= limit, 'share of near triangles facing the body')
 
 
-def sleeve_coverage(P: np.ndarray, uv: np.ndarray, size: int, arms: dict[int, np.ndarray], limit: float = 0.6) -> list[Finding]:
-    """For each rebuilt sleeve: its length as a share of the arm's (shoulder to wrist), and the share of the arm's vertices along it that are inside it."""
+def sleeve_coverage(P: np.ndarray, uv: np.ndarray, size: int, arms: dict[int, np.ndarray], limit: float = 0.6, expected: dict[int, float] | None = None) -> list[Finding]:
+    """For each rebuilt sleeve: its length as a share of the arm's, or of the length the scan's sleeve has in metres (``expected``, by side) where that is shorter, and the share of the arm's vertices along it that are inside it."""
     found = []
     for sg, (centres, radius) in sleeves.tube_axes(P, uv, size).items():
         arm = arms[sg]; line = centres[-1] - centres[0]; length = float(np.linalg.norm(line)); axis = line / max(length, 1e-9)
-        reach = float(np.ptp(arm @ axis)); share = length / max(reach, 1e-9)
+        reach = float(np.ptp(arm @ axis)); share = length / max(min(reach, (expected or {}).get(sg, reach)), 1e-9)
         best = np.full(len(arm), np.inf); along = np.zeros(len(arm)); start = 0.0
         for a, b in zip(centres[:-1], centres[1:]):                              # distance to the tube's own axis, which bends with the arm
             span = float(np.linalg.norm(b - a)); t = np.clip(((arm - a) @ (b - a)) / max((b - a) @ (b - a), 1e-12), 0, 1)
@@ -93,10 +93,10 @@ def sleeve_coverage(P: np.ndarray, uv: np.ndarray, size: int, arms: dict[int, np
     return found
 
 
-def audit(body: fuse.Surface, P: np.ndarray, T: np.ndarray, uv: np.ndarray | None = None, size: int = 0, arms: dict | None = None) -> list[Finding]:
-    """Every check on the garment (P, T) worn on ``body``; the sleeve checks need its ``uv`` (v down), the atlas ``size`` and the body's ``arms`` by side."""
-    findings = [loose_pieces(P, T), protrusions(body, P, T), stretched(P, T), winding(body, P, T), inner_lips(body, P, T)]
-    if uv is not None and arms is not None: findings += sleeve_coverage(P, uv, size, arms)
+def audit(body: fuse.Surface, P: np.ndarray, T: np.ndarray, uv: np.ndarray | None = None, size: int = 0, arms: dict | None = None, expected: dict | None = None, scan_edge: float | None = None) -> list[Finding]:
+    """Every check on the garment (P, T) worn on ``body``; the sleeve checks need its ``uv`` (v down), the atlas ``size`` and the body's ``arms`` by side; ``expected`` is the length in metres of the scan's sleeve by side and ``scan_edge`` the longest edge of the scan's triangles in metres."""
+    findings = [loose_pieces(P, T), protrusions(body, P, T), stretched(P, T, 0.5 if scan_edge is None else max(0.5, 1.5 * scan_edge)), winding(body, P, T), inner_lips(body, P, T)]
+    if uv is not None and arms is not None: findings += sleeve_coverage(P, uv, size, arms, expected=expected)
     return findings
 
 

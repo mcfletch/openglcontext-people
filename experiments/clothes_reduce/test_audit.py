@@ -48,3 +48,25 @@ def test_a_small_cluster_that_stays_near_the_body_is_not_a_scrap():
     body = fuse.Surface(*sphere(1.0)); P, T = sphere(1.05)
     p, t = shard([1.2, 0, 0]); found = audit.protrusions(body, np.concatenate([P, p]), np.concatenate([T, t + len(P)]))
     assert found.ok
+
+
+def test_a_sleeve_as_long_as_the_scans_short_sleeve_is_long_enough():
+    import sleeves
+    from PIL import Image
+    from test_sleeves import torso_with_sleeves
+
+    P, F, _ = torso_with_sleeves(); uv = np.random.default_rng(0).random((len(P), 2)) * 0.5
+    new_P, new_F, new_uv, picture, profile = sleeves.rebuild(P, F, uv, Image.new('RGB', (64, 64)))
+    arm = np.array([[x, 0.1, 0.0] for x in np.linspace(0.2, 1.8, 40)])
+    arms = {1: arm, -1: arm * [-1, 1, 1]}; size = picture.size[0]
+    short = audit.sleeve_coverage(new_P, new_uv, size, arms)
+    assert not all(f.ok for f in short if 'length' in f.name)
+    expected = {1: profile['1']['length'], -1: profile['-1']['length']}
+    assert all(f.ok for f in audit.sleeve_coverage(new_P, new_uv, size, arms, expected=expected) if 'length' in f.name)
+
+
+def test_the_scans_own_long_triangles_raise_the_stretch_limit():
+    body = fuse.Surface(*sphere(1.0)); P, T = sphere(1.05); thrown = P.copy(); thrown[T[0, 0]] += [0.8, 0.0, 0.0]
+    flagged = [f for f in audit.audit(body, thrown, T) if f.name == 'stretched triangles'][0]
+    allowed = [f for f in audit.audit(body, thrown, T, scan_edge=1.0) if f.name == 'stretched triangles'][0]
+    assert not flagged.ok and allowed.ok

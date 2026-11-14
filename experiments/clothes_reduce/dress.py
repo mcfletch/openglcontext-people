@@ -141,8 +141,8 @@ def plain_skin(build, figure, macros, colour=(0.82, 0.62, 0.5)):
     return build.tint(build.skin_for(figure, {'age': macros.age, 'weight': macros.weight, 'muscle': macros.muscle, 'height': macros.height, 'proportions': macros.proportions, 'gender': build.char.get('gender'), 'african': 0.0, 'asian': 0.0, 'caucasian': 1.0}), colour)
 
 
-def audited(figure, size):
-    """The ``audit`` findings for the figure's garment on its body, before any of the body is hidden; ``size`` is the garment's atlas side in pixels."""
+def audited(figure, size, expected=None, scan_edge=None):
+    """The ``audit`` findings for the figure's garment on its body, before any of the body is hidden; ``size`` is the garment's atlas side in pixels and ``expected`` the length in metres of the scan's sleeve on each side (1 left, -1 right)."""
     import numpy as np, audit, fuse
     by = {p.name: p for p in figure.parts}; body, cloth = by['body'], by['scanned']; names = list(figure.rig.names); arms = {}
     for side, sg in (('left', 1), ('right', -1)):
@@ -150,7 +150,7 @@ def audited(figure, size):
         for k in range(body.bones.shape[1]): share += body.weights[:, k] * np.isin(body.bones[:, k], bones)
         arms[sg] = body.rest_positions[share > 0.5].astype(float)
     uv = np.column_stack([cloth.mesh.texcoords[:, 0], 1.0 - cloth.mesh.texcoords[:, 1]])
-    return audit.audit(fuse.Surface(body.rest_positions.astype(float), body.triangles), cloth.rest_positions.astype(float), cloth.triangles, uv, size, arms)
+    return audit.audit(fuse.Surface(body.rest_positions.astype(float), body.triangles), cloth.rest_positions.astype(float), cloth.triangles, uv, size, arms, expected, scan_edge)
 
 
 def hide_covered(figure):
@@ -169,7 +169,10 @@ if __name__ == '__main__':
     skin = build.skin_of(figure, macros) if os.path.exists(os.path.join(FIT, build.char.get('front_half'))) and os.path.exists(os.path.join(FIT, build.char.get('seg_front'))) else plain_skin(build, figure, macros)
     import audit as _audit, json as _json
     sidecar = os.path.splitext(os.environ['CLOTH'])[0] + '_sleeves.json'
-    if _audit.report(audited(figure, _json.load(open(sidecar))['size'] if os.path.exists(sidecar) else 0)): print('audit: pass')
+    import numpy as np
+    info = _json.load(open(sidecar)) if os.path.exists(sidecar) else {'size': 0, 'sides': {}}; scale = float(np.load(a.pose)[0])
+    points = build.C * scale; scan_edge = float(np.linalg.norm(points[build.T] - points[np.roll(build.T, 1, axis=1)], axis=2).max())
+    if _audit.report(audited(figure, info['size'], {int(side): found['length'] * scale for side, found in info['sides'].items()}, scan_edge)): print('audit: pass')
     else: print('audit: FAIL')
     if not a.keep_covered: print('body triangles hidden: %.1f%%' % (100 * hide_covered(figure)))
     if a.state:
