@@ -74,6 +74,11 @@ def dressed(garment, pose):
     return figure, cloth, (macros, details), build
 
 
+def plain_skin(build, figure, macros, colour=(0.82, 0.62, 0.5)):
+    """The body's skin picture in one colour, for a character with no photograph to take it from."""
+    return build.tint(build.skin_for(figure, {'age': macros.age, 'weight': macros.weight, 'muscle': macros.muscle, 'height': macros.height, 'proportions': macros.proportions, 'gender': build.char.get('gender'), 'african': 0.0, 'asian': 0.0, 'caucasian': 1.0}), colour)
+
+
 def audited(figure, size):
     """The ``audit`` findings for the figure's garment on its body, before any of the body is hidden; ``size`` is the garment's atlas side in pixels."""
     import numpy as np, audit, fuse
@@ -99,6 +104,7 @@ if __name__ == '__main__':
     a = ap.parse_args(); out = os.path.abspath(a.out)
     figure, cloth, (macros, details), build = dressed(a.garment, a.pose)
     from opengl_people.export import export_glb
+    skin = build.skin_of(figure, macros) if os.path.exists(os.path.join(FIT, build.char.get('front_half'))) and os.path.exists(os.path.join(FIT, build.char.get('seg_front'))) else plain_skin(build, figure, macros)
     import audit as _audit, json as _json
     sidecar = os.path.splitext(os.environ['CLOTH'])[0] + '_sleeves.json'
     if _audit.report(audited(figure, _json.load(open(sidecar))['size'] if os.path.exists(sidecar) else 0)): print('audit: pass')
@@ -108,5 +114,5 @@ if __name__ == '__main__':
         import numpy as np
         by = {p.name: p for p in figure.parts}
         np.savez(a.state, **{n + k: getattr(by[n], f) for n in ('body', 'scanned') for k, f in (('_P', 'rest_positions'), ('_T', 'triangles'), ('_N', 'rest_normals'), ('_B', 'bones'), ('_W', 'weights'))}, body_uv=by['body'].mesh.texcoords)
-    open(out, 'wb').write(export_glb(figure, build.skin_of(figure, macros), clips=[]))
+    open(out, 'wb').write(export_glb(figure, skin, clips=[]))
     print('wrote', out, [(p.name, len(p.triangles)) for p in figure.parts])

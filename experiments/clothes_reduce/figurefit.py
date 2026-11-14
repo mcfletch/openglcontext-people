@@ -43,7 +43,13 @@ class Settings:
     head_above_collar: float = 0.13
     near_reach: float = 0.25
     detail_bound: float = 0.7
+    pose_prior: float = 6.0                   # weight on how far a limb turns from its starting pose, in radians: the garment has to ask for a pose
+    arm_bound: float = 1.6
+    leg_bound: float = 1.0
     extra_details: tuple = ()
+    head_top: float | None = None             # where the person's head top and feet are, in the scan's units, from the photographs (see ``anchors``)
+    feet: float | None = None
+    hair_allowance: float = 0.08              # the share of the height by which the photographed head top may stand above the bald body's
 
     def details(self) -> list:
         return DETAILS + list(self.extra_details)
@@ -67,10 +73,13 @@ class Fit:
         for k in range(self.body.bones.shape[1]): w += self.body.weights[:, k] * np.isin(self.body.bones[:, k], away)
         self.covered = (w < 0.5)[self.sel]                  # the body under the clothes: not head, neck, hands or feet
         nd = len(self.details); self.nd = nd
-        self.x = np.r_[settings.scale0, 0.0, -float(self.C[:, 1].min()) * settings.scale0 + 0.02, 0.0, np.zeros(3 * len(LIMBS)), settings.weight0, np.zeros(nd), settings.height0]
-        self.lo = np.r_[settings.scale_bounds[0], -0.3, -0.5, -0.3, [-2.0] * (3 * len(LIMBS)), settings.weight_bounds[0], [-settings.detail_bound] * nd, 0.0]
-        self.hi = np.r_[settings.scale_bounds[1], 0.3, 1.5, 0.3, [2.0] * (3 * len(LIMBS)), settings.weight_bounds[1], [settings.detail_bound] * nd, 1.0]
-        self._key = None
+        s0 = settings.scale0; y0 = -float(self.C[:, 1].min()) * s0 + 0.02
+        if settings.feet is not None and settings.head_top is not None: s0 = 1.7 / max(settings.head_top - settings.feet, 1e-6); y0 = -settings.feet * s0
+        self.x = np.r_[s0, 0.0, y0, 0.0, np.zeros(3 * len(LIMBS)), settings.weight0, np.zeros(nd), settings.height0]
+        limb = np.r_[[settings.arm_bound] * 12, [settings.leg_bound] * 12]
+        self.lo = np.r_[settings.scale_bounds[0], -0.3, -0.5, -0.3, -limb, settings.weight_bounds[0], [-settings.detail_bound] * nd, 0.0]
+        self.hi = np.r_[settings.scale_bounds[1], 0.3, 1.5, 0.3, limb, settings.weight_bounds[1], [settings.detail_bound] * nd, 1.0]
+        self.pose0 = np.zeros(3 * len(LIMBS)); self._key = None
 
     # -- the body at x -------------------------------------------------------------------------------------------------------------------
     def shape(self, x: np.ndarray) -> None:
@@ -93,13 +102,19 @@ class Fit:
         near = (dist < self.s.near_reach) & self.covered
         signed = ((Bc - self.C[idx]) * self.CN[idx]).sum(1) * s                 # > 0: the body is outside the cloth's surface
         dc = cKDTree(P).query(self.C[self.CS] * s + d)[0]
-        top, floor, collar = P[:, 1].max(), P[:, 1].min(), np.percentile(self.C[:, 1], 99.5) * s + d[1]
+        top, floor = P[:, 1].max(), P[:, 1].min(); height = top - floor
+        if self.s.head_top is not None and self.s.feet is not None:
+            head = np.array([max(0.0, (self.s.head_top * s + d[1] - top) - self.s.hair_allowance * height) / 0.01 + max(0.0, top - (self.s.head_top * s + d[1])) / 0.01])
+            foot = np.array([(self.s.feet * s + d[1] - floor) / 0.01 * 2.0])
+        else:
+            collar = np.percentile(self.C[:, 1], 99.5) * s + d[1]
+            head = np.array([((top - collar) / height - self.s.head_above_collar) / 0.01 * 3.0]); foot = np.array([(self.C[:, 1].min() * s + d[1] - floor) / 0.01 * 2.0])
         return {'poke': np.where(near, np.maximum(signed + 0.004, 0.0), 0.0) / 0.01 * 2.0,
                 'fill': np.where(near, np.maximum(dist - 0.025, 0.0), 0.0) / 0.03,
                 'cloth': np.maximum(dc - 0.03, 0.0) / 0.03,
                 'prior': np.r_[x[NV + 1:-1] * 0.3, (x[NV] - self.s.weight0) * 0.5],
-                'head': np.array([((top - collar) / (top - floor) - self.s.head_above_collar) / 0.01 * 3.0]),
-                'floor': np.array([(self.C[:, 1].min() * s + d[1] - P[:, 1].min()) / 0.01 * 2.0])}
+                'pose': (x[POSE:NV] - self.pose0) * self.s.pose_prior,
+                'head': head, 'floor': foot}
 
     def residual(self, x: np.ndarray) -> np.ndarray:
         return np.concatenate(list(self.terms(x).values()))
@@ -121,8 +136,28 @@ class Fit:
         r = least_squares(fun, self.x[free], bounds=(self.lo[free], self.hi[free]), loss='soft_l1', jac=jac, x_scale=scale[free], max_nfev=iterations)
         self.x[free] = r.x; return float(r.cost)
 
+    def aim_arms(self) -> list[str]:
+        """Start each arm along its sleeve where the garment has one: a sleeve's axis is found from its cuff, and the upper and lower arm are turned to it."""
+        import sleeves
+        from scipy.spatial.transform import Rotation as R
+        def arc(a, b):
+            a = a / np.linalg.norm(a); b = b / np.linalg.norm(b); v = np.cross(a, b); c = float(a @ b)
+            if np.linalg.norm(v) < 1e-9: return np.eye(3)
+            K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]]); return np.eye(3) + K + K @ K / (1 + c)
+        names = list(self.figure.rig.names); heads = self.figure.heads; done = []
+        for side, sg in (('left', 1), ('right', -1)):
+            mask = sleeves.find_sleeve(self.C, self.T, sg)
+            if mask.sum() < 20: continue
+            found = sleeves.Sleeve(self.C, self.T, mask, sg); out = found.axis                   # from the shoulder toward the cuff
+            iu, il, ih = (names.index(side + k) for k in ('UpperArm', 'LowerArm', 'Hand'))
+            A = arc(heads[il] - heads[iu], out); B = arc(A @ (heads[ih] - heads[il]), out)
+            for bone, rot in ((side + 'UpperArm', R.from_matrix(A).as_rotvec()), (side + 'LowerArm', R.from_matrix(A.T @ B @ A).as_rotvec())):
+                k = LIMBS.index(bone); self.x[POSE + 3 * k: POSE + 3 * k + 3] = np.clip(rot, self.lo[POSE + 3 * k: POSE + 3 * k + 3], self.hi[POSE + 3 * k: POSE + 3 * k + 3])
+            done.append(side)
+        return done
+
     def run(self, rounds: int = 3, iterations: int = 30) -> dict[str, float]:
-        everything = np.arange(len(self.x))
+        self.aimed = self.aim_arms(); self.pose0 = self.x[POSE:NV].copy(); everything = np.arange(len(self.x))
         for _ in range(rounds): self.optimise(everything, iterations)
         return self.report()
 
@@ -141,12 +176,24 @@ def search(P, T, base: Settings, genders=(0.0, 1.0), muscles=(0.3, 0.7), rounds=
     return best[1], best[2], results
 
 
+def anchors(P, T, clothes_sheet, person_sheet):
+    """(head top, feet) of the person in the scan's units: the rows of the person's silhouette through the camera of the clothes sheet, which has the same framing."""
+    import photo
+    from PIL import Image
+    views, _ = photo.load_views(P, T, clothes_sheet); scale, _, ground = views['front'].camera
+    pix = np.asarray(Image.open(person_sheet).convert('RGB'), np.float32); count = photo.view_count(pix); fg = photo.foreground(pix, count)[:, :pix.shape[1] // count]
+    rows = np.nonzero((fg > 0).any(1))[0]
+    return (ground - rows.min()) / scale, (ground - rows.max()) / scale
+
+
 if __name__ == '__main__':
     import json
     from lib import load_glb_mesh
     garment, out = sys.argv[1], sys.argv[2]; os.makedirs(out, exist_ok=True)
-    C, UV, T, IMG = load_glb_mesh(garment)
-    f, s, results = search(C, T, Settings(), log=lambda *a: print(*a, flush=True))
+    C, UV, T, IMG = load_glb_mesh(garment); base = Settings()
+    if len(sys.argv) > 4:
+        top, feet = anchors(C, T, sys.argv[3], sys.argv[4]); base = Settings(head_top=float(top), feet=float(feet)); print('anchors: head top %.3f feet %.3f (scan units)' % (top, feet), flush=True)
+    f, s, results = search(C, T, base, log=lambda *a: print(*a, flush=True))
     f.save(os.path.join(out, 'fit.npy')); json.dump({'settings': asdict(s), 'results': results, 'report': f.report()}, open(os.path.join(out, 'fit.json'), 'w'), indent=1)
     P, _ = f.posed(f.x); np.savez(os.path.join(out, 'fit_state.npz'), body_P=P, body_T=f.body.triangles, scanned_P=C * f.x[0] + f.x[1:4], scanned_T=T)
     print('chose gender %.1f muscle %.1f  cost %.0f' % (s.gender, s.muscle, f.report()['cost']))

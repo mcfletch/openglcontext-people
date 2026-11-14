@@ -44,7 +44,7 @@ def reduce_stage(name, budget=1500):
 def fit_stage(name):
     """The body and pose fitted to the garment scan, over a search of gender and muscle: work/fit.npy, fit.json and a render."""
     root, work = paths(name); result = {'stage': 'fit'}
-    code, t, out = run([PY, 'figurefit.py', os.path.join(root, 'garment.glb'), os.path.join(work, 'fit')], HERE, os.path.join(work, 'fit.log'))
+    code, t, out = run([PY, 'figurefit.py', os.path.join(root, 'garment.glb'), os.path.join(work, 'fit'), os.path.join(root, 'clothes.png'), os.path.join(root, 'person.png')], HERE, os.path.join(work, 'fit.log'))
     result['ok'] = code == 0; result['seconds'] = round(t, 1)
     if code == 0:
         info = json.load(open(os.path.join(work, 'fit', 'fit.json'))); result.update(info)
@@ -52,7 +52,35 @@ def fit_stage(name):
     json.dump(result, open(os.path.join(work, 'fit.json'), 'w'), indent=1, default=str); return result
 
 
-STAGES = {'reduce': reduce_stage, 'fit': fit_stage}
+def sleeves_stage(name):
+    """The reduced garment with its sleeves rebuilt as tubes: work/garment-sleeves.glb and its sidecar."""
+    root, work = paths(name); base = os.path.join(work, 'g_photo'); out = os.path.join(work, 'gs'); result = {'stage': 'sleeves'}
+    code, t, text = run([PY, 'sleeves.py', base, out], HERE, os.path.join(work, 'sleeves.log')); result['ok'] = code == 0; result['seconds'] = round(t, 1)
+    result['sleeves'] = [l for l in text.splitlines() if l.startswith('sleeve')]
+    if code == 0:
+        code, _, _ = run([PY, 'pack.py', out, os.path.join(work, 'garment-sleeves.glb')], HERE, os.path.join(work, 'pack2.log')); result['ok'] = code == 0
+        import shutil; shutil.copy(out + '_sleeves.json', os.path.join(work, 'garment-sleeves_sleeves.json'))
+    json.dump(result, open(os.path.join(work, 'sleeves.json'), 'w'), indent=1); return result
+
+
+def dress_stage(name):
+    """The garment on the fitted figure, bound and audited: work/figure.glb and the audit findings."""
+    root, work = paths(name); fit = json.load(open(os.path.join(work, 'fit', 'fit.json'))); s = fit['settings']; result = {'stage': 'dress'}
+    char = {'gender': s['gender'], 'age': s['age'], 'muscle': s['muscle'], 'hair': 'none', 'eyes': 'brown', 'boots': None, 'braid': False, 'paint_hair': False, 'recolour_iris': False, 'extra_details': list(s['extra_details'])}
+    json.dump(char, open(os.path.join(work, 'char.json'), 'w'))
+    garment = os.path.join(work, 'garment-sleeves.glb' if os.path.exists(os.path.join(work, 'garment-sleeves.glb')) else 'garment.glb')
+    env = dict(ENV, CHAR=os.path.join(work, 'char.json')); start = time.time()
+    done = subprocess.run([PY, 'dress.py', garment, os.path.join(work, 'fit', 'fit.npy'), os.path.join(work, 'figure.glb'), '--state', os.path.join(work, 'figure_state.npz')], cwd=HERE, env=env, capture_output=True, text=True)
+    open(os.path.join(work, 'dress.log'), 'w').write(done.stdout + done.stderr); result['ok'] = done.returncode == 0; result['seconds'] = round(time.time() - start, 1)
+    result['audit'] = [l for l in done.stdout.splitlines() if l.startswith(('ok ', 'FAIL'))]; result['audit_fail'] = sum(l.startswith('FAIL') for l in result['audit'])
+    json.dump(result, open(os.path.join(work, 'dress.json'), 'w'), indent=1); return result
+
+
+def evaluate_stage(name):
+    root, work = paths(name); code, t, text = run([PY, 'evaluate.py', name], HERE, os.path.join(work, 'evaluate.log')); return {'ok': code == 0}
+
+
+STAGES = {'reduce': reduce_stage, 'fit': fit_stage, 'sleeves': sleeves_stage, 'dress': dress_stage, 'evaluate': evaluate_stage}
 
 if __name__ == '__main__':
     name = sys.argv[1]
