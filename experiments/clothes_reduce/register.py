@@ -41,7 +41,8 @@ def flow(a, b, radius=16, block=15, step=2, confidence=0.6, spread=6.0):
 
     Every integer shift within ``radius * step`` pixels is tried for a ``block`` of ``a``, on every ``step``-th pixel; a
     shift counts where it halves the mismatch of no shift to ``confidence`` or better, and the shifts that count are averaged over
-    ``spread`` pixels, which leaves zero where nothing matched and resolves the shift along a line, which one block cannot, from its ends."""
+    ``spread`` pixels, each axis in proportion to the gradient across it, which leaves zero where nothing matched and takes the shift along a line,
+    which one block cannot show, from where the line ends or bends."""
     a2, b2 = a[::step, ::step], b[::step, ::step]; w = 1.0 / (a2.reshape(-1, a2.shape[2]).std(0) + 1e-3); a2, b2 = a2 * w, b2 * w
     best = np.full(a2.shape[:2], 1e30, np.float32); shift = np.zeros(a2.shape[:2] + (2,), np.float32); none = None
     for dy in range(-radius, radius + 1):
@@ -50,20 +51,27 @@ def flow(a, b, radius=16, block=15, step=2, confidence=0.6, spread=6.0):
             if dx == 0 and dy == 0: none = err
             better = err < best; best[better] = err[better]; shift[better] = (dx, dy)
     trusted = ((best < confidence * none) & (none > 1.0)).astype(np.float32)
-    num = np.stack([ndi.gaussian_filter(shift[..., i] * trusted, spread / step) for i in range(2)], -1); den = ndi.gaussian_filter(trusted, spread / step)[..., None]
-    small = num / np.maximum(den, 1e-3) * (den > 0.05)
+    # a block shows the shift across a line and none along it: each axis counts in proportion to the image gradient across it
+    gy, gx = np.gradient(a2, axis=(0, 1)); jx = ndi.uniform_filter((gx ** 2).sum(2), block); jy = ndi.uniform_filter((gy ** 2).sum(2), block)
+    strongest = np.maximum(np.maximum(jx, jy), 1e-6); seen = np.stack([(jx / strongest) ** 2, (jy / strongest) ** 2], -1)
+    small = np.zeros(a2.shape[:2] + (2,), np.float32)
+    for i in range(2):
+        w = trusted * seen[..., i]; num = ndi.gaussian_filter(shift[..., i] * w, spread / step); den = ndi.gaussian_filter(w, spread / step)
+        small[..., i] = num / np.maximum(den, 1e-3) * (den > 0.05)
     full = np.stack([ndi.zoom(small[..., i], step, order=1) for i in range(2)], -1) * step
     out = np.zeros(a.shape[:2] + (2,), np.float32); out[:full.shape[0], :full.shape[1]] = full[:a.shape[0], :a.shape[1]]; return out
 
-def vertex_shift(views, flows, P, N, facing=(0.45, 0.85)):
+def vertex_shift(views, flows, P, N, facing=(0.45, 0.85), vertical=0.0):
     """The world-space shift of each vertex of (P, N) towards where the photos have its features: the flow at its projection in each view
-    it faces, in the weights ``facing`` (no weight below the first, full above the second).  Vertices facing neither view are not moved."""
+    it faces, in the weights ``facing`` (no weight below the first, full above the second).  ``vertical`` is the share of the vertical flow kept: where
+    a collar and the chest below it are offered opposite vertical shifts the surface between them is squeezed into a crease, so by default only the sideways
+    shift is applied.  Vertices facing neither view are not moved."""
     total = np.zeros_like(P); weight = np.zeros(len(P))
     for name, v in views.items():
         fl = flows[name]; xy = v.project(P); w = np.clip(((N @ v.dvec) - facing[0]) / (facing[1] - facing[0]), 0, 1)
         d = np.stack([ndi.map_coordinates(fl[..., i], [xy[:, 1], xy[:, 0]], order=1, mode='nearest') for i in range(2)], 1) / v.camera[0]
         sgn = 1.0 if name == 'front' else -1.0
-        shift = np.zeros_like(P); shift[:, 0] = sgn * d[:, 0]; shift[:, 1] = -d[:, 1]
+        shift = np.zeros_like(P); shift[:, 0] = sgn * d[:, 0]; shift[:, 1] = -vertical * d[:, 1]
         total += w[:, None] * shift; weight += w
     return total / np.maximum(weight, 1.0)[:, None]
 
