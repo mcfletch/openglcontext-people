@@ -39,14 +39,14 @@ def smoothed_unpose(build, rounds, arm_bind=True):
                 arm = np.nonzero(share > 0.5)[0]; mine = np.unique(build.T[sleeves.find_sleeve(build.C, build.T, sg)])
                 dist, near = cKDTree(P[arm]).query(Cp[mine], k=K); w = 1.0 / np.maximum(dist, 1e-4) ** 2; w /= w.sum(1, keepdims=True)
                 M[mine] = np.einsum('ck,ckij->cij', w, Rb[arm[near]]); t[mine] = np.einsum('ck,cki->ci', w, tb[arm[near]])
+        import surface                                                         # vertices a texture seam splits at one place move as one
+        key = np.round(build.C / 1e-5).astype(np.int64); _, welded = np.unique(key, axis=0, return_inverse=True); welded = welded.ravel()
+        n = welded.max() + 1; count = np.bincount(welded, minlength=n)[:, None]
+        flat = np.concatenate([M.reshape(len(M), 9), t], axis=1); mean = np.zeros((n, 12)); np.add.at(mean, welded, flat); mean /= count
         if rounds:
-            import surface
-            key = np.round(build.C / 1e-5).astype(np.int64); _, welded = np.unique(key, axis=0, return_inverse=True); welded = welded.ravel()
-            n = welded.max() + 1; count = np.bincount(welded, minlength=n)[:, None]
-            flat = np.concatenate([M.reshape(len(M), 9), t], axis=1); mean = np.zeros((n, 12)); np.add.at(mean, welded, flat); mean /= count
             A = surface.adjacency(welded[build.T], n); deg = np.maximum(np.asarray(A.sum(1)).ravel(), 1)[:, None]
             for _ in range(rounds): mean = 0.5 * mean + 0.5 * (A @ mean) / deg
-            M = mean[welded][:, :9].reshape(-1, 3, 3); t = mean[welded][:, 9:]
+        M = mean[welded][:, :9].reshape(-1, 3, 3); t = mean[welded][:, 9:]
         return np.linalg.solve(M, (Cp - t)[:, :, None])[:, :, 0]
     return unpose
 

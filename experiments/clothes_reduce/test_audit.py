@@ -23,7 +23,14 @@ def test_a_scrap_standing_far_from_the_body_is_found_and_a_large_flare_is_not():
     assert not found.ok and found.value == 1.0
 
 
-def test_triangles_wound_toward_the_body_are_counted():
+def test_a_piece_wound_toward_the_body_is_counted():
     body = fuse.Surface(*sphere(1.0)); P, T = sphere(1.02)
     assert audit.winding(body, P, T).ok
-    assert not audit.winding(body, P, T[:, [0, 2, 1]]).ok
+    turned = audit.winding(body, P, T[:, [0, 2, 1]])
+    assert not turned.ok and turned.value == 1.0
+
+
+def test_a_few_faces_toward_the_body_in_a_piece_wound_outward_are_not_a_winding_fault():
+    body = fuse.Surface(*sphere(1.0)); P, T = sphere(1.02); T = T.copy(); T[:20] = T[:20][:, [0, 2, 1]]
+    assert audit.winding(body, P, T).ok
+    assert audit.inner_lips(body, P, T).value > 0.0

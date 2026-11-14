@@ -76,7 +76,8 @@ class Sleeve:
         self.start, self.stop = float(s.min()), float(s.max()); step = (self.stop - self.start) / (STATIONS - 1)
         centres, halves = np.zeros((STATIONS, 2)), np.zeros((STATIONS, 2))
         for i in range(STATIONS):
-            near = np.abs(s - (self.start + i * step)) < 0.75 * step
+            gap = np.abs(s - (self.start + i * step)); near = gap < 0.75 * step
+            if near.sum() < 8: near = gap <= np.sort(gap)[min(7, len(gap) - 1)]        # a station the surface skips takes its nearest points
             for k, values in enumerate((lat, dep)):
                 lo, hi = np.percentile(values[near], [4, 96]); centres[i, k], halves[i, k] = 0.5 * (lo + hi), max(0.5 * (hi - lo), MINIMUM)
         self.centres = np.stack([smoothed(centres[:, k]) for k in range(2)], 1); self.halves = np.stack([smoothed(halves[:, k]) for k in range(2)], 1)
@@ -113,7 +114,9 @@ def rebuild(P, F, uv, texture, sides=(1, -1)):
     remove = np.zeros(len(F), bool); new_pos, new_tri, new_uv = [], [], []; base = len(P); profile = {}
     uv = uv * np.array([W / S, H0 / S])                                       # the old pictures keep their pixels
     for k, side in enumerate(sides):
-        mask = find_sleeve(P, F, side); remove |= mask; sleeve = Sleeve(P, F, mask, side)
+        mask = find_sleeve(P, F, side)
+        if not mask.any(): print('sleeve %+d: none found' % side); continue                  # a sleeveless side keeps its garment as it is
+        remove |= mask; sleeve = Sleeve(P, F, mask, side)
         print('sleeve %+d: %d triangles replaced by %d; axis %s, length %.2f, half-width %.3f..%.3f, half-depth %.3f..%.3f' % (
             side, mask.sum(), 2 * RING * (STATIONS - 1), sleeve.axis.round(2), sleeve.stop - sleeve.start, sleeve.halves[:, 0].min(), sleeve.halves[:, 0].max(), sleeve.halves[:, 1].min(), sleeve.halves[:, 1].max()))
         profile[str(side)] = {'length': sleeve.stop - sleeve.start, 'halves': sleeve.halves.tolist()}
@@ -226,8 +229,12 @@ def remove_leftovers(P, T, uv, size, body=None, factor=1.6, skip=0.10, loose=12,
         drop |= free & (best < factor * radius) & (along > skip)
         drop |= free & small & (best < reach * radius)
         drop |= free & standing & (best < flare * radius) & (along > near)
-    kept = T[~drop]
-    if body is not None and len(kept):                                          # what the drops cut off: a small piece standing off the body is debris wherever it is
-        label = fuse.pieces(P, kept); sizes = np.bincount(label); distance = body.signed(P[kept].mean(1))[0]
-        mean = np.bincount(label, weights=distance) / np.maximum(sizes, 1); kept = kept[~((sizes[label] < loose) & (mean[label] > away) & ~strip[kept].any(1))]
+    keep = ~drop; kept = T[keep]
+    if len(kept):                                                               # what the drops cut off: a piece that was part of something larger and is now small
+        cut = fuse.pieces(P, kept); sizes = np.bincount(cut)[cut]; was = np.bincount(label)[label][keep]
+        debris = (sizes < loose) & (was >= loose) & ~strip[kept].any(1)
+        if body is not None:                                                    # a small piece standing off the body is debris wherever it came from
+            distance = body.signed(P[kept].mean(1))[0]; mean = np.bincount(cut, weights=distance) / np.maximum(np.bincount(cut), 1)
+            debris |= (sizes < loose) & (mean[cut] > away) & ~strip[kept].any(1)
+        kept = kept[~debris]
     return kept

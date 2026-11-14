@@ -131,3 +131,30 @@ def test_a_flare_standing_off_the_body_beside_a_tube_is_dropped_and_one_far_from
     result = sleeves.remove_leftovers(np.concatenate([new_P, scraps]), np.concatenate([new_F, joined]), np.concatenate([new_uv, np.zeros((12, 2))]), picture.size[0], body=body, loose=2)
     kept = {tuple(t) for t in result}
     assert (base, base + 1, base + 2) not in kept and (base + 6, base + 7, base + 8) in kept
+
+
+def test_what_a_cut_leaves_of_a_larger_piece_is_dropped_with_it():
+    from PIL import Image
+    P, F, _ = torso_with_sleeves(); uv = np.random.default_rng(0).random((len(P), 2)) * 0.5
+    new_P, new_F, new_uv, picture, _ = sleeves.rebuild(P, F, uv, Image.new('RGB', (64, 64)))
+    centres, radius = sleeves.tube_axes(new_P, new_uv, picture.size[0])[1]
+    rows = [centres[4] + [0, k * radius, 0] for k in range(-3, 4)]                    # a ribbon across the tube: its middle is inside it
+    ribbon = np.array([p + [dx, 0, 0] for p in rows for dx in (0.0, 0.01)]); base = len(new_P)
+    quads = [[base + 2 * k, base + 2 * k + 1, base + 2 * k + 2, base + 2 * k + 3] for k in range(6)]
+    joined = np.array([t for a, b, c, d in quads for t in ((a, b, c), (b, d, c))])
+    result = sleeves.remove_leftovers(np.concatenate([new_P, ribbon]), np.concatenate([new_F, joined]), np.concatenate([new_uv, np.zeros((len(ribbon), 2))]), picture.size[0], loose=4)
+    assert len(result) == len(new_F) and result.max() < base
+
+
+def test_a_garment_with_a_sleeve_on_one_side_gets_one_tube():
+    from PIL import Image
+    P, F, per_tube = torso_with_sleeves(); F = np.concatenate([F[:per_tube], F[2 * per_tube:]]); uv = np.random.default_rng(0).random((len(P), 2)) * 0.5
+    _, new_F, _, _, profile = sleeves.rebuild(P, F, uv, Image.new('RGB', (64, 64)))
+    assert set(profile) == {'1'} and len(new_F) > 0
+
+
+def test_a_sleeve_the_surface_skips_a_stretch_of_still_has_a_profile_all_along():
+    P, F, per_tube = torso_with_sleeves(); centre = P[F[:per_tube]].mean(1)[:, 0]; lo, hi = np.percentile(centre, [30, 70])
+    mask = np.zeros(len(F), bool); mask[:per_tube] = (centre < lo) | (centre > hi)
+    sleeve = sleeves.Sleeve(P, F, mask, 1)
+    assert np.isfinite(sleeve.halves).all() and np.isfinite(sleeve.centres).all()

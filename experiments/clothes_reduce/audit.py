@@ -40,13 +40,30 @@ def protrusions(body: fuse.Surface, P: np.ndarray, T: np.ndarray, reach: float =
     return Finding('protruding scraps', float(scraps), limit, scraps <= limit, '%d clusters of fewer than %d triangles more than %.2f m out' % ((sizes < smallest).sum(), smallest, reach))
 
 
-def winding(body: fuse.Surface, P: np.ndarray, T: np.ndarray, limit: float = 0.08) -> Finding:
-    """The share of triangles near the body (within 3 cm) whose normal points toward it."""
+def _facing(body: fuse.Surface, P: np.ndarray, T: np.ndarray, reach: float = 0.03):
+    """(near, dot): the triangles within ``reach`` of the body, and how far each one's normal points along the body's outward normal there."""
     c = P[T]; n = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]); n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
-    centre = c.mean(1); distance, touch = body.signed(centre); near = np.abs(distance) < 0.03
-    if not near.any(): return Finding('winding', 0.0, limit, True, 'nothing near the body')
+    centre = c.mean(1); distance, touch = body.signed(centre); near = np.abs(distance) < reach
+    if not near.any(): return near, np.zeros(0)
     chosen, weights, _ = body.nearest(centre[near]); outward = (body.normals[body.triangles[chosen]] * weights[:, :, None]).sum(1)
-    inward = float(((n[near] * outward).sum(1) < 0).mean()); return Finding('winding', inward, limit, inward <= limit, 'share of near triangles facing the body')
+    return near, (n[near] * outward).sum(1)
+
+
+def winding(body: fuse.Surface, P: np.ndarray, T: np.ndarray, limit: float = 0.0) -> Finding:
+    """The share of the garment's triangles in connected pieces wound toward the body: a piece is wound as one, so a piece whose near faces mostly point inward is turned inside out."""
+    near, dot = _facing(body, P, T)
+    if not near.any(): return Finding('winding', 0.0, limit, True, 'nothing near the body')
+    label = fuse.pieces(P, T); mine = label[near]; flipped = 0
+    for piece in np.unique(mine):
+        if dot[mine == piece].mean() < 0: flipped += int((label == piece).sum())
+    return Finding('winding', flipped / len(T), limit, flipped / len(T) <= limit, '%d triangles in pieces wound toward the body' % flipped)
+
+
+def inner_lips(body: fuse.Surface, P: np.ndarray, T: np.ndarray, limit: float = 0.35) -> Finding:
+    """The share of the triangles near the body (within 3 cm) that face it: the underside of a hem, belt or collar, which the garment's thickness leaves behind."""
+    near, dot = _facing(body, P, T)
+    inward = float((dot < 0).mean()) if len(dot) else 0.0
+    return Finding('inner lips', inward, limit, inward <= limit, 'share of near triangles facing the body')
 
 
 def sleeve_coverage(P: np.ndarray, uv: np.ndarray, size: int, arms: dict[int, np.ndarray], limit: float = 0.6) -> list[Finding]:
@@ -67,7 +84,7 @@ def sleeve_coverage(P: np.ndarray, uv: np.ndarray, size: int, arms: dict[int, np
 
 def audit(body: fuse.Surface, P: np.ndarray, T: np.ndarray, uv: np.ndarray | None = None, size: int = 0, arms: dict | None = None) -> list[Finding]:
     """Every check on the garment (P, T) worn on ``body``; the sleeve checks need its ``uv`` (v down), the atlas ``size`` and the body's ``arms`` by side."""
-    findings = [loose_pieces(P, T), protrusions(body, P, T), winding(body, P, T)]
+    findings = [loose_pieces(P, T), protrusions(body, P, T), winding(body, P, T), inner_lips(body, P, T)]
     if uv is not None and arms is not None: findings += sleeve_coverage(P, uv, size, arms)
     return findings
 

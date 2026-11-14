@@ -309,17 +309,19 @@ def push_out(P, T, body_pos, body_nrm, clearance=0.008, reach=0.07, smooth=3):
     """Moves vertices of the shell ``P`` outward along the body's normals until they stand ``clearance`` above its
     surface, looking only at vertices from ``reach`` inside to the clearance outside; the displacement is smoothed
     over the mesh so the shell stays whole."""
-    dist, idx = _KD(body_pos).query(P)
-    signed = ((P - body_pos[idx]) * body_nrm[idx]).sum(1)
+    key = np.round(P / 1e-5).astype(np.int64); _, group = np.unique(key, axis=0, return_inverse=True); group = group.ravel()       # a texture seam splits one place into several vertices: they move as one
+    Pg = np.zeros((group.max() + 1, 3)); Pg[group] = P; Tg = group[T]
+    dist, idx = _KD(body_pos).query(Pg)
+    signed = ((Pg - body_pos[idx]) * body_nrm[idx]).sum(1)
     need = np.where((signed > -reach) & (signed < clearance) & (dist < reach + clearance), clearance - signed, 0.0)
     d = need[:, None] * body_nrm[idx]
-    n = len(P); rows = np.r_[T[:, 0], T[:, 1], T[:, 2], T[:, 1], T[:, 2], T[:, 0]]; cols = np.r_[T[:, 1], T[:, 2], T[:, 0], T[:, 0], T[:, 1], T[:, 2]]
+    n = len(Pg); rows = np.r_[Tg[:, 0], Tg[:, 1], Tg[:, 2], Tg[:, 1], Tg[:, 2], Tg[:, 0]]; cols = np.r_[Tg[:, 1], Tg[:, 2], Tg[:, 0], Tg[:, 0], Tg[:, 1], Tg[:, 2]]
     A = _sp.coo_matrix((np.ones(len(rows)), (rows, cols)), shape=(n, n)).tocsr(); A.data[:] = 1.0
-    deg = np.asarray(A.sum(1)).ravel(); active = (need > 0).astype(float)
+    deg = np.asarray(A.sum(1)).ravel()
     for _ in range(smooth):                                          # spread the displacement to the neighbours, never reduce it
         spread = (A @ d) / np.maximum(deg, 1)[:, None]
-        d = np.where((need > 0)[:, None], np.maximum.reduce([d, spread], axis=0) if False else d, spread * 0.7 + d * 0.3)
-    return P + d, need
+        d = np.where((need > 0)[:, None], d, spread * 0.7 + d * 0.3)
+    return P + d[group], need[group]
 
 # -- covering the body under a shell with the shell's colour --------------------------------------------
 from scipy import ndimage as ndi

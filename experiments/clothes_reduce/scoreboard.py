@@ -25,7 +25,9 @@ def rows():
             row['fit'] = 'ok' if f.get('ok') else 'FAIL'; rep = f.get('report') or {}; s = f.get('settings') or {}
             row.update(gender=s.get('gender'), muscle=s.get('muscle'), weight=s.get('weight'), cost=rep.get('cost'), poke=rep.get('poke'), fill=rep.get('fill'), cloth=rep.get('cloth'), floor=rep.get('floor'))
         e = load(name, 'evaluate')
-        if e: row.update({k: e.get(k) for k in ('iou_front', 'iou_back', 'audit_fail')})
+        if e: row.update({k: e.get(k) for k in ('iou_front', 'iou_back')})
+        d = load(name, 'dress')
+        if d: row['audit_fail'] = d.get('audit_fail')
         out.append(row)
     return out
 

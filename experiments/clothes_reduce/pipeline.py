@@ -86,3 +86,4 @@ if __name__ == '__main__':
     name = sys.argv[1]
     for stage in sys.argv[2:] or ['reduce']:
         r = STAGES[stage](name); print(name, stage, 'ok' if r['ok'] else 'FAILED', r.get('seconds'), flush=True)
+        if not r['ok']: sys.exit(1)                                          # a later stage would read what this one did not write
