@@ -1,4 +1,4 @@
-"""Tests for ``sleeves``: the arm chain, the profile measured from a tube, and the placed rings."""
+"""Tests for ``sleeves``: the arm chain, finding and measuring a sleeve, and the rebuild."""
 import numpy as np
 import pytest
 
@@ -29,7 +29,7 @@ def test_an_arms_radius_is_taken_from_the_vertices_beside_it():
 
 
 def tube_garment(radius=0.05, length=0.6, side=1):
-    """A closed-ended cylinder along +x (or -x) from x=0.2: the garment's x > 0.17 region holds only it."""
+    """A cylinder along +x (or -x) from x=0.2, open at both ends: (positions, triangles)."""
     stations, ring = 8, 12; v = []; f = []
     for i in range(stations):
         for j in range(ring):
@@ -40,24 +40,67 @@ def tube_garment(radius=0.05, length=0.6, side=1):
     return np.array(v), np.array(f)
 
 
-def test_the_profile_of_a_tube_is_its_radius_and_length():
-    P, F = tube_garment(radius=0.05, length=0.6)
+def two_tubes():
+    left, left_f = tube_garment(side=1); right, right_f = tube_garment(side=-1)
+    return np.concatenate([left, right]), np.concatenate([left_f, right_f + len(left)])
+
+
+def box(half=0.2, tall=0.5, deep=0.12, cells=6):
+    """The surface of a block, the width of a torso, as triangles: (positions, triangles)."""
+    v, f = [], []
+    def face(origin, u, w):
+        base = len(v)
+        for i in range(cells + 1):
+            for j in range(cells + 1): v.append(origin + u * i / cells + w * j / cells)
+        for i in range(cells):
+            for j in range(cells):
+                a = base + i * (cells + 1) + j; f.extend([(a, a + 1, a + cells + 2), (a, a + cells + 2, a + cells + 1)])
+    x, y, z = np.array([2 * half, 0, 0]), np.array([0, 2 * tall, 0]), np.array([0, 0, 2 * deep]); o = np.array([-half, -tall, -deep])
+    for origin, u, w in ((o, x, y), (o + z, x, y), (o, y, z), (o + x, y, z), (o, x, z), (o + y, x, z)): face(origin, u, w)
+    return np.array(v), np.array(f)
+
+
+def torso_with_sleeves():
+    """Two tubes and a block between them: (positions, triangles, triangles in one tube)."""
+    body, body_f = box(); P, F = two_tubes()
+    return np.concatenate([P, body]), np.concatenate([F, body_f + len(P)]), len(F) // 2
+
+
+def test_each_sleeve_is_found_on_its_own_side_and_leaves_the_torso_alone():
+    P, F, per_tube = torso_with_sleeves()
+    left, right = sleeves.find_sleeve(P, F, 1), sleeves.find_sleeve(P, F, -1)
+    assert left[:per_tube].mean() > 0.9 and not left[per_tube:].any()
+    assert right[per_tube:2 * per_tube].mean() > 0.9 and not right[:per_tube].any() and not right[2 * per_tube:].any()
+
+
+def test_the_profile_of_a_sleeve_is_its_radius_and_length():
+    P, F, _ = torso_with_sleeves()
     sleeve = sleeves.Sleeve(P, F, sleeves.find_sleeve(P, F, 1), 1)
-    assert sleeve.stop - sleeve.start == pytest.approx(0.6, abs=0.02)
-    assert sleeve.halves[2:-2].mean() == pytest.approx(0.05, abs=0.006)
+    assert sleeve.stop - sleeve.start == pytest.approx(0.6, abs=0.06)
+    assert sleeve.halves[2:-2].mean() == pytest.approx(0.05, abs=0.008)
     ring = np.array([sleeve.point(0.5, u) for u in np.linspace(0, 1, 9)[:-1]])
     assert np.ptp(np.linalg.norm(ring - ring.mean(0), axis=1)) < 0.01
 
 
-def test_the_sleeve_is_found_on_its_own_side_only():
-    P, F = tube_garment(side=-1)
-    assert not sleeves.find_sleeve(P, F, 1).any() and sleeves.find_sleeve(P, F, -1).all()
-
-
 def test_rebuilding_replaces_the_sleeves_and_keeps_the_atlas_square():
     from PIL import Image
-    P, F = tube_garment(side=1); P2, F2 = tube_garment(side=-1); P = np.concatenate([P, P2]); F = np.concatenate([F, F2 + len(P2)])
-    uv = np.random.default_rng(0).random((len(P), 2)); texture = Image.new('RGB', (64, 64), (200, 100, 50))
+    P, F, _ = torso_with_sleeves(); uv = np.random.default_rng(0).random((len(P), 2)); texture = Image.new('RGB', (64, 64), (200, 100, 50))
     new_P, new_F, new_uv, picture, profile = sleeves.rebuild(P, F, uv, texture)
+    box_triangles = len(box()[1])
     assert picture.size == (64 + sleeves.STRIP, 64 + sleeves.STRIP) and set(profile) == {'1', '-1'}
-    assert len(new_F) == 2 * 2 * sleeves.RING * (sleeves.STATIONS - 1) and new_uv.max() <= 1.0 and new_F.max() < len(new_P)
+    assert len(new_F) == box_triangles + 2 * 2 * sleeves.RING * (sleeves.STATIONS - 1) and new_uv.max() <= 1.0 and new_F.max() < len(new_P)
+
+
+def test_what_lies_inside_a_tube_away_from_its_shoulder_end_is_dropped_and_the_rest_is_kept():
+    size = 64 + sleeves.STRIP; P, F, _ = torso_with_sleeves(); uv = np.random.default_rng(0).random((len(P), 2)) * 0.5
+    from PIL import Image
+    new_P, new_F, new_uv, picture, _ = sleeves.rebuild(P, F, uv, Image.new('RGB', (64, 64)))
+    axes = sleeves.tube_axes(new_P, new_uv, picture.size[0])
+    centres, radius = axes[1]
+    inside = (centres[4] + [0.0, 0.0, 0.0]); near_shoulder = centres[0]
+    scrap = np.array([inside + [0, 0.01, 0], inside + [0.01, 0, 0.01], inside + [0, 0, 0.01]]); kept_scrap = np.array([near_shoulder + [0, 0.01, 0], near_shoulder + [0.01, 0, 0.01], near_shoulder + [0, 0, 0.01]])
+    far = np.array([centres[4] + [0, 5 * radius, 0], centres[4] + [0.01, 5 * radius, 0], centres[4] + [0, 5 * radius, 0.01]])
+    P2 = np.concatenate([new_P, scrap, kept_scrap, far]); base = len(new_P); T2 = np.concatenate([new_F, [[base, base + 1, base + 2], [base + 3, base + 4, base + 5], [base + 6, base + 7, base + 8]]])
+    uv2 = np.concatenate([new_uv, np.zeros((9, 2))])
+    result = sleeves.remove_leftovers(P2, T2, uv2, picture.size[0])
+    assert len(result) == len(T2) - 1 and not any((t == [base, base + 1, base + 2]).all() for t in result)

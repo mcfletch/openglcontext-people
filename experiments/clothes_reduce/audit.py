@@ -1,0 +1,78 @@
+"""Automatic checks on a garment dressed on a body, in the body's rest pose.
+
+Each check answers one question a person would otherwise ask by looking: does the garment have loose pieces, does anything stand out from the body
+that is not a hem, is it wound outward, do the sleeves cover the arms?  A check returns a ``Finding`` with its measured value, its limit and
+whether it passes, so a batch of figures can be summarised and the failing ones set aside.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+import fuse
+import sleeves
+
+
+@dataclass
+class Finding:
+    name: str
+    value: float
+    limit: float
+    ok: bool
+    note: str = ''
+
+    def __str__(self) -> str:
+        return '%-4s %-22s %8.3f (limit %.3f)  %s' % ('ok' if self.ok else 'FAIL', self.name, self.value, self.limit, self.note)
+
+
+def loose_pieces(P: np.ndarray, T: np.ndarray, smallest: int = 12, limit: float = 0.02) -> Finding:
+    """The share of the garment's triangles that are in connected pieces of fewer than ``smallest`` triangles."""
+    label = fuse.pieces(P, T); sizes = np.bincount(label); small = sizes[sizes < smallest]
+    return Finding('loose pieces', float(small.sum() / len(T)), limit, small.sum() / len(T) <= limit, '%d pieces, %d triangles' % (len(small), small.sum()))
+
+
+def protrusions(body: fuse.Surface, P: np.ndarray, T: np.ndarray, reach: float = 0.15, smallest: int = 15, limit: float = 0.0) -> Finding:
+    """Triangles standing further than ``reach`` from the body in clusters of fewer than ``smallest``: a flap or shard sticking out, not a hem."""
+    centre = P[T].mean(1); distance, _ = body.signed(centre); far = np.nonzero(distance > reach)[0]
+    if not len(far): return Finding('protruding scraps', 0.0, limit, True)
+    label = fuse.pieces(P, T[far]); sizes = np.bincount(label); scraps = int(sizes[sizes < smallest].sum())
+    return Finding('protruding scraps', float(scraps), limit, scraps <= limit, '%d clusters of fewer than %d triangles more than %.2f m out' % ((sizes < smallest).sum(), smallest, reach))
+
+
+def winding(body: fuse.Surface, P: np.ndarray, T: np.ndarray, limit: float = 0.08) -> Finding:
+    """The share of triangles near the body (within 3 cm) whose normal points toward it."""
+    c = P[T]; n = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]); n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+    centre = c.mean(1); distance, touch = body.signed(centre); near = np.abs(distance) < 0.03
+    if not near.any(): return Finding('winding', 0.0, limit, True, 'nothing near the body')
+    chosen, weights, _ = body.nearest(centre[near]); outward = (body.normals[body.triangles[chosen]] * weights[:, :, None]).sum(1)
+    inward = float(((n[near] * outward).sum(1) < 0).mean()); return Finding('winding', inward, limit, inward <= limit, 'share of near triangles facing the body')
+
+
+def sleeve_coverage(P: np.ndarray, uv: np.ndarray, size: int, arms: dict[int, np.ndarray], limit: float = 0.6) -> list[Finding]:
+    """For each rebuilt sleeve: its length as a share of the arm's (shoulder to wrist), and the share of the arm's vertices along it that are inside it."""
+    found = []
+    for sg, (centres, radius) in sleeves.tube_axes(P, uv, size).items():
+        arm = arms[sg]; line = centres[-1] - centres[0]; length = float(np.linalg.norm(line)); axis = line / max(length, 1e-9)
+        reach = float(np.ptp(arm @ axis)); share = length / max(reach, 1e-9)
+        best = np.full(len(arm), np.inf); along = np.zeros(len(arm)); start = 0.0
+        for a, b in zip(centres[:-1], centres[1:]):                              # distance to the tube's own axis, which bends with the arm
+            span = float(np.linalg.norm(b - a)); t = np.clip(((arm - a) @ (b - a)) / max((b - a) @ (b - a), 1e-12), 0, 1)
+            d = np.linalg.norm(arm - (a + t[:, None] * (b - a)), axis=1); closer = d < best; best[closer] = d[closer]; along[closer] = start + t[closer] * span; start += span
+        within = (along > 0.02 * length) & (along < 0.98 * length); inside = float((best[within] < radius).mean()) if within.any() else 0.0
+        found.append(Finding('sleeve %+d length' % sg, share, limit, share >= limit, 'tube %.2f m, arm %.2f m' % (length, reach)))
+        found.append(Finding('sleeve %+d encloses arm' % sg, inside, 0.95, inside >= 0.95))
+    return found
+
+
+def audit(body: fuse.Surface, P: np.ndarray, T: np.ndarray, uv: np.ndarray | None = None, size: int = 0, arms: dict | None = None) -> list[Finding]:
+    """Every check on the garment (P, T) worn on ``body``; the sleeve checks need its ``uv`` (v down), the atlas ``size`` and the body's ``arms`` by side."""
+    findings = [loose_pieces(P, T), protrusions(body, P, T), winding(body, P, T)]
+    if uv is not None and arms is not None: findings += sleeve_coverage(P, uv, size, arms)
+    return findings
+
+
+def report(findings: list[Finding]) -> bool:
+    """Print the findings; True when every one passes."""
+    for f in findings: print(f)
+    return all(f.ok for f in findings)

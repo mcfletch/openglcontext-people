@@ -1,0 +1,29 @@
+"""Tests for ``audit``."""
+import numpy as np
+
+import audit
+import fuse
+from test_fuse import sphere
+
+
+def shard(centre, size=0.05):
+    a = np.array(centre, float); return np.array([a, a + [size, 0, 0], a + [0, size, 0]]), np.array([[0, 1, 2]])
+
+
+def test_a_clean_shell_has_no_loose_pieces_and_a_shard_beside_it_is_one():
+    P, T = sphere(1.1); assert audit.loose_pieces(P, T).ok
+    p, t = shard([3.0, 0, 0]); P2 = np.concatenate([P, p]); T2 = np.concatenate([T, t + len(P)])
+    found = audit.loose_pieces(P2, T2, smallest=12, limit=0.0); assert not found.ok and '1 pieces' in found.note
+
+
+def test_a_scrap_standing_far_from_the_body_is_found_and_a_large_flare_is_not():
+    body = fuse.Surface(*sphere(1.0)); P, T = sphere(1.05)
+    assert audit.protrusions(body, P, T).ok
+    p, t = shard([1.6, 0, 0]); found = audit.protrusions(body, np.concatenate([P, p]), np.concatenate([T, t + len(P)]))
+    assert not found.ok and found.value == 1.0
+
+
+def test_triangles_wound_toward_the_body_are_counted():
+    body = fuse.Surface(*sphere(1.0)); P, T = sphere(1.02)
+    assert audit.winding(body, P, T).ok
+    assert not audit.winding(body, P, T[:, [0, 2, 1]]).ok

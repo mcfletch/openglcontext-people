@@ -63,3 +63,13 @@ is shorter. The scan's own sleeve position is not used; it sits about 15 cm from
 the sleeve found as the piece joined to its cuff (`SLEEVE_BY_TOPOLOGY=0` for the old distance weighting).
 
 `test_sleeves.py` holds its tests.
+
+`find_sleeve` grows each sleeve from the garment's far end on its side, slice by slice along the long direction of the surface near the cuff, and stops
+where more than a third of a slice lies beyond twice the radius of the slices before: where the torso begins. Slices are a fiftieth of the garment's
+width thick, so no coordinates of the garment are used. Placement puts the cuff at the wrist and runs the tube back by the scan sleeve's length, to the
+shoulder if that would leave less than a third of the arm uncovered. `remove_leftovers` drops garment triangles inside a tube away from its shoulder end.
+
+## Audit
+
+`audit.py` runs on every `dress.py` build and prints its findings: loose pieces, scraps standing more than 15 cm from the body, triangles wound toward
+the body, and for each sleeve its length as a share of the arm and the share of the arm inside it. `plans/FIGURE-LIBRARY.md` says what a batch needs.

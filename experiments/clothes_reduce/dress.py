@@ -62,7 +62,7 @@ def prepare(garment):
     sidecar = os.path.splitext(os.environ['CLOTH'])[0] + '_sleeves.json'
     if os.path.exists(sidecar):
         import json, sleeves
-        info = json.load(open(sidecar)); build.SLEEVE_PLACER = sleeves.placer(info['sides'], info['size'])
+        info = json.load(open(sidecar)); build.SLEEVE_PLACER = sleeves.placer(info['sides'], info['size']); build.SLEEVE_CLEAN = lambda P, T, uv: sleeves.remove_leftovers(P, T, uv, info['size'])
     build.unpose = smoothed_unpose(build, int(os.environ.get('UNPOSE_SMOOTH', 0)), os.environ.get('SLEEVE_ARM_BIND', '1') == '1')
     return build
 
@@ -72,6 +72,18 @@ def dressed(garment, pose):
     pose = os.path.abspath(pose); build = prepare(garment)
     figure, cloth, (macros, details) = build.build(pose, boots=None, verbose=True)
     return figure, cloth, (macros, details), build
+
+
+def audited(figure, size):
+    """The ``audit`` findings for the figure's garment on its body, before any of the body is hidden; ``size`` is the garment's atlas side in pixels."""
+    import numpy as np, audit, fuse
+    by = {p.name: p for p in figure.parts}; body, cloth = by['body'], by['scanned']; names = list(figure.rig.names); arms = {}
+    for side, sg in (('left', 1), ('right', -1)):
+        bones = [i for i, n in enumerate(names) if n.startswith(side) and any(k in n for k in ('UpperArm', 'LowerArm', 'Hand'))]; share = np.zeros(len(body.rest_positions))
+        for k in range(body.bones.shape[1]): share += body.weights[:, k] * np.isin(body.bones[:, k], bones)
+        arms[sg] = body.rest_positions[share > 0.5].astype(float)
+    uv = np.column_stack([cloth.mesh.texcoords[:, 0], 1.0 - cloth.mesh.texcoords[:, 1]])
+    return audit.audit(fuse.Surface(body.rest_positions.astype(float), body.triangles), cloth.rest_positions.astype(float), cloth.triangles, uv, size, arms)
 
 
 def hide_covered(figure):
@@ -87,6 +99,10 @@ if __name__ == '__main__':
     a = ap.parse_args(); out = os.path.abspath(a.out)
     figure, cloth, (macros, details), build = dressed(a.garment, a.pose)
     from opengl_people.export import export_glb
+    import audit as _audit, json as _json
+    sidecar = os.path.splitext(os.environ['CLOTH'])[0] + '_sleeves.json'
+    if _audit.report(audited(figure, _json.load(open(sidecar))['size'] if os.path.exists(sidecar) else 0)): print('audit: pass')
+    else: print('audit: FAIL')
     if not a.keep_covered: print('body triangles hidden: %.1f%%' % (100 * hide_covered(figure)))
     if a.state:
         import numpy as np

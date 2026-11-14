@@ -10,6 +10,7 @@ import lib
 import char
 
 EYES = char.get('eyes')
+SLEEVE_CLEAN = None       # sleeves.remove_leftovers(...): drops what the rebuilt tubes did not replace of the old sleeves
 SLEEVE_PLACER = None      # sleeves.placer(...): puts a garment's rebuilt sleeve tubes along the figure's arms, after the garment is carried over
 
 def shape_of(x, extra=None):
@@ -88,6 +89,7 @@ def build(xpath, extra=None, hair=None, clearance=float(os.environ.get('CLEARANC
             for k in range(body0.bones.shape[1]): share += body0.weights[:, k] * np.isin(body0.bones[:, k], bones)
             arms[side] = bp[share > 0.5]
         Cn = SLEEVE_PLACER(Cn, UV_, names, f0.heads, arms, x[0])
+        if SLEEVE_CLEAN: T_ = SLEEVE_CLEAN(Cn, T_, UV_); print('sleeve leftovers dropped; %d triangles remain' % len(T_))
     for k in range(4): Cn, need = lib.push_out(Cn, T_, bp, bn, clearance=clearance, reach=0.10)
     if verbose: print('inside after push-out: vertices %.3f triangles %.3f' % tuple(inside_fraction(Cn, bp, bn, T_)))
     T_, turned = lib.orient_triangles(Cn, T_, bp)
