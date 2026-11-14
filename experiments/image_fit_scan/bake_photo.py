@@ -173,6 +173,22 @@ def normal_map(tex, weight, strength=0.02, fine=1.0, coarse=7.0):
     n = np.stack([-strength * gx * 8, strength * gy * 8, np.ones_like(h)], -1); n /= np.linalg.norm(n, axis=-1, keepdims=True)
     return Image.fromarray(((n * 0.5 + 0.5) * 255).astype(np.uint8), 'RGB')
 
+def fur_weight(part, tex, collar=0.12):
+    """A tex-sized picture in 0..1 that is 1 over the garment's fur: triangles in the top ``collar`` of its height where the texels are grey-brown and busy.
+
+    The picture is a colour pattern everywhere else, which a normal map from its luminance would raise into relief; fur is the one surface whose
+    luminance is height."""
+    a = np.asarray(tex.convert('RGB'), np.float32); T = a.shape[0]
+    lum = a @ np.array([0.3, 0.59, 0.11], np.float32); r, b = a[..., 0], a[..., 2]; sat = (a.max(2) - a.min(2)) / np.maximum(a.max(2), 1)
+    mean = ndi.gaussian_filter(lum, 3.0); busy = np.sqrt(np.maximum(ndi.gaussian_filter(lum * lum, 3.0) - mean ** 2, 0)) > 9
+    furry = ((r > b + 8) & (r - b < 46) & (lum > 38) & (lum < 170) & (sat > 0.12) & (sat < 0.34) & busy).astype(np.float32)
+    tri_map, _ = lib.uv_raster(part.mesh.texcoords.astype(np.float64), part.triangles, T)
+    ys, xs = np.nonzero(tri_map >= 0); tri = tri_map[ys, xs]
+    share = np.bincount(tri, weights=furry[ys, xs], minlength=len(part.triangles)) / np.maximum(np.bincount(tri, minlength=len(part.triangles)), 1)
+    height = part.rest_positions[part.triangles][:, :, 1].mean(1); top, low = height.max(), height.min()
+    chosen = (share > 0.25) & (height > top - collar * (top - low))
+    return ndi.gaussian_filter((chosen[np.maximum(tri_map, 0)] & (tri_map >= 0)).astype(np.float32), 1.5)
+
 def bake_texture(f, name, views):
     """Photo-baked texture, its weight map and per-vertex colours for the part called ``name``."""
     part = next(p for p in f.parts if p.name == name)
@@ -202,7 +218,8 @@ if __name__ == '__main__':
             part = next(p for p in f.parts if p.name == name); tex = part.garment.texture
             u, v = part.mesh.texcoords[:, 0], part.mesh.texcoords[:, 1]; px = np.asarray(tex.convert('RGB'), np.float32)
             vcol = px[np.clip(((1 - v) * tex.height).astype(int), 0, tex.height - 1), np.clip((u * tex.width).astype(int), 0, tex.width - 1)]
-            baked[name] = (tex, vcol); print(name, 'texture kept'); continue
+            part.garment = replace(part.garment, normal=normal_map(tex, fur_weight(part, tex)) if NORMALS else None)
+            baked[name] = (tex, vcol); print(name, 'texture kept, relief on the fur only'); continue
         t0 = time.time(); tex, w, vcol, part = bake_texture(f, name, views); print(name, 'baked in %.0fs' % (time.time() - t0))
         nmap = normal_map(tex, w); part.garment = replace(part.garment, texture=tex, normal=nmap if NORMALS else None, **({'fabric': char.get('fabric')} if (char.get('fabric') and name == 'scanned') else {}))
         baked[name] = (tex, vcol)
