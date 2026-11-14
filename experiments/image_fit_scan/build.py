@@ -89,7 +89,7 @@ def build(xpath, extra=None, hair=None, clearance=float(os.environ.get('CLEARANC
             for k in range(body0.bones.shape[1]): share += body0.weights[:, k] * np.isin(body0.bones[:, k], bones)
             arms[side] = bp[share > 0.5]
         Cn = SLEEVE_PLACER(Cn, UV_, names, f0.heads, arms, x[0])
-        if SLEEVE_CLEAN: T_ = SLEEVE_CLEAN(Cn, T_, UV_); print('sleeve leftovers dropped; %d triangles remain' % len(T_))
+        if SLEEVE_CLEAN: T_ = SLEEVE_CLEAN(Cn, T_, UV_, bp); print('sleeve leftovers dropped; %d triangles remain' % len(T_))
     for k in range(4): Cn, need = lib.push_out(Cn, T_, bp, bn, clearance=clearance, reach=0.10)
     if verbose: print('inside after push-out: vertices %.3f triangles %.3f' % tuple(inside_fraction(Cn, bp, bn, T_)))
     T_, turned = lib.orient_triangles(Cn, T_, bp)
@@ -204,7 +204,7 @@ def cover(f, skin, Cn, texture=None, vcol=None):
     dist, idx = cKDTree(Cn).query(body.rest_positions.astype(float))
     arr = np.asarray(texture.convert('RGB'), np.float32); blur = ndi.uniform_filter(arr, size=(9, 9, 1))
     px = np.clip((UV[:, 0] * texture.width).astype(int), 0, texture.width - 1); py = np.clip((UV[:, 1] * texture.height).astype(int), 0, texture.height - 1)
-    near = np.clip((0.05 - dist) / 0.02, 0.0, 1.0)
+    reach = float(os.environ.get('COVER_REACH', 0.05)); near = np.clip((reach - dist) / (0.4 * reach), 0.0, 1.0)
     weight = np.clip(np.maximum(near, 1.0 - skin_w * 2.0) , 0.0, 1.0) * (1.0 - np.clip(skin_w * 2.0, 0, 1))
     colour = vcol[idx] if vcol is not None else blur[py, px][idx]
     covered = lib.cover_skin(skin, body, weight, colour)

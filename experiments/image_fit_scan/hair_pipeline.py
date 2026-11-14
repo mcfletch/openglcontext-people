@@ -69,19 +69,19 @@ def braid_mesh(f, Cn, T, rear, sides=8, ring_step=8, thickness=0.85):
     y = top_m - (rows - r0) / s
     body = next(p for p in f.parts if p.name == 'body')
     from opengl_people.tailoring import surface_z
+    idx0 = np.nonzero(ok)[0]
+    cs = ndi.gaussian_filter1d(np.interp(rows, idx0, centre[idx0]), 4); hs = ndi.gaussian_filter1d(np.interp(rows, idx0, half[idx0]), 4)
+    cx = -(cs - np.median(centre[ok])) / s                      # from behind, +x is on the image's left
     flip = np.array([1.0, 1.0, -1.0])
-    xy = np.c_[np.zeros(n), y]
-    zc = -surface_z(Cn * flip, T, xy)                           # the rear-most surface of the cloth and of the body along the spine
+    xy = np.c_[cx, y]                                           # the surface at the braid's own x, so that it lies on the head and neck where it swings off the spine
+    zc = -surface_z(Cn * flip, T, xy)                           # the rear-most surface of the cloth and of the body there
     zb = -surface_z(body.rest_positions.astype(float) * flip, body.triangles, xy)
     zs = np.fmin(zc, zb)
     good = ~np.isnan(zs); zs = np.interp(np.arange(n), np.nonzero(good)[0], zs[good]); zs = ndi.gaussian_filter1d(zs, 2.0, mode='nearest')
-    idx0 = np.nonzero(ok)[0]
-    cs = ndi.gaussian_filter1d(np.interp(rows, idx0, centre[idx0]), 4); hs = ndi.gaussian_filter1d(np.interp(rows, idx0, half[idx0]), 4)
     a_m = np.clip(hs / s * BRAID_WIDTH, 0.006, 0.04)                     # half width in metres
     taper = np.where(rows > tie, np.clip(1.0 - (rows - tie) / max(tip - tie, 1) * 0.85, 0.12, 1.0), 1.0)
     a_m = a_m * np.where(rows > tie, np.clip(taper * 1.2, 0.12, 1.0), 1.0)
     b_m = a_m * thickness
-    cx = -(cs - np.median(centre[ok])) / s                      # from behind, +x is on the image's left
     ring = np.linspace(0, 2 * np.pi, sides, endpoint=False)
     V, UV = [], []
     for i in range(n):

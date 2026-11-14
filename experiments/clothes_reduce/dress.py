@@ -61,8 +61,8 @@ def prepare(garment):
     build.lib.orient_triangles = lambda P, T, body: fuse.orient_pieces(P, T, fuse.Surface(body, body_triangles))
     sidecar = os.path.splitext(os.environ['CLOTH'])[0] + '_sleeves.json'
     if os.path.exists(sidecar):
-        import json, sleeves
-        info = json.load(open(sidecar)); build.SLEEVE_PLACER = sleeves.placer(info['sides'], info['size']); build.SLEEVE_CLEAN = lambda P, T, uv: sleeves.remove_leftovers(P, T, uv, info['size'])
+        import json, sleeves, fuse
+        info = json.load(open(sidecar)); build.SLEEVE_PLACER = sleeves.placer(info['sides'], info['size']); build.SLEEVE_CLEAN = lambda P, T, uv, bp: sleeves.remove_leftovers(P, T, uv, info['size'], fuse.Surface(bp, body_triangles))
     build.unpose = smoothed_unpose(build, int(os.environ.get('UNPOSE_SMOOTH', 0)), os.environ.get('SLEEVE_ARM_BIND', '1') == '1')
     return build
 

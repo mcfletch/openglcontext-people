@@ -205,15 +205,29 @@ def tube_axes(P, uv, size):
     return found
 
 
-def remove_leftovers(P, T, uv, size, factor=1.6, skip=0.10):
-    """``T`` without the triangles of the old sleeves that the tubes did not replace: those with no tube vertex that lie within ``factor`` times a tube's
-    radius of its axis and further than ``skip`` from its shoulder end.  The garment inside its own sleeve can only be what was left of the sleeve; the
-    part near the shoulder is kept, since a shoulder pad or a collar lies there."""
+def remove_leftovers(P, T, uv, size, body=None, factor=1.6, skip=0.10, loose=12, reach=2.0, flare=2.6, away=0.04, near=0.03):
+    """``T`` without the triangles of the old sleeves that the tubes did not replace.
+
+    A triangle with no tube vertex is dropped when it lies within ``factor`` times a tube's radius of its axis and further than ``skip`` from its
+    shoulder end: the garment inside its own sleeve can only be what was left of the sleeve, while a shoulder pad or a collar lies near the shoulder.  A
+    connected piece of fewer than ``loose`` triangles within ``reach`` times the radius is dropped wherever it lies along the tube: a pad is part of
+    the garment's main surface, so a small piece cut off from it beside an arm is a scrap of that arm's sleeve.  With the ``body`` surface, triangles
+    within ``flare`` times the radius of an axis that stand more than ``away`` from the body are dropped too: the part of an old sleeve that flares past
+    its tube, which the torso panel hugging the body is not; the collar and shoulder pad, which project to the very end of the tube, are spared by ``near``.
+    """
     row = uv[:, 1] * size; strip = row >= size - STRIP + 0.5 * MARGIN; free = ~strip[T].any(1); centre = P[T].mean(1); drop = np.zeros(len(T), bool)
+    label = fuse.pieces(P, T); small = np.bincount(label)[label] < loose
+    standing = body.signed(centre)[0] > away if body is not None else np.zeros(len(T), bool)
     for centres, radius in tube_axes(P, uv, size).values():
         best = np.full(len(T), np.inf); along = np.zeros(len(T)); start = 0.0
         for a, b in zip(centres[:-1], centres[1:]):
             length = float(np.linalg.norm(b - a)); t = np.clip(((centre - a) @ (b - a)) / max((b - a) @ (b - a), 1e-12), 0, 1)
             d = np.linalg.norm(centre - (a + t[:, None] * (b - a)), axis=1); closer = d < best; best[closer] = d[closer]; along[closer] = start + t[closer] * length; start += length
         drop |= free & (best < factor * radius) & (along > skip)
-    return T[~drop]
+        drop |= free & small & (best < reach * radius)
+        drop |= free & standing & (best < flare * radius) & (along > near)
+    kept = T[~drop]
+    if body is not None and len(kept):                                          # what the drops cut off: a small piece standing off the body is debris wherever it is
+        label = fuse.pieces(P, kept); sizes = np.bincount(label); distance = body.signed(P[kept].mean(1))[0]
+        mean = np.bincount(label, weights=distance) / np.maximum(sizes, 1); kept = kept[~((sizes[label] < loose) & (mean[label] > away) & ~strip[kept].any(1))]
+    return kept

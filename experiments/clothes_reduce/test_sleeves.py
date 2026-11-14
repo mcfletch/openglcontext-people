@@ -103,4 +103,31 @@ def test_what_lies_inside_a_tube_away_from_its_shoulder_end_is_dropped_and_the_r
     P2 = np.concatenate([new_P, scrap, kept_scrap, far]); base = len(new_P); T2 = np.concatenate([new_F, [[base, base + 1, base + 2], [base + 3, base + 4, base + 5], [base + 6, base + 7, base + 8]]])
     uv2 = np.concatenate([new_uv, np.zeros((9, 2))])
     result = sleeves.remove_leftovers(P2, T2, uv2, picture.size[0])
-    assert len(result) == len(T2) - 1 and not any((t == [base, base + 1, base + 2]).all() for t in result)
+    assert len(result) == len(T2) - 2 and not any((t == [base, base + 1, base + 2]).all() for t in result)
+
+
+def test_a_small_loose_piece_beside_a_tube_is_dropped_even_near_its_shoulder_end():
+    from PIL import Image
+    P, F, _ = torso_with_sleeves(); uv = np.random.default_rng(0).random((len(P), 2)) * 0.5
+    new_P, new_F, new_uv, picture, _ = sleeves.rebuild(P, F, uv, Image.new('RGB', (64, 64)))
+    centres, radius = sleeves.tube_axes(new_P, new_uv, picture.size[0])[1]
+    scrap = np.array([centres[0] + [0, 1.5 * radius, 0], centres[0] + [0.01, 1.5 * radius, 0], centres[0] + [0, 1.5 * radius, 0.01]])
+    base = len(new_P); P2 = np.concatenate([new_P, scrap]); T2 = np.concatenate([new_F, [[base, base + 1, base + 2]]]); uv2 = np.concatenate([new_uv, np.zeros((3, 2))])
+    result = sleeves.remove_leftovers(P2, T2, uv2, picture.size[0])
+    assert len(result) == len(T2) - 1
+
+
+def test_a_flare_standing_off_the_body_beside_a_tube_is_dropped_and_one_far_from_it_is_kept():
+    import fuse
+    from PIL import Image
+    from test_fuse import sphere
+    P, F, _ = torso_with_sleeves(); uv = np.random.default_rng(0).random((len(P), 2)) * 0.5
+    new_P, new_F, new_uv, picture, _ = sleeves.rebuild(P, F, uv, Image.new('RGB', (64, 64)))
+    body = fuse.Surface(*sphere(0.2)); centres, radius = sleeves.tube_axes(new_P, new_uv, picture.size[0])[1]
+    def shard(a): return np.array([a, a + [0.01, 0, 0], a + [0, 0.01, 0.0]])
+    near, far = centres[5] + [0, 2.2 * radius, 0], centres[5] + [0, 8 * radius, 0]
+    scraps = np.concatenate([shard(near), shard(near + [0.02, 0, 0.0]), shard(far), shard(far + [0.02, 0, 0.0])]); base = len(new_P)
+    joined = [[base, base + 1, base + 2], [base + 1, base + 2, base + 4], [base + 6, base + 7, base + 8], [base + 7, base + 8, base + 10]]
+    result = sleeves.remove_leftovers(np.concatenate([new_P, scraps]), np.concatenate([new_F, joined]), np.concatenate([new_uv, np.zeros((12, 2))]), picture.size[0], body=body, loose=2)
+    kept = {tuple(t) for t in result}
+    assert (base, base + 1, base + 2) not in kept and (base + 6, base + 7, base + 8) in kept
