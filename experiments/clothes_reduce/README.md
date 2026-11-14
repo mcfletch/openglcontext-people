@@ -73,6 +73,12 @@ sleeve, `anchored` in the profile so `placer` starts at the shoulder), and leave
 sleeve covered. A side is not read, and keeps the scan's sleeve, where fewer than 85% of the arm's vertices land on the person or where the hand's
 colour is not a skin hue (an arm the fit has hung differently from the photograph).
 
+`find_sleeve` needs a cuff that reaches out from the torso, so a short or loose sleeve (a T-shirt's, a rolled sleeve) gives it nothing, and the stub
+is then carried onto the posed arm as torn flaps. `sleeves.py --fit DIR` also reads the fit stage's body: `arm_masks` takes the cloth triangles whose
+three corners are each nearest a vertex of one arm of the fitted body, more than a tenth of the arm's length from the shoulder, as the sleeve on
+that side (the largest connected piece, at least ten triangles). Where `find_sleeve` finds nothing that cloth is the sleeve and the arm's direction
+is its axis; where it finds one, cloth against the arm that the growth missed (the lower half of a chain-mail sleeve) is removed with it.
+
 `find_sleeve` grows each sleeve from the garment's far end on its side, slice by slice along the long direction of the surface near the cuff, and stops
 where more than a third of a slice lies beyond twice the radius of the slices before: where the torso begins. Slices are a fiftieth of the garment's
 width thick, so no coordinates of the garment are used. Placement puts the cuff at the wrist and runs the tube back by the scan sleeve's length, to the
@@ -85,6 +91,7 @@ shoulder if that would leave less than a third of the arm uncovered. `remove_lef
 - loose pieces - the share of triangles in connected pieces of fewer than 12 triangles (a texture seam that has opened shows up here);
 - protruding scraps - clusters of fewer than 15 triangles more than 15 cm from the body that reach 25 cm (the hem of a long robe stands 15 to 20 cm off the legs);
 - stretched triangles - triangles with an edge over 0.5 m, which a vertex bound to the wrong bone produces;
+- far cloth - vertices more than 30 cm from the body, which a whole piece moved by the wrong bone produces (the corpus's farthest is 25 cm);
 - winding - the share of triangles in pieces wound toward the body (a piece is wound as one);
 - inner lips - the share of near-body triangles facing the body, the underside of a hem, belt or collar; the limit is 35%;
 - for each sleeve, its length as a share of the arm and the share of the arm inside it. A side with no sleeve has no sleeve check.

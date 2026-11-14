@@ -70,3 +70,11 @@ def test_the_scans_own_long_triangles_raise_the_stretch_limit():
     flagged = [f for f in audit.audit(body, thrown, T) if f.name == 'stretched triangles'][0]
     allowed = [f for f in audit.audit(body, thrown, T, scan_edge=1.0) if f.name == 'stretched triangles'][0]
     assert not flagged.ok and allowed.ok
+
+
+def test_cloth_thrown_far_from_the_body_is_found_in_whole_pieces_as_well_as_scraps():
+    body = fuse.Surface(*sphere(1.0)); P, T = sphere(1.05)
+    assert audit.far_cloth(body, P, 0.3).ok
+    P2 = P.copy(); P2[:40] += [3.0, 0.0, 0.0]                       # forty vertices of a connected shell, two metres from the body
+    found = audit.far_cloth(body, P2, 0.3)
+    assert not found.ok and found.value == 40 / len(P2) and '40 vertices' in found.note

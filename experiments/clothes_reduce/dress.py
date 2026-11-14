@@ -71,7 +71,7 @@ def repaired(M, t, points, triangles, limit=1.5, rounds=12, smooth=12):
     return M, t
 
 
-def smoothed_unpose(build, rounds, arm_bind=True):
+def smoothed_unpose(build, rounds, arm_bind=True, size=0):
     """``place.unpose`` with each vertex's blended transform averaged with its neighbours in the garment's own connectivity ``rounds`` times.
 
     The transform comes from the nearest body vertices, and where a sleeve lies between the arm and the torso neighbouring cloth vertices take
@@ -95,7 +95,7 @@ def smoothed_unpose(build, rounds, arm_bind=True):
                 bones = [i for i, n in enumerate(names) if n.startswith(side) and any(k in n for k in ('UpperArm', 'LowerArm', 'Hand', 'Shoulder'))]
                 share = np.zeros(len(P))
                 for k in range(body.bones.shape[1]): share += body.weights[:, k] * np.isin(body.bones[:, k], bones)
-                arm = np.nonzero(share > 0.5)[0]; mine = np.unique(build.T[sleeves.find_sleeve(build.C, build.T, sg)])
+                arm = np.nonzero(share > 0.5)[0]; mine = sleeves.tube_vertices(build.UV, size, sg) if size else np.unique(build.T[sleeves.find_sleeve(build.C, build.T, sg)])
                 dist, near = cKDTree(P[arm]).query(Cp[mine], k=K); w = 1.0 / np.maximum(dist, 1e-4) ** 2; w /= w.sum(1, keepdims=True)
                 M[mine] = np.einsum('ck,ckij->cij', w, Rb[arm[near]]); t[mine] = np.einsum('ck,cki->ci', w, tb[arm[near]])
         import surface                                                         # vertices a texture seam splits at one place move as one
@@ -124,8 +124,8 @@ def prepare(garment):
     sidecar = os.path.splitext(os.environ['CLOTH'])[0] + '_sleeves.json'
     if os.path.exists(sidecar):
         import json, sleeves, fuse
-        info = json.load(open(sidecar)); build.SLEEVE_PLACER = sleeves.placer(info['sides'], info['size']); build.SLEEVE_CLEAN = lambda P, T, uv, bp: sleeves.remove_leftovers(P, T, uv, info['size'], fuse.Surface(bp, body_triangles))
-    build.unpose = smoothed_unpose(build, int(os.environ.get('UNPOSE_SMOOTH', 0)), os.environ.get('SLEEVE_ARM_BIND', '1') == '1')
+        info = json.load(open(sidecar)); build.SLEEVE_PLACER = sleeves.placer(info['sides'], info['size']); build.SLEEVE_SIZE = info['size']; build.SLEEVE_CLEAN = lambda P, T, uv, bp: sleeves.remove_leftovers(P, T, uv, info['size'], fuse.Surface(bp, body_triangles))
+    build.unpose = smoothed_unpose(build, int(os.environ.get('UNPOSE_SMOOTH', 0)), os.environ.get('SLEEVE_ARM_BIND', '1') == '1', size=build.SLEEVE_SIZE)
     return build
 
 

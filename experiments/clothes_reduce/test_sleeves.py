@@ -212,3 +212,65 @@ def test_an_anchored_sleeve_is_placed_from_the_shoulder_for_its_length():
     tube = placed[new_uv[:, 1] * picture.size[0] >= picture.size[0] - sleeves.STRIP]
     left = tube[tube[:, 0] > 0]
     assert left[:, 0].min() == pytest.approx(0.16, abs=0.02) and left[:, 0].max() == pytest.approx(0.46, abs=0.03)
+
+
+def bodies_with_arms():
+    """Body vertices for the torso_with_sleeves garment: the block's interior and an arm along each tube; (positions, {side: arm vertex indices})."""
+    rng = np.random.default_rng(1)
+    torso = rng.uniform([-0.15, -0.4, -0.08], [0.15, 0.4, 0.08], (400, 3))
+    arms = {}
+    points = [torso]
+    for side in (1, -1):
+        along = np.linspace(0.2, 0.8, 60); angle = rng.uniform(0, 2 * np.pi, 60)
+        arm = np.stack([side * along, 0.1 + 0.03 * np.cos(angle), 0.03 * np.sin(angle)], 1)
+        arms[side] = np.arange(sum(len(p) for p in points), sum(len(p) for p in points) + len(arm)); points.append(arm)
+    return np.concatenate(points), arms
+
+
+def test_the_cloth_lying_against_an_arm_of_the_fitted_body_is_that_sides_sleeve():
+    P, F, per_tube = torso_with_sleeves(); body, arms = bodies_with_arms()
+    masks = sleeves.arm_masks(P, F, 1.0, np.zeros(3), body, arms)
+    assert set(masks) == {1, -1}
+    centre = P[F].mean(1)[:, 0]
+    assert masks[1][0].sum() >= 0.8 * per_tube and (centre[masks[1][0]] > 0.15).all()
+    assert masks[-1][0].sum() >= 0.8 * per_tube and (centre[masks[-1][0]] < -0.15).all()
+    assert masks[1][1] == pytest.approx([1.0, 0.0, 0.0], abs=0.15) and masks[-1][1] == pytest.approx([-1.0, 0.0, 0.0], abs=0.15)
+
+
+def test_a_side_whose_arm_has_no_cloth_against_it_has_no_sleeve():
+    P, F, per_tube = torso_with_sleeves(); body, arms = bodies_with_arms()
+    F = np.concatenate([F[:per_tube], F[2 * per_tube:]])
+    assert set(sleeves.arm_masks(P, F, 1.0, np.zeros(3), body, arms)) == {1}
+
+
+def test_a_garment_with_no_long_sleeve_gets_the_one_the_arm_shows_when_the_finder_finds_none():
+    from PIL import Image
+    body, arms = bodies_with_arms(); box_P, box_F = box(); stub, stub_f = tube_garment(length=0.12, side=1)
+    P = np.concatenate([box_P, stub]); F = np.concatenate([box_F, stub_f + len(box_P)]); uv = np.random.default_rng(0).random((len(P), 2)) * 0.5
+    masks = sleeves.arm_masks(P, F, 1.0, np.zeros(3), body, arms)
+    _, new_F, _, _, profile = sleeves.rebuild(P, F, uv, Image.new('RGB', (64, 64)), masks=masks)
+    assert set(profile) == {'1'}
+
+
+def test_cloth_against_the_arm_that_the_cuff_growth_missed_is_removed_with_the_sleeve(monkeypatch):
+    from PIL import Image
+    P, F, per_tube = torso_with_sleeves(); body, arms = bodies_with_arms(); uv = np.random.default_rng(0).random((len(P), 2)) * 0.5
+    masks = sleeves.arm_masks(P, F, 1.0, np.zeros(3), body, arms)
+    grown = sleeves.find_sleeve(P, F, 1)
+    outer_half = grown & (P[F].mean(1)[:, 0] > 0.5)                 # the growth from the cuff stopped halfway along the sleeve
+    real = sleeves.find_sleeve
+    monkeypatch.setattr(sleeves, 'find_sleeve', lambda P_, F_, side: outer_half if side == 1 else real(P_, F_, side))
+    new_P, new_F, new_uv, _, _ = sleeves.rebuild(P, F, uv, Image.new('RGB', (64, 64)), masks=masks)
+    old = new_uv[new_F][:, :, 1].max(1) < 0.15                          # the garment's own triangles: the tubes' colour is in a strip below the picture
+    assert (new_P[new_F[old]].mean(1)[:, 0] > 0.3).sum() == 0
+
+
+def test_the_tube_vertices_of_a_side_are_those_in_its_half_of_the_strip_below_the_picture():
+    from PIL import Image
+    P, F, uv, texture = sleeved_garment()
+    new_P, new_F, new_uv, picture, _ = sleeves.rebuild(P, F, uv, texture)
+    size = picture.size[0]
+    left = sleeves.tube_vertices(new_uv, size, 1); right = sleeves.tube_vertices(new_uv, size, -1)
+    assert len(left) == len(right) == sleeves.STATIONS * (sleeves.RING + 1)
+    assert (new_P[left][:, 0] > 0).all() and (new_P[right][:, 0] < 0).all()
+    assert not set(left) & set(right)

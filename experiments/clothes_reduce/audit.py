@@ -45,6 +45,13 @@ def protrusions(body: fuse.Surface, P: np.ndarray, T: np.ndarray, reach: float =
     return Finding('protruding scraps', float(scraps), limit, scraps <= limit, '%d clusters of fewer than %d triangles reaching more than %.2f m out' % (shards.sum(), smallest, beyond))
 
 
+def far_cloth(body: fuse.Surface, P: np.ndarray, limit: float = 0.30) -> Finding:
+    """The share of the garment's vertices further than ``limit`` metres from the body: cloth moved with the wrong bone, whole pieces of it, where ``stretched`` sees long triangles and ``protrusions`` small clusters."""
+    from scipy.spatial import cKDTree
+    far = int((cKDTree(body.positions).query(P)[0] > limit).sum())
+    return Finding('far cloth', far / len(P), 0.0, far == 0, '%d vertices more than %.2f m from the body' % (far, limit))
+
+
 def stretched(P: np.ndarray, T: np.ndarray, longest: float = 0.5, limit: float = 0.0) -> Finding:
     """The number of triangles with an edge longer than ``longest`` metres (the ``audit`` function gives one and a half times the scan's longest edge): a vertex thrown far from the rest of the cloth by a bad binding."""
     edge = np.linalg.norm(P[T] - P[np.roll(T, 1, axis=1)], axis=2).max(1); count = int((edge > longest).sum())
@@ -95,7 +102,7 @@ def sleeve_coverage(P: np.ndarray, uv: np.ndarray, size: int, arms: dict[int, np
 
 def audit(body: fuse.Surface, P: np.ndarray, T: np.ndarray, uv: np.ndarray | None = None, size: int = 0, arms: dict | None = None, expected: dict | None = None, scan_edge: float | None = None) -> list[Finding]:
     """Every check on the garment (P, T) worn on ``body``; the sleeve checks need its ``uv`` (v down), the atlas ``size`` and the body's ``arms`` by side; ``expected`` is the length in metres of the scan's sleeve by side and ``scan_edge`` the longest edge of the scan's triangles in metres."""
-    findings = [loose_pieces(P, T), protrusions(body, P, T), stretched(P, T, 0.5 if scan_edge is None else max(0.5, 1.5 * scan_edge)), winding(body, P, T), inner_lips(body, P, T)]
+    findings = [loose_pieces(P, T), protrusions(body, P, T), stretched(P, T, 0.5 if scan_edge is None else max(0.5, 1.5 * scan_edge)), far_cloth(body, P), winding(body, P, T), inner_lips(body, P, T)]
     if uv is not None and arms is not None: findings += sleeve_coverage(P, uv, size, arms, expected=expected)
     return findings
 

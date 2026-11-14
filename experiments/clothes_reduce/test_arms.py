@@ -61,3 +61,11 @@ def test_dark_skin_with_a_light_palm_counts_as_skin_along_the_arm():
     pix[280:320, 140:560] = (110, 70, 55)
     pix[280:320, 560:620] = (170, 120, 100)  # forearm and a paler hand
     assert arms.covered(P, indices, Camera(), pix)['length'] == pytest.approx(0.0, abs=0.01)
+
+
+def test_only_the_vertices_that_land_on_the_person_are_read():
+    P, indices, pix = arm_and_photo(0.5)
+    mask = np.ones(pix.shape[:2], bool)
+    mask[:, 300:340] = False                                      # the person's mask has a gap where the arm projects
+    found = arms.covered(P, indices, Camera(), pix, mask=mask)
+    assert found['length'] == pytest.approx(0.5, abs=0.11)

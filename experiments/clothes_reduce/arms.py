@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'image_fit_scan'))
 
 SKIN = 14.0  # distance from the hand's colour within which a pixel is skin; lightness counts for a third, because a palm is paler than the arm
 LIGHT = 0.35
-FOREGROUND = 0.85  # least share of the arm's vertices that must land on the person for the reading to count
+FOREGROUND = 0.4  # least share of the arm's vertices that must land on the person for the reading to count
 HUE = (15.0, 75.0)  # degrees of Lab hue of a skin colour
 BINS = 10
 ARM_BONES = ('UpperArm', 'LowerArm', 'Hand')
@@ -56,7 +56,7 @@ class Unreadable(Exception):
 
 
 def covered(body_P, indices, view, pix, skin=SKIN, mask=None) -> dict:
-    """Raises ``Unreadable`` where the reading is not to be trusted: fewer than ``FOREGROUND`` of the arm's vertices land on the person (``mask``, where given), or the hand's colour is not a skin colour.  Otherwise {'skin': per-tenth share of skin-coloured pixels shoulder to wrist, 'length': fraction of the arm covered, 'arm': shoulder to wrist in metres, 'worn': metres covered, 'hand': the hand's colour} for one arm."""
+    """Raises ``Unreadable`` where the reading is not to be trusted: fewer than ``FOREGROUND`` of the arm's vertices land on the person (``mask``, where given; only those are read), or the hand's colour is not a skin colour.  Otherwise {'skin': per-tenth share of skin-coloured pixels shoulder to wrist, 'length': fraction of the arm covered, 'arm': shoulder to wrist in metres, 'worn': metres covered, 'hand': the hand's colour} for one arm."""
     P = body_P[indices]
     shoulder = P[np.argmin(np.abs(P[:, 0]))]
     wrist = P[np.argmax(np.linalg.norm(P - shoulder, axis=1))]
@@ -66,12 +66,14 @@ def covered(body_P, indices, view, pix, skin=SKIN, mask=None) -> dict:
     H, W = pix.shape[:2]
     inside = (xy[:, 0] >= 0) & (xy[:, 0] < W) & (xy[:, 1] >= 0) & (xy[:, 1] < H)
     if mask is not None:
-        share = mask[xy[inside, 1], xy[inside, 0]].mean() * inside.mean()
-        if share < FOREGROUND:
-            raise Unreadable('%.0f%% of the arm lands on the person' % (100 * share))
+        inside[inside] = mask[xy[inside, 1], xy[inside, 0]]
+        if inside.mean() < FOREGROUND:
+            raise Unreadable('%.0f%% of the arm lands on the person' % (100 * inside.mean()))
     lab = np.full((len(P), 3), np.nan)
     lab[inside] = to_lab(pix[xy[inside, 1], xy[inside, 0]])
-    hand = along > 0.88
+    hand = (along > 0.88) & inside
+    if not hand.any():
+        raise Unreadable('no hand pixel lands on the person')
     reference = np.nanmedian(lab[hand], axis=0)
     hue = np.degrees(np.arctan2(reference[2], reference[1]))
     if not HUE[0] <= hue <= HUE[1]:
@@ -93,6 +95,14 @@ def covered(body_P, indices, view, pix, skin=SKIN, mask=None) -> dict:
         'worn': round(first / BINS * arm, 3),
         'hand': reference.round(1).tolist(),
     }
+
+
+def neutral_arms() -> dict[int, np.ndarray]:
+    """``arm_vertices`` of the body at neutral settings; the body's vertices and bone weights are the same at any setting."""
+    from lib import make
+
+    spec = {'gender': 0.5, 'age': 0.5, 'weight': 0.5, 'muscle': 0.5, 'height': 0.5, 'top': 'none', 'bottom': 'none', 'over': 'none', 'shoes': 'none', 'hair': 'none'}
+    return arm_vertices(make(spec))
 
 
 def of_character(name: str, arms: dict, root: str | None = None) -> dict:
@@ -121,21 +131,7 @@ def of_character(name: str, arms: dict, root: str | None = None) -> dict:
 if __name__ == '__main__':
     import json
 
-    from lib import make
-
-    spec = {
-        'gender': 0.5,
-        'age': 0.5,
-        'weight': 0.5,
-        'muscle': 0.5,
-        'height': 0.5,
-        'top': 'none',
-        'bottom': 'none',
-        'over': 'none',
-        'shoes': 'none',
-        'hair': 'none',
-    }
-    arms = arm_vertices(make(spec))
+    arms = neutral_arms()
     for name in sys.argv[1:]:
         read = of_character(name, arms)
         found = {

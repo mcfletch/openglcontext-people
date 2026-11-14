@@ -65,7 +65,7 @@ def worn_stage(name):
 def sleeves_stage(name):
     """The reduced garment with its sleeves rebuilt as tubes, cut to what the photograph shows covered: work/garment-sleeves.glb and its sidecar."""
     root, work = paths(name); base = os.path.join(work, 'g_photo'); out = os.path.join(work, 'gs'); result = {'stage': 'sleeves'}
-    command = [PY, 'sleeves.py', base, out]
+    command = [PY, 'sleeves.py', base, out, '--fit', os.path.join(work, 'fit')]
     if os.path.exists(os.path.join(work, 'worn.json')):
         import numpy as np
         command += ['--worn', os.path.join(work, 'worn.json'), '--scale', str(float(np.load(os.path.join(work, 'fit', 'fit.npy'))[0]))]

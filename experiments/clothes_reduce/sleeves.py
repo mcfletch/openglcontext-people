@@ -67,6 +67,41 @@ def find_sleeve(P, F, side, jump=2.0):
     return mask
 
 
+def arm_masks(P, F, scale, shift, body_P, arms, reach=0.25, smallest=10, beyond=0.10):
+    """{side: (mask over the triangles of the garment, the arm's direction from the shoulder)} of the cloth lying against each arm of the fitted body.
+
+    ``P`` is the garment in its own units; ``P * scale + shift`` is where the fit puts it, against ``body_P``, whose ``arms`` ({side: vertex
+    indices}) say which body vertices are an arm's.  A triangle belongs to a side's sleeve when its three corners are each nearest an arm vertex of
+    that side, within ``reach``, and lies more than ``beyond`` of the arm's length from its shoulder; the largest connected piece of those is kept, if it has
+    ``smallest`` triangles.  A side with no such piece has no sleeve.  Short and loose sleeves, which ``find_sleeve`` does not grow from a cuff, are found this way.
+    """
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    placed = np.asarray(P, float) * scale + shift
+    distance, nearest = cKDTree(body_P).query(placed)
+    key = np.round(np.asarray(P) / 1e-5).astype(np.int64); _, welded = np.unique(key, axis=0, return_inverse=True); welded = welded.ravel()
+    out = {}
+    for side, indices in arms.items():
+        owned = np.zeros(len(body_P), bool); owned[indices] = True
+        mine = owned[nearest] & (distance < reach)
+        shoulder = body_P[indices][np.argmin(np.abs(body_P[indices][:, 0]))]
+        wrist = body_P[indices][np.argmax(np.linalg.norm(body_P[indices] - shoulder, axis=1))]
+        span = wrist - shoulder
+        along = ((placed[F].mean(1) - shoulder) @ span) / (span @ span)
+        mask = mine[F].all(1) & (along > beyond)
+        if mask.sum() < smallest:
+            continue
+        triangles = np.nonzero(mask)[0]; corners = welded[F[triangles]]; count = welded.max() + 1
+        graph = coo_matrix((np.ones(3 * len(triangles)), (np.r_[corners[:, 0], corners[:, 1], corners[:, 2]], np.r_[corners[:, 1], corners[:, 2], corners[:, 0]])), shape=(count, count))
+        _, label = connected_components(graph, directed=False); piece = label[corners[:, 0]]
+        biggest = np.bincount(piece).argmax()
+        keep = triangles[piece == biggest]
+        if len(keep) >= smallest:
+            found = np.zeros(len(F), bool); found[keep] = True; out[side] = (found, span / np.linalg.norm(span))
+    return out
+
+
 def smoothed(values):
     padded = np.concatenate([values[:1], values, values[-1:]]); return (padded[:-2] + 2 * padded[1:-1] + padded[2:]) / 4
 
@@ -74,10 +109,12 @@ def smoothed(values):
 class Sleeve:
     """A sleeve's axis and its measured profile; ``ring(t)`` is the outline at fraction ``t`` of its length."""
 
-    def __init__(self, P, F, mask, side, length=None):
+    def __init__(self, P, F, mask, side, length=None, axis=None):
         points = P[np.unique(F[mask])]; self.centre = points.mean(0)
-        self.axis = np.linalg.svd(points - self.centre, full_matrices=False)[2][0]; self.axis *= np.sign(self.axis[0]) * side
-        self.across = np.cross(self.axis, [0.0, 0.0, 1.0]); self.across /= np.linalg.norm(self.across); self.depth = np.cross(self.across, self.axis)
+        self.axis = np.linalg.svd(points - self.centre, full_matrices=False)[2][0] if axis is None else np.asarray(axis, float)       # a stub shorter than it is wide has no long direction of its own
+        self.axis = self.axis * np.sign(self.axis[0]) * side
+        reference = [0.0, 0.0, 1.0] if abs(self.axis[2]) < 0.9 else [0.0, 1.0, 0.0]
+        self.across = np.cross(self.axis, reference); self.across /= np.linalg.norm(self.across); self.depth = np.cross(self.across, self.axis)
         rel = points - self.centre; s = rel @ self.axis; lat, dep = rel @ self.across, rel @ self.depth
         self.start, self.stop = float(s.min()), float(s.max())
         if length is not None and length < self.stop - self.start:            # only the part of the sleeve nearest the shoulder
@@ -116,24 +153,31 @@ def tube(sleeve, base_vertex, x0, width, size, top):
     return pos, tri + base_vertex, uv
 
 
-def rebuild(P, F, uv, texture, sides=(1, -1), worn=None, scale=1.0):
+def rebuild(P, F, uv, texture, sides=(1, -1), worn=None, scale=1.0, masks=None):
     """The garment (P, F, uv with v down, texture) with its sleeves replaced; returns the same four, the texture square again with a strip added, and each side's profile.
 
     ``worn`` is the length in metres of each arm that the person's photograph shows covered, from the shoulder ({side: metres}); ``scale`` is the garment's
     units to metres.  A sleeve longer than that is cut to it, taking its colour from the end nearest the shoulder and marked ``anchored`` in its profile so
-    that ``placer`` puts it at the shoulder, and a side whose arm is shown bare gets no sleeve at all.  A side not in ``worn`` keeps the scan's sleeve."""
+    that ``placer`` puts it at the shoulder, and a side whose arm is shown bare gets no sleeve at all.  A side not in ``worn`` keeps the scan's sleeve.
+
+    ``masks`` (from ``arm_masks``) names the cloth lying against each arm: it is the sleeve where ``find_sleeve`` finds none, and is removed with the sleeve where it finds one."""
     W, H0 = texture.size; S = max(W, H0) + STRIP
     colour = np.zeros((S - H0, S, 3), np.uint8); tex = np.asarray(texture.convert('RGB'))
     remove = np.zeros(len(F), bool); new_pos, new_tri, new_uv = [], [], []; base = len(P); profile = {}
     uv = uv * np.array([W / S, H0 / S])                                       # the old pictures keep their pixels
     for k, side in enumerate(sides):
         mask = find_sleeve(P, F, side)
+        axis = None
+        if masks and side in masks:
+            against, arm_axis = masks[side]
+            axis = arm_axis if not mask.any() else None                      # a sleeve the growth from the cuff found keeps the axis it measured
+            mask = mask | against                                            # cloth against the arm that the growth did not reach goes with the sleeve
         if not mask.any(): print('sleeve %+d: none found' % side); continue                  # a sleeveless side keeps its garment as it is
-        remove |= mask; whole = Sleeve(P, F, mask, side); full = whole.stop - whole.start
+        remove |= mask; whole = Sleeve(P, F, mask, side, axis=axis); full = whole.stop - whole.start
         limit = None if worn is None or side not in worn else worn[side] / scale
         if limit is not None and limit < BARE * full:
             print('sleeve %+d: the photograph shows the arm bare' % side); continue
-        anchored = limit is not None and limit < full; sleeve = Sleeve(P, F, mask, side, limit) if anchored else whole
+        anchored = limit is not None and limit < full; sleeve = Sleeve(P, F, mask, side, limit, axis) if anchored else whole
         print('sleeve %+d: %d triangles replaced by %d; axis %s, length %.2f, half-width %.3f..%.3f, half-depth %.3f..%.3f' % (
             side, mask.sum(), 2 * RING * (STATIONS - 1), sleeve.axis.round(2), sleeve.stop - sleeve.start, sleeve.halves[:, 0].min(), sleeve.halves[:, 0].max(), sleeve.halves[:, 1].min(), sleeve.halves[:, 1].max()))
         profile[str(side)] = {'length': sleeve.stop - sleeve.start, 'halves': sleeve.halves.tolist(), 'anchored': bool(anchored)}
@@ -162,10 +206,19 @@ if __name__ == '__main__':
     ap.add_argument('out')
     ap.add_argument('--worn', help='worn.json from arms.py: the length of each arm the person\'s photograph shows covered')
     ap.add_argument('--scale', type=float, default=1.0, help='the garment\'s units to metres, with --worn')
+    ap.add_argument('--fit', help='the fit stage\'s directory (fit.npy, fit_state.npz): cloth lying against an arm of the fitted body is that side\'s sleeve where no cuff is found')
     a = ap.parse_args()
     d = np.load(a.base + '_mesh.npz'); P, F, uv = d['Q'], d['F'], d['uv']; texture = Image.open(a.base + '.png')
     worn = {int(side): found['worn'] for side, found in json.load(open(a.worn)).items()} if a.worn else None
-    P2, F2, uv2, tex, profile = rebuild(P, F, uv, texture, worn=worn, scale=a.scale)
+    masks = None
+    if a.fit:
+        import os
+
+        import arms
+
+        x = np.load(os.path.join(a.fit, 'fit.npy')); state = np.load(os.path.join(a.fit, 'fit_state.npz'))
+        masks = arm_masks(P, F, float(x[0]), x[1:4], state['body_P'], arms.neutral_arms())
+    P2, F2, uv2, tex, profile = rebuild(P, F, uv, texture, worn=worn, scale=a.scale, masks=masks)
     json.dump({'size': tex.size[0], 'sides': profile}, open(a.out + '_sleeves.json', 'w'))
     import surface
     N = surface.vertex_normals(P2, F2); np.savez(a.out + '_mesh.npz', Q=P2, F=F2, uv=uv2, N=N); tex.save(a.out + '.png'); print('wrote', a.out, len(F2), 'triangles')
@@ -222,6 +275,12 @@ def placer(profile, size, clearance=0.012):
                 angle = 2 * np.pi * ring; P[index] = point + a * np.cos(angle) * across + b * np.sin(angle) * depth
         return P
     return place
+
+
+def tube_vertices(uv, size, side):
+    """Indices of the vertices of the sleeve tubes of ``side`` (1 the x > 0 side) among a rebuilt garment's: those in that side's half of the strip below the picture.  ``uv`` has v down."""
+    row = uv[:, 1] * size
+    return np.nonzero((row >= size - STRIP + 0.5 * MARGIN) & ((uv[:, 0] < 0.5) == (side == 1)))[0]
 
 
 def tube_axes(P, uv, size):

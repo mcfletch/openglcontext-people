@@ -11,6 +11,7 @@ import char
 
 EYES = char.get('eyes')
 SLEEVE_CLEAN = None       # sleeves.remove_leftovers(...): drops what the rebuilt tubes did not replace of the old sleeves
+SLEEVE_SIZE = 0           # the atlas side the tubes' strip was laid out for: the tubes' vertices are those in the strip
 SLEEVE_PLACER = None      # sleeves.placer(...): puts a garment's rebuilt sleeve tubes along the figure's arms, after the garment is carried over
 
 def shape_of(x, extra=None):
