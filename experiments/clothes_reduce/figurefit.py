@@ -156,8 +156,11 @@ class Fit:
             done.append(side)
         return done
 
-    def run(self, rounds: int = 3, iterations: int = 30) -> dict[str, float]:
-        self.aimed = self.aim_arms(); self.pose0 = self.x[POSE:NV].copy(); everything = np.arange(len(self.x))
+    def run(self, rounds: int = 3, iterations: int = 30, start: np.ndarray | None = None) -> dict[str, float]:
+        """Fit everything; from ``start`` (a solution for the same garment) if given, else from the arms along their sleeves."""
+        if start is None: self.aimed = self.aim_arms()
+        else: self.x = np.clip(start.copy(), self.lo, self.hi); self.aimed = ['warm']
+        self.pose0 = self.x[POSE:NV].copy(); everything = np.arange(len(self.x))
         for _ in range(rounds): self.optimise(everything, iterations)
         return self.report()
 
@@ -165,12 +168,16 @@ class Fit:
         np.save(path, self.x)
 
 
-def search(P, T, base: Settings, genders=(0.0, 1.0), muscles=(0.3, 0.7), rounds=2, iterations=25, log=print):
+def search(P, T, base: Settings, genders=(0.0, 1.0), muscles=(0.3, 0.7), rounds=2, iterations=25, log=print, person=None):
     """The fit with the lowest cost over the given genders and muscle settings: (Fit, Settings, results)."""
     results = []; best = None
     for g in genders:
         for m in muscles:
-            s = Settings(**{**asdict(base), 'gender': g, 'muscle': m}); f = Fit(P, T, s); r = f.run(rounds, iterations); results.append({'gender': g, 'muscle': m, **r})
+            s = Settings(**{**asdict(base), 'gender': g, 'muscle': m}); f = Fit(P, T, s); r = f.run(rounds, iterations, start=best[1].x if best else None); results.append({'gender': g, 'muscle': m, **r})
+            if person:
+                import evaluate
+                body, _ = f.posed(f.x); sil = evaluate.silhouette_scores(body, f.body.triangles, P * f.x[0] + f.x[1:4], T, person)
+                results[-1]['iou'] = float(np.mean([v['iou'] for v in sil.values()])); results[-1]['extra'] = float(np.mean([v['extra'] for v in sil.values()])); results[-1]['missing'] = float(np.mean([v['missing'] for v in sil.values()]))
             log('  gender %.1f muscle %.1f  cost %.0f  poke %.2f fill %.3f cloth %.2f head %.2f floor %.2f' % (g, m, r['cost'], r['poke'], r['fill'], r['cloth'], r['head'], r['floor']))
             if best is None or r['cost'] < best[0]: best = (r['cost'], f, s)
     return best[1], best[2], results
@@ -193,7 +200,7 @@ if __name__ == '__main__':
     C, UV, T, IMG = load_glb_mesh(garment); base = Settings()
     if len(sys.argv) > 4:
         top, feet = anchors(C, T, sys.argv[3], sys.argv[4]); base = Settings(head_top=float(top), feet=float(feet)); print('anchors: head top %.3f feet %.3f (scan units)' % (top, feet), flush=True)
-    f, s, results = search(C, T, base, log=lambda *a: print(*a, flush=True))
+    f, s, results = search(C, T, base, log=lambda *a: print(*a, flush=True), person=sys.argv[4] if len(sys.argv) > 4 else None)
     f.save(os.path.join(out, 'fit.npy')); json.dump({'settings': asdict(s), 'results': results, 'report': f.report()}, open(os.path.join(out, 'fit.json'), 'w'), indent=1)
     P, _ = f.posed(f.x); np.savez(os.path.join(out, 'fit_state.npz'), body_P=P, body_T=f.body.triangles, scanned_P=C * f.x[0] + f.x[1:4], scanned_T=T)
     print('chose gender %.1f muscle %.1f  cost %.0f' % (s.gender, s.muscle, f.report()['cost']))

@@ -17,8 +17,13 @@ import photo, views as V
 def silhouettes(name):
     """{view: {iou, missing, extra, scale}} for the fitted figure of corpus character ``name``."""
     root = os.path.join(HERE, 'corpus', name); state = np.load(os.path.join(root, 'work', 'fit', 'fit_state.npz'))
-    parts = [types.SimpleNamespace(name='body', rest_positions=state['body_P'], triangles=state['body_T']), types.SimpleNamespace(name='garment', rest_positions=state['scanned_P'], triangles=state['scanned_T'])]
-    pix = np.asarray(Image.open(os.path.join(root, 'person.png')).convert('RGB'), np.float32); H, W = pix.shape[:2]; V.W, V.H = W, H
+    return silhouette_scores(state['body_P'], state['body_T'], state['scanned_P'], state['scanned_T'], os.path.join(root, 'person.png'))
+
+
+def silhouette_scores(body_P, body_T, garment_P, garment_T, person):
+    """{view: {iou, missing, extra, scale_change, iou_before}} for a body and a garment drawn in the cameras of the person's sheet ``person``."""
+    parts = [types.SimpleNamespace(name='body', rest_positions=body_P, triangles=body_T), types.SimpleNamespace(name='garment', rest_positions=garment_P, triangles=garment_T)]
+    pix = np.asarray(Image.open(person).convert('RGB'), np.float32); H, W = pix.shape[:2]; V.W, V.H = W, H
     count = photo.view_count(pix); fg = photo.foreground(pix, count); edge = W // count
     top = max(p.rest_positions[:, 1].max() for p in parts); floor = min(p.rest_positions[:, 1].min() for p in parts)
     out = {}
