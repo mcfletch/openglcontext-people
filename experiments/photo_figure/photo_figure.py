@@ -110,8 +110,12 @@ def build(person: str, gender: float, age: float, kind: str, size: int = 2048, l
     if robe:
         log('cloth hangs from row %d to row %d' % robe)
     views = bodyfit.Views(small, FIT_SIZE, ignore=robe)
+    hips = int(
+        round(small['front'].any(1).nonzero()[0].max() - 0.53 * np.ptp(small['front'].any(1).nonzero()[0]))
+    )
+    upper = bodyfit.Views(small, FIT_SIZE, ignore=(min(hips, robe[0]) if robe else hips, FIT_SIZE - 1))
     body = bodyfit.PhotoBody(gender, age)
-    shape, overlap = bodyfit.fit(views, body, kind, log=log)
+    shape, overlap = bodyfit.fit(views, body, kind, log=log, upper=upper)
     P = body.posed(shape)
     N = surface.vertex_normals(P, body.triangles)
     raster = silhouette.Rasteriser(height)

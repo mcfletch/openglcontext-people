@@ -271,8 +271,14 @@ def starts(objective, x: np.ndarray) -> np.ndarray:
     return x
 
 
-def fit(views: Views, body: PhotoBody, build: str = 'average', log=print) -> tuple[Shape, float]:
-    """The shape whose silhouettes overlap the person's most: limbs first, then the sliders within ``build``, then everything together."""
+def fit(
+    views: Views, body: PhotoBody, build: str = 'average', log=print, upper: Views | None = None
+) -> tuple[Shape, float]:
+    """The shape whose silhouettes overlap the person's most: limbs first, then the sliders within ``build``, then the limbs and proportions again.
+
+    The sliders are fitted against ``upper`` (the views with the rows below the hips left out) where it is given: loose trousers widen the legs of a
+    silhouette without muscle under them, and the torso and arms say how heavy and how muscular the body is.
+    """
     limits = BUILDS[build]
     lo = [-1.6, -0.8, -1.6] * len(LIMBS) + [limits['weight'][0], limits['muscle'][0]] + [-0.5] * len(DETAILS)
     hi = [1.6, 0.8, 1.6] * len(LIMBS) + [limits['weight'][1], limits['muscle'][1]] + [0.5] * len(DETAILS)
@@ -289,22 +295,28 @@ def fit(views: Views, body: PhotoBody, build: str = 'average', log=print) -> tup
         ]
     )
 
-    def objective(v: np.ndarray) -> float:
-        """The silhouette loss plus a pull of the sliders toward the middle of the build's range and of the proportion details toward zero."""
-        prior = PRIOR * float(
-            (((v[NLIMB : NLIMB + 2] - centre) / width) ** 2).sum() + (v[NLIMB + 2 :] ** 2).sum()
-        )
-        return views.loss(body.posed(shape_of(v, body.gender, body.age)), body.triangles) + prior
+    def objective_in(seen: Views):
+        def objective(v: np.ndarray) -> float:
+            """The silhouette loss plus a pull of the sliders toward the middle of the build's range and of the proportion details toward zero."""
+            prior = PRIOR * float(
+                (((v[NLIMB : NLIMB + 2] - centre) / width) ** 2).sum() + (v[NLIMB + 2 :] ** 2).sum()
+            )
+            return seen.loss(body.posed(shape_of(v, body.gender, body.age)), body.triangles) + prior
+
+        return objective
+
+    objective = objective_in(views)
 
     x = starts(objective, x)
     x, value = coordinate_search(objective, x, [0.3] * NLIMB + [0.0] * (2 + len(DETAILS)), bounds, rounds=6)
     log('limbs', round(value, 3))
     x, value = coordinate_search(
-        objective, x, [0.0] * NLIMB + [0.15, 0.15] + [0.0] * len(DETAILS), bounds, rounds=4
+        objective_in(upper or views), x, [0.0] * NLIMB + [0.15, 0.15] + [0.0] * len(DETAILS), bounds, rounds=4
     )
     log('sliders', round(value, 3), x[NLIMB : NLIMB + 2].round(2))
+    slider = 0.0 if upper else 0.08  # the sliders stay where the torso put them
     x, value = coordinate_search(
-        objective, x, [0.15] * NLIMB + [0.08, 0.08] + [0.25] * len(DETAILS), bounds, rounds=6
+        objective, x, [0.15] * NLIMB + [slider, slider] + [0.25] * len(DETAILS), bounds, rounds=6
     )
     log('all', round(value, 3))
     P = body.posed(shape_of(x, body.gender, body.age))

@@ -49,3 +49,14 @@ def test_coordinate_search_stays_within_its_bounds():
         lambda v: float(-v.sum()), [0.0, 0.0], [0.5, 0.5], [(-1, 0.6), (-1, 0.2)], rounds=6
     )
     assert x == pytest.approx([0.6, 0.2])
+
+
+def test_a_view_can_ignore_rows_so_that_a_silhouette_only_scores_above_them():
+    import bodyfit
+
+    person = np.zeros((40, 40), bool)
+    person[:, 10:30] = True
+    body = np.zeros((40, 40), bool)
+    body[:20, 10:30] = True  # the body matches the person above row 20 only
+    views = bodyfit.Views({'front': person}, 40, ignore=(20, 39))
+    assert silhouette.iou(views.cleared(body, views.ignore), views.masks['front']) == pytest.approx(1.0)

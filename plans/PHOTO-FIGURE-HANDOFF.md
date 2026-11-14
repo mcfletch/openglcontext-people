@@ -33,12 +33,14 @@ photograph; no jagged pieces; no sleeves where none exist. Heavy (innkeeper, bak
 
 ## What is wrong, in the order to fix it
 
-1. Skirt and robe shells (`loft.py`) are boxy. They have to cover the rest-pose legs, which are apart, so they bulge below the hips and have a hard
+1. Skirt and robe shells (`loft.py`) are boxy (smoothing and the opening ramp were tried; starting the shell higher, at the waist, makes wide robe sleeves that
+   merge with the torso in the silhouette add wings, which a cap on the half-width would stop). They have to cover the rest-pose legs, which are apart, so they bulge below the hips and have a hard
    top edge; the texture is correct (mapped by position across the cloth) but the silhouette is not. Make the top rings hug the body for longer, narrow
    the rings toward the photograph's width as far as the rest legs allow, and round the cross-section. Long coats (northman) and an apron over trousers
    (innkeeper) also get a shell; whether that is right needs a decision.
-2. Legs are over-muscled where loose trousers widen the silhouette (forge, guard, ranger): weight and muscle go to the top of the build's range. `PRIOR`
-   in `bodyfit.py` pulls the sliders toward the middle; raise it, or fit the legs from the skin or tight cloth only.
+2. Legs on muscular builds (forge, guard) are still heavy-calved. Weight and muscle are now fitted from the rows above the hips only (`fit(upper=...)`), which
+   fixed ranger and merchant; forge and guard keep muscle 0.88 because their torsos ask for it. The calf bulge is the MakeHuman muscle slider; limit it
+   per region or cap the muscle slider for the legs.
 3. A single-view sheet (fighter) has a blotchy back: the sheet has no back view. **Ask the FLUX service for one** (see below).
 4. Side views are blotchy because only front and back are photographed; a side view from the service would fix both the sides and the shell depth.
 5. Face detail is low (the photograph's face is a few hundred pixels): projecting at 2048 and from a closer crop of the head would help; eyes show dark

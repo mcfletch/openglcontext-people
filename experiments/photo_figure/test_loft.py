@@ -175,4 +175,4 @@ def test_the_top_of_the_profile_hugs_the_body_and_opens_to_the_silhouette_below(
     )
     rings = loft.profile(person, camera, top=1.0, hem=0.2, body=body)
     assert abs(rings['a'][0] - 0.17) < 0.03
-    assert rings['a'][-1] > 0.55 and (np.diff(rings['a'][:4]) > 0).all()
+    assert rings['a'][-1] > 0.55 and (np.diff(rings['a'][:4]) >= 0).all()

@@ -83,7 +83,7 @@ def profile(
     step: float = 0.025,
     clearance: float = 0.02,
     depth: float = 0.78,
-    opens: int = 5,
+    opens: int = 9,
 ) -> dict[str, np.ndarray]:
     """The rings of the cloth from height ``top`` down to ``hem`` (metres): {'y', 'a' half-width, 'x' centre, 'b' half-depth, 'z' centre}, ordered top to bottom.
 
@@ -127,9 +127,9 @@ def profile(
     b_out = np.array(own_b) + ramp * (np.array(b) - np.array(own_b))
     return {
         'y': ys,
-        'a': smoothed(a_out, 1),
+        'a': smoothed(a_out, 6),
         'x': smoothed(np.array(x)),
-        'b': smoothed(b_out, 1),
+        'b': smoothed(b_out, 6),
         'z': smoothed(np.array(z)),
     }
 
