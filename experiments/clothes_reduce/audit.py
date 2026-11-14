@@ -32,12 +32,17 @@ def loose_pieces(P: np.ndarray, T: np.ndarray, smallest: int = 12, limit: float 
     return Finding('loose pieces', float(small.sum() / len(T)), limit, small.sum() / len(T) <= limit, '%d pieces, %d triangles' % (len(small), small.sum()))
 
 
-def protrusions(body: fuse.Surface, P: np.ndarray, T: np.ndarray, reach: float = 0.15, smallest: int = 15, limit: float = 0.0) -> Finding:
-    """Triangles standing further than ``reach`` from the body in clusters of fewer than ``smallest``: a flap or shard sticking out, not a hem."""
+def protrusions(body: fuse.Surface, P: np.ndarray, T: np.ndarray, reach: float = 0.15, beyond: float = 0.25, smallest: int = 15, limit: float = 0.0) -> Finding:
+    """Triangles in clusters of fewer than ``smallest`` that stand further than ``reach`` from the body and include some further than ``beyond``: a flap or shard sticking out.
+
+    The hem of a long robe stands 15 to 20 cm off the legs, so a small cluster that stays within ``beyond`` is cloth, not a shard; a large
+    cluster further out is a feature of the garment, a pouch or a cape.
+    """
     centre = P[T].mean(1); distance, _ = body.signed(centre); far = np.nonzero(distance > reach)[0]
     if not len(far): return Finding('protruding scraps', 0.0, limit, True)
-    label = fuse.pieces(P, T[far]); sizes = np.bincount(label); scraps = int(sizes[sizes < smallest].sum())
-    return Finding('protruding scraps', float(scraps), limit, scraps <= limit, '%d clusters of fewer than %d triangles more than %.2f m out' % ((sizes < smallest).sum(), smallest, reach))
+    label = fuse.pieces(P, T[far]); sizes = np.bincount(label); farthest = np.zeros(len(sizes)); np.maximum.at(farthest, label, distance[far])
+    shards = (sizes < smallest) & (farthest > beyond); scraps = int(sizes[shards].sum())
+    return Finding('protruding scraps', float(scraps), limit, scraps <= limit, '%d clusters of fewer than %d triangles reaching more than %.2f m out' % (shards.sum(), smallest, beyond))
 
 
 def stretched(P: np.ndarray, T: np.ndarray, longest: float = 0.5, limit: float = 0.0) -> Finding:

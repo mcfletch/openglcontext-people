@@ -74,7 +74,7 @@ shoulder if that would leave less than a third of the arm uncovered. `remove_lef
 `audit.py` runs on every `dress.py` build and prints its findings, each with its value and limit:
 
 - loose pieces - the share of triangles in connected pieces of fewer than 12 triangles (a texture seam that has opened shows up here);
-- protruding scraps - triangles more than 15 cm from the body in clusters of fewer than 15;
+- protruding scraps - clusters of fewer than 15 triangles more than 15 cm from the body that reach 25 cm (the hem of a long robe stands 15 to 20 cm off the legs);
 - stretched triangles - triangles with an edge over 0.5 m, which a vertex bound to the wrong bone produces;
 - winding - the share of triangles in pieces wound toward the body (a piece is wound as one);
 - inner lips - the share of near-body triangles facing the body, the underside of a hem, belt or collar; the limit is 35%;

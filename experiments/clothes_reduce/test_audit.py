@@ -42,3 +42,9 @@ def test_a_vertex_thrown_across_the_garment_makes_stretched_triangles():
     thrown = P.copy(); thrown[T[0, 0]] += [3.0, 0.0, 0.0]
     found = audit.stretched(thrown, T, longest=0.5)
     assert not found.ok and found.value >= 1
+
+
+def test_a_small_cluster_that_stays_near_the_body_is_not_a_scrap():
+    body = fuse.Surface(*sphere(1.0)); P, T = sphere(1.05)
+    p, t = shard([1.2, 0, 0]); found = audit.protrusions(body, np.concatenate([P, p]), np.concatenate([T, t + len(P)]))
+    assert found.ok
