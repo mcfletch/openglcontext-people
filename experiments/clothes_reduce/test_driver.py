@@ -71,3 +71,10 @@ def test_the_score_ranks_failures_before_overlap():
     few = {'iou_front': 0.6, 'iou_back': 0.6, 'audit_failures': []}
     many = {'iou_front': 0.9, 'iou_back': 0.9, 'audit_failures': ['x']}
     assert driver.score(few) < driver.score(many)
+
+
+def test_the_score_ranks_skin_showing_after_failures_and_before_overlap():
+    clean = {'iou_front': 0.6, 'iou_back': 0.6, 'audit_failures': [], 'skin_front': 0.01, 'skin_back': 0.0}
+    showing = {'iou_front': 0.9, 'iou_back': 0.9, 'audit_failures': [], 'skin_front': 0.10, 'skin_back': 0.0}
+    failing = {'iou_front': 0.9, 'iou_back': 0.9, 'audit_failures': ['x'], 'skin_front': 0.0, 'skin_back': 0.0}
+    assert driver.score(clean) < driver.score(showing) < driver.score(failing)

@@ -23,6 +23,7 @@ tools report; they decide whether a change is kept.
 fit terms (root mean square of each residual, smaller is better): poke - body showing outside the cloth; fill - body further inside than the cloth
 needs; cloth - cloth with no body near it; floor - feet above or below the ground; head - head top against the photograph.
 iou_front, iou_back: overlap of the figure's silhouette with the person's photograph, 1.0 is identical.
+skin_front, skin_back: share of the cloth's pixels in that view where the body shows through it, 0 is none.
 audit: each check passes or FAILs. loose pieces - separate bits of cloth; protruding scraps - flaps standing out from the body; stretched triangles -
 cloth pulled far from itself by a wrong binding; winding - cloth turned inside out; sleeve length and encloses arm - the sleeve tube against the arm.
 
@@ -53,7 +54,7 @@ TOOLS = [
         'type': 'function',
         'function': {
             'name': 'set_fit',
-            'description': 'Hold some fit settings, rerun the fit, sleeves, dress and evaluate stages, and report the numbers.',
+            'description': 'Hold some fit settings, rerun the fit, worn, sleeves, dress and evaluate stages, and report the numbers.',
             'parameters': {
                 'type': 'object',
                 'properties': {
@@ -105,15 +106,18 @@ def measure(name: str) -> dict:
     }
     out['settings'] = {k: fit.get('settings', {}).get(k) for k in ('gender', 'muscle', 'pose_prior')}
     out['iou_front'], out['iou_back'] = evaluate.get('iou_front'), evaluate.get('iou_back')
+    out['skin_front'], out['skin_back'] = evaluate.get('skin_front'), evaluate.get('skin_back')
     out['audit_failures'] = [line[5:].strip() for line in dress.get('audit', []) if line.startswith('FAIL')]
     return out
 
 
 def score(measured: dict) -> tuple:
-    """Smaller is better: the audit's failures first, then one minus the mean silhouette overlap."""
+    """Smaller is better: the audit's failures, then the larger share of skin showing through the cloth (to the nearest hundredth), then one minus the mean silhouette overlap."""
     overlaps = [v for v in (measured.get('iou_front'), measured.get('iou_back')) if v is not None]
+    skin = [v for v in (measured.get('skin_front'), measured.get('skin_back')) if v is not None]
     return (
         len(measured.get('audit_failures', [])),
+        round(max(skin), 2) if skin else 0.0,
         1.0 - (sum(overlaps) / len(overlaps) if overlaps else 0.0),
     )
 
@@ -139,7 +143,7 @@ def render_view(name: str, view: str, size: int = 512) -> str:
 
 def rerun(name: str) -> dict:
     """Every stage from the fit on, with the held settings; the measurements afterwards."""
-    for stage in ('fit', 'sleeves', 'dress', 'evaluate'):
+    for stage in ('fit', 'worn', 'sleeves', 'dress', 'evaluate'):
         if not pipeline.STAGES[stage](name)['ok']:
             return {'error': stage + ' failed'}
     return measure(name)

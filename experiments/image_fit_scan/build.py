@@ -92,6 +92,10 @@ def build(xpath, extra=None, hair=None, clearance=float(os.environ.get('CLEARANC
         Cn = SLEEVE_PLACER(Cn, UV_, names, f0.heads, arms, x[0])
         if SLEEVE_CLEAN: T_ = SLEEVE_CLEAN(Cn, T_, UV_, bp); print('sleeve leftovers dropped; %d triangles remain' % len(T_))
     for k in range(4): Cn, need = lib.push_out(Cn, T_, bp, bn, clearance=clearance, reach=0.10)
+    try: import collide                                         # clothes_reduce's: cloth stood clear of body vertices that lie between its vertices
+    except ImportError: collide = None
+    if collide and os.environ.get('CLEAR_BODY', '1') == '1':
+        Cn = collide.clear_body(Cn, T_, bp, bn, collide.segment_groups(names, body0.bones, body0.weights), clearance=clearance)
     if verbose: print('inside after push-out: vertices %.3f triangles %.3f' % tuple(inside_fraction(Cn, bp, bn, T_)))
     T_, turned = lib.orient_triangles(Cn, T_, bp)
     if verbose: print('triangles wound outward: %d of %d turned' % (turned, len(T_)))
