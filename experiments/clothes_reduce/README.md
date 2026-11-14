@@ -46,3 +46,20 @@ its sleeves are carried onto the body's arms, it is pushed out of the body to a 
 - the body triangles under the garment are dropped (`covered_by`, the engine's ray test along each skin normal and four directions 40
   degrees from it, reaching 8 cm ahead and 4 cm behind the skin).
 `test_fuse.py` holds its tests.
+
+## Sleeves
+
+A reduced garment leaves each sleeve a coarse prism of about a hundred long triangles, and carrying it onto an arm tears it into sheets.
+`sleeves.py` rebuilds both sleeves as regular tubes (ten points round, nine stations along) with the width and depth measured from the scan's
+sleeve, and adds a strip below the atlas that takes the colour of the sleeve it replaces (the atlas stays square; the old picture keeps its
+pixels). It writes `OUT_mesh.npz`, `OUT.png` and `OUT_sleeves.json`.
+
+    python sleeves.py BASE OUT_BASE
+    NORMALS=0 python pack.py OUT_BASE results/garment-sleeves.glb        (the .json goes beside the .glb as garment-sleeves_sleeves.json)
+
+`dress.py` and `dress_full.py` find the `_sleeves.json` beside the garment and put each tube along the fitted arm (`sleeves.placer`): rings round the
+shoulder-elbow-wrist line, the measured size or the arm's radius plus 1.2 cm if that is larger, as long as the scan's sleeve or the arm, whichever
+is shorter. The scan's own sleeve position is not used; it sits about 15 cm from the fitted arm. Without the sidecar the old carrying-over runs, with
+the sleeve found as the piece joined to its cuff (`SLEEVE_BY_TOPOLOGY=0` for the old distance weighting).
+
+`test_sleeves.py` holds its tests.

@@ -256,15 +256,34 @@ def _arc_rotation(a, b):
     if np.linalg.norm(v) < 1e-9: return np.eye(3)
     K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]]); return np.eye(3) + K + K @ K / (1 + c)
 
-def snap_sleeves(names, heads, P, radius=(0.11, 0.16), shoulder=0.10):
+def sleeve_component(P, T, sel, seeds):
+    """The vertices of ``sel`` joined to ``seeds`` through triangles of ``T`` whose corners are all in ``sel``; texture seams join by position."""
+    key = np.round(P / 1e-5).astype(np.int64); _, welded = np.unique(key, axis=0, return_inverse=True); welded = welded.ravel()
+    inside = np.zeros(welded.max() + 1, bool); inside[welded[sel]] = True
+    tri = welded[T][inside[welded[T]].all(1)]
+    parent = np.arange(len(inside))
+    def find(a):
+        while parent[a] != a: parent[a] = parent[parent[a]]; a = parent[a]
+        return a
+    for a, b, c in tri: ra = find(a); parent[find(b)] = ra; parent[find(c)] = ra
+    roots = {find(v) for v in welded[seeds]}
+    return np.array([find(v) in roots and inside[v] for v in welded])
+
+def snap_sleeves(names, heads, P, radius=(0.11, 0.16), shoulder=0.10, T=None):
     """Moves each sleeve of ``P`` (neutral frame) onto the body's arm: the sleeve's axis, fitted to its vertices, is
-    carried onto the arm's line, blended off towards the shoulder. Returns the moved points and each side's share."""
+    carried onto the arm's line, blended off towards the shoulder. Returns the moved points and each side's share.
+
+    With the triangles ``T`` the sleeve is the part of the garment joined to its cuff inside the sleeve's region and moves as one piece; without them
+    the share falls off with the distance from the sleeve's axis between the two ``radius`` values, which leaves a baggy sleeve's widest vertices behind."""
     h = lambda n: heads[list(names).index(n)]
     out = P.copy(); shares = {}
     for side, sg in (('left', 1.0), ('right', -1.0)):
         S, E, W = h(side + 'UpperArm'), h(side + 'LowerArm'), h(side + 'Hand')
         bax = (W - S) / np.linalg.norm(W - S)
         sel = (sg * P[:, 0] > S[0] * sg + 0.03) & (P[:, 1] > W[1] - 0.14) & (P[:, 1] < S[1] + 0.005)
+        if T is not None:
+            along_sel = (P - S) @ bax; cuff = sel & (along_sel > np.percentile(along_sel[sel], 92))
+            sel = sleeve_component(P, T, sel, np.nonzero(cuff)[0])
         pts = P[sel]
         for _ in range(3):                                           # axis of the sleeve, trimmed to its inliers
             c = pts.mean(0); ax = np.linalg.svd(pts - c, full_matrices=False)[2][0]; ax *= np.sign(ax[0]) * sg
@@ -276,7 +295,8 @@ def snap_sleeves(names, heads, P, radius=(0.11, 0.16), shoulder=0.10):
         moved = c_new + (P - c) @ Rm.T
         along = (P - c) @ ax; radial = np.linalg.norm((P - c) - along[:, None] * ax, axis=1)
         s_from_shoulder = (P - S) @ bax
-        a = (1.0 - _smooth01(radial, *radius)) * _smooth01(s_from_shoulder, 0.0, shoulder) * (sg * P[:, 0] > 0.05) * (P[:, 1] > W[1] - 0.14)
+        reach = sel.astype(float) if T is not None else (1.0 - _smooth01(radial, *radius))
+        a = reach * _smooth01(s_from_shoulder, 0.0, shoulder) * (sg * P[:, 0] > 0.05) * (P[:, 1] > W[1] - 0.14)
         out = out + a[:, None] * (moved - P); shares[side] = a
         print(side, 'sleeve vertices', int(sel.sum()), 'inliers', len(pts), 'axis', ax.round(2), 'body', bax.round(2),
               'moved by %.3f m' % np.linalg.norm(c_new - c))

@@ -10,6 +10,7 @@ import lib
 import char
 
 EYES = char.get('eyes')
+SLEEVE_PLACER = None      # sleeves.placer(...): puts a garment's rebuilt sleeve tubes along the figure's arms, after the garment is carried over
 
 def shape_of(x, extra=None):
     macros = Macros(gender=char.get('gender'), african=0.0, asian=0.0, caucasian=1.0, age=char.get('age'), weight=float(x[NV]), muscle=char.get('muscle'), height=float(x[-1]), proportions=0.5)
@@ -79,7 +80,14 @@ def build(xpath, extra=None, hair=None, clearance=float(os.environ.get('CLEARANC
         r = simplify({'POSITION': Cn.astype(np.float32), 'TEXCOORD_0': UV_.astype(np.float32)}, T_.astype(np.uint32).ravel(), SimplifyOptions(target_ratio=decimate))
         Cn = r.attributes['POSITION'].astype(float); UV_ = r.attributes['TEXCOORD_0'].astype(np.float32); T_ = r.indices.reshape(-1, 3).astype(np.int64)
         if verbose: print('scan decimated: %d triangles, %d vertices, deviation %.4f m' % (len(T_), len(Cn), r.error))
-    Cn, arm_shares = lib.snap_sleeves(names, f0.heads, Cn)
+    Cn, arm_shares = lib.snap_sleeves(names, f0.heads, Cn, shoulder=float(os.environ.get('SLEEVE_RAMP', 0.10)), T=T_ if os.environ.get('SLEEVE_BY_TOPOLOGY', '1') == '1' else None)
+    if SLEEVE_PLACER:
+        arms = {}
+        for side in ('left', 'right'):
+            bones = [i for i, n in enumerate(names) if n.startswith(side) and any(k in n for k in ('UpperArm', 'LowerArm', 'Hand'))]; share = np.zeros(len(bp))
+            for k in range(body0.bones.shape[1]): share += body0.weights[:, k] * np.isin(body0.bones[:, k], bones)
+            arms[side] = bp[share > 0.5]
+        Cn = SLEEVE_PLACER(Cn, UV_, names, f0.heads, arms, x[0])
     for k in range(4): Cn, need = lib.push_out(Cn, T_, bp, bn, clearance=clearance, reach=0.10)
     if verbose: print('inside after push-out: vertices %.3f triangles %.3f' % tuple(inside_fraction(Cn, bp, bn, T_)))
     T_, turned = lib.orient_triangles(Cn, T_, bp)

@@ -12,6 +12,45 @@ import argparse, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIT = os.path.join(os.path.dirname(HERE), 'image_fit_scan')
 
+def smoothed_unpose(build, rounds, arm_bind=True):
+    """``place.unpose`` with each vertex's blended transform averaged with its neighbours in the garment's own connectivity ``rounds`` times.
+
+    The transform comes from the nearest body vertices, and where a sleeve lies between the arm and the torso neighbouring cloth vertices take
+    it from different bones; averaged over the cloth they move together.
+    """
+    import numpy as np
+    from scipy.spatial import cKDTree
+    def unpose(m, x, K=6):
+        P, p = m.posed(x); body = m.body
+        Rb = np.einsum('vkij,vk->vij', p.rotation[body.bones], body.weights); tb = np.einsum('vki,vk->vi', p.offset[body.bones], body.weights)
+        Cp = build.C * x[0] + x[1:4]
+        dist, idx = cKDTree(P).query(Cp, k=K)
+        w = 1.0 / np.maximum(dist, 1e-4) ** 2; w /= w.sum(1, keepdims=True)
+        M = np.einsum('ck,ckij->cij', w, Rb[idx]); t = np.einsum('ck,cki->ci', w, tb[idx])
+        if arm_bind:
+            # a sleeve hangs away from its arm, so its nearest body vertices are on the torso, which the pose leaves where it is: the sleeve takes the
+            # transform of the body vertices bound to its own arm
+            import sleeves
+            names = list(m.f.rig.names)
+            for side, sg in (('left', 1), ('right', -1)):
+                bones = [i for i, n in enumerate(names) if n.startswith(side) and any(k in n for k in ('UpperArm', 'LowerArm', 'Hand', 'Shoulder'))]
+                share = np.zeros(len(P))
+                for k in range(body.bones.shape[1]): share += body.weights[:, k] * np.isin(body.bones[:, k], bones)
+                arm = np.nonzero(share > 0.5)[0]; mine = np.unique(build.T[sleeves.find_sleeve(build.C, build.T, sg)])
+                dist, near = cKDTree(P[arm]).query(Cp[mine], k=K); w = 1.0 / np.maximum(dist, 1e-4) ** 2; w /= w.sum(1, keepdims=True)
+                M[mine] = np.einsum('ck,ckij->cij', w, Rb[arm[near]]); t[mine] = np.einsum('ck,cki->ci', w, tb[arm[near]])
+        if rounds:
+            import surface
+            key = np.round(build.C / 1e-5).astype(np.int64); _, welded = np.unique(key, axis=0, return_inverse=True); welded = welded.ravel()
+            n = welded.max() + 1; count = np.bincount(welded, minlength=n)[:, None]
+            flat = np.concatenate([M.reshape(len(M), 9), t], axis=1); mean = np.zeros((n, 12)); np.add.at(mean, welded, flat); mean /= count
+            A = surface.adjacency(welded[build.T], n); deg = np.maximum(np.asarray(A.sum(1)).ravel(), 1)[:, None]
+            for _ in range(rounds): mean = 0.5 * mean + 0.5 * (A @ mean) / deg
+            M = mean[welded][:, :9].reshape(-1, 3, 3); t = mean[welded][:, 9:]
+        return np.linalg.solve(M, (Cp - t)[:, :, None])[:, :, 0]
+    return unpose
+
+
 def prepare(garment):
     """The old experiment's ``build`` module, loaded on ``garment`` with its winding judged a piece at a time; the working directory is ``image_fit_scan``."""
     os.environ['CLOTH'] = os.path.abspath(garment)
@@ -20,6 +59,11 @@ def prepare(garment):
     plain = build.make(dict(build.SPEC, hair='none', eyes=build.EYES))
     body_triangles = next(p for p in plain.parts if p.name == 'body').triangles
     build.lib.orient_triangles = lambda P, T, body: fuse.orient_pieces(P, T, fuse.Surface(body, body_triangles))
+    sidecar = os.path.splitext(os.environ['CLOTH'])[0] + '_sleeves.json'
+    if os.path.exists(sidecar):
+        import json, sleeves
+        info = json.load(open(sidecar)); build.SLEEVE_PLACER = sleeves.placer(info['sides'], info['size'])
+    build.unpose = smoothed_unpose(build, int(os.environ.get('UNPOSE_SMOOTH', 0)), os.environ.get('SLEEVE_ARM_BIND', '1') == '1')
     return build
 
 
