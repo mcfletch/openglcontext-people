@@ -158,3 +158,8 @@ def test_a_sleeve_the_surface_skips_a_stretch_of_still_has_a_profile_all_along()
     mask = np.zeros(len(F), bool); mask[:per_tube] = (centre < lo) | (centre > hi)
     sleeve = sleeves.Sleeve(P, F, mask, 1)
     assert np.isfinite(sleeve.halves).all() and np.isfinite(sleeve.centres).all()
+
+
+def test_a_stub_on_a_torso_that_a_growth_would_run_down_is_not_a_sleeve():
+    body, body_f = box(cells=10); stub, stub_f = tube_garment(length=0.05)
+    assert not sleeves.find_sleeve(np.concatenate([body, stub]), np.concatenate([body_f, stub_f + len(body)]), 1).any()

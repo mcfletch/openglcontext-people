@@ -28,6 +28,10 @@ def sample_surface(P, F, count=40000, seed=0):
     weights = np.stack([1 - r1 - r2, r1, r2], 1); return (corners[owner] * weights[:, :, None]).sum(1), owner
 
 
+#: How near the garment's midline, as a share of its width, a sleeve may come: the surface grown from a cuff that reaches it has left the sleeve.
+MIDLINE = 0.05
+
+
 def find_sleeve(P, F, side, jump=2.0):
     """A mask over the triangles of the sleeve on ``side`` (+1 the x > 0 side): grown from the cuff along the garment until it joins the torso.
 
@@ -35,7 +39,7 @@ def find_sleeve(P, F, side, jump=2.0):
     the garment's width thick, are accepted from the cuff inward while the surface in the slice lies within ``jump`` times the radius of the slices
     before; where more than a third of a slice lies outside that, the sleeve has met the torso and the growth stops.  The axis is refitted to what was
     grown, three times.  Sizes come from the garment's own width, so it may be any size and anywhere.  A triangle is in the sleeve when most of its
-    surface is, or when two of its corners are the sleeve's.  An empty mask where there is no sleeve.
+    surface is, or when two of its corners are the sleeve's.  An empty mask where there is no sleeve, or where the growth comes within ``MIDLINE`` of the garment's width of its middle.
     """
     mask = np.zeros(len(F), bool); points, owner = sample_surface(P, F); x = side * points[:, 0]; width = float(np.ptp(P[:, 0]))
     tip = points[np.argmax(x)]; near = points[np.linalg.norm(points - tip, axis=1) < 0.18 * width]
@@ -58,6 +62,7 @@ def find_sleeve(P, F, side, jump=2.0):
     key = np.round(P / 1e-5).astype(np.int64); _, welded = np.unique(key, axis=0, return_inverse=True); welded = welded.ravel()
     mine = np.zeros(welded.max() + 1, bool); mine[welded[F[mask]]] = True
     mask |= mine[welded[F]].sum(1) >= 2                                         # no triangle left hanging by its edge from the sleeve
+    if (side * P[np.unique(F[mask])][:, 0]).min() < MIDLINE * width: return np.zeros(len(F), bool)       # grown across the torso or down a leg: a sleeve stays on its own side
     return mask
 
 

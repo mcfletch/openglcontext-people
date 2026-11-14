@@ -47,7 +47,8 @@ def smoothed_unpose(build, rounds, arm_bind=True):
             A = surface.adjacency(welded[build.T], n); deg = np.maximum(np.asarray(A.sum(1)).ravel(), 1)[:, None]
             for _ in range(rounds): mean = 0.5 * mean + 0.5 * (A @ mean) / deg
         M = mean[welded][:, :9].reshape(-1, 3, 3); t = mean[welded][:, 9:]
-        return np.linalg.solve(M, (Cp - t)[:, :, None])[:, :, 0]
+        U, _, Vt = np.linalg.svd(M); M = U @ Vt                                   # a blend of rotations is not one: the nearest rotation keeps the blend from shrinking and its inverse from flinging a vertex
+        return np.einsum('cji,cj->ci', M, Cp - t)
     return unpose
 
 
