@@ -11,16 +11,35 @@ def view_count(pix):
     return 2 if pix.shape[1] >= 1.4 * pix.shape[0] else 1
 
 
-def foreground(pix, count=None, strong=55, weak=22, grow=6, smallest=2000):
+def backdrop(view, rounds=4, keep=16.0, degree=3):
+    """The backdrop of one view (float RGB, H by W by 3) as a smooth surface of x and y per channel, fitted to the pixels that match it.
+
+    Studio backdrops fall off toward the edges, and a pale garment can sit within a few grey levels of the middle of the backdrop while the edges are far darker, so
+    the colour of a row's edges does not stand for the whole row.  The fit starts from each row's edge colour and is repeated on the pixels within ``keep`` of the last fit.
+    """
+    H, W = view.shape[:2]; yy, xx = np.mgrid[0:H, 0:W]; u, v = xx / W * 2 - 1, yy / H * 2 - 1
+    basis = np.stack([u ** i * v ** j for i in range(degree + 1) for j in range(degree + 1 - i)], -1)
+    side = np.concatenate([view[:, :40], view[:, -40:]], 1); fit = np.median(side, axis=1)[:, None, :] * np.ones((1, W, 1))
+    sample = np.random.default_rng(0).random((H, W)) < 0.15
+    for _ in range(rounds):
+        trusted = ndi.binary_erosion(np.linalg.norm(view - fit, axis=2) < keep, iterations=4) & sample
+        design = basis[trusted]; fit = np.stack([basis @ np.linalg.lstsq(design, view[..., c][trusted], rcond=None)[0] for c in range(3)], -1)
+    return fit
+
+
+def foreground(pix, count=None, strong=40, weak=14, smallest=2000):
     """A uint8 map, 3 where the garment is, per view of the sheet (``count`` views side by side).
 
-    A pixel differs from the backdrop of its row by more than ``weak`` and lies within ``grow`` pixels of one that differs by more than ``strong``: a floor shadow
-    is the backdrop a little darker, so it is a weak difference and nowhere near a strong one.  Pieces smaller than ``smallest`` pixels are dropped."""
+    A pixel differs from the backdrop (``backdrop``) by more than ``weak`` and is joined, through such pixels, to one that differs by more than ``strong``.  A floor or
+    wall shadow, or a patch of light on the wall, is the backdrop scaled by the same factor in every channel, to between 0.55 and 1.15 of it, and is not counted; black cloth is darker still.
+    Gaps of up to eight pixels are closed, interior holes filled, and pieces smaller than ``smallest`` pixels dropped."""
     count = count or view_count(pix); H, W = pix.shape[:2]; fg = np.zeros((H, W), np.uint8); edges = W // count
     for k in range(count):
-        lo, hi = k * edges, (k + 1) * edges if k < count - 1 else W; h = pix[:, lo:hi]; side = np.concatenate([h[:, :40], h[:, -40:]], 1); bg = np.median(side, axis=1)[:, None, :]
-        diff = np.linalg.norm(h - bg, axis=2); core = ndi.binary_opening(diff > strong, iterations=2); m = (diff > weak) & ndi.binary_dilation(core, iterations=grow)
-        m = ndi.binary_fill_holes(ndi.binary_opening(m, iterations=2)); lab, n = ndi.label(m); sizes = ndi.sum(m, lab, range(1, n + 1))
+        lo, hi = k * edges, (k + 1) * edges if k < count - 1 else W; h = pix[:, lo:hi]; bg = backdrop(h); diff = np.linalg.norm(h - bg, axis=2)
+        ratio = h / np.maximum(bg, 1.0); shadow = (ratio.max(2) - ratio.min(2) < 0.04) & (ratio.mean(2) > 0.55) & (ratio.mean(2) < 1.15)
+        core = ndi.binary_opening((diff > strong) & ~shadow, iterations=2); weak_lab, n_weak = ndi.label((diff > weak) & ~shadow)
+        m = np.isin(weak_lab, np.unique(weak_lab[core & (weak_lab > 0)]))
+        m = ndi.binary_fill_holes(ndi.binary_closing(ndi.binary_opening(m, iterations=2), iterations=8)); lab, n = ndi.label(m); sizes = ndi.sum(m, lab, range(1, n + 1))
         fg[:, lo:hi] = np.where(np.isin(lab, 1 + np.nonzero(sizes > smallest)[0]), 3, 0)
     return fg
 
