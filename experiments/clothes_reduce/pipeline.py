@@ -1,6 +1,6 @@
 """Stages of the figure pipeline run for one corpus character, each writing into ``corpus/<name>/work`` and a result into ``work/<stage>.json``.
 
-    python pipeline.py NAME [STAGE ...]      stages: reduce
+    python pipeline.py NAME [STAGE ...]      stages: attributes reduce fit sleeves dress evaluate
 
 The stages call the project's scripts as subprocesses so that each starts from a clean interpreter.
 """
@@ -45,8 +45,11 @@ def fit_stage(name):
     """The body and pose fitted to the garment scan, over a search of gender and muscle: work/fit.npy, fit.json and a render."""
     root, work = paths(name); result = {'stage': 'fit'}
     held = os.path.join(work, 'overrides.json')                         # Settings fields a person or the driver has fixed for this character
+    chosen = {}
+    for source in ('attributes.json', 'overrides.json'):                  # what the model saw in the photograph, then what a person or the driver fixed
+        if os.path.exists(os.path.join(work, source)): chosen.update(json.load(open(os.path.join(work, source))))
     code, t, out = run([PY, 'figurefit.py', os.path.join(root, 'garment.glb'), os.path.join(work, 'fit'), os.path.join(root, 'clothes.png'), os.path.join(root, 'person.png')], HERE, os.path.join(work, 'fit.log'),
-                        dict(ENV, FIT_OVERRIDES=open(held).read() if os.path.exists(held) else '{}'))
+                        dict(ENV, FIT_OVERRIDES=json.dumps(chosen)))
     result['ok'] = code == 0; result['seconds'] = round(t, 1)
     if code == 0:
         info = json.load(open(os.path.join(work, 'fit', 'fit.json'))); result.update(info)
@@ -78,11 +81,16 @@ def dress_stage(name):
     json.dump(result, open(os.path.join(work, 'dress.json'), 'w'), indent=1); return result
 
 
+def attributes_stage(name):
+    """The person's gender and age group from the photograph, by a vision-language model: work/attributes.json, which the fit stage reads."""
+    root, work = paths(name); code, t, _ = run([PY, 'attributes.py', name], HERE, os.path.join(work, 'attributes.log')); return {'stage': 'attributes', 'ok': code == 0, 'seconds': round(t, 1)}
+
+
 def evaluate_stage(name):
     root, work = paths(name); code, t, text = run([PY, 'evaluate.py', name], HERE, os.path.join(work, 'evaluate.log')); return {'ok': code == 0}
 
 
-STAGES = {'reduce': reduce_stage, 'fit': fit_stage, 'sleeves': sleeves_stage, 'dress': dress_stage, 'evaluate': evaluate_stage}
+STAGES = {'attributes': attributes_stage, 'reduce': reduce_stage, 'fit': fit_stage, 'sleeves': sleeves_stage, 'dress': dress_stage, 'evaluate': evaluate_stage}
 
 if __name__ == '__main__':
     name = sys.argv[1]

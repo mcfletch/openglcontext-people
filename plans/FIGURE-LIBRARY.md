@@ -32,7 +32,22 @@ Fixed numbers and inputs, by stage:
 
 ## State
 
-Done: items 2 (sleeves only) and 4 (first checks); `test_sleeves.py`, `test_audit.py` and `test_fuse.py` run without a window or a figure.
+Corpus: 17 characters from the local FLUX service plus the redhead (`experiments/clothes_reduce/corpus/`, built by `corpus.py`, gitignored), including
+muscular, heavy, child, dress, robe, apron and sleeveless garments. `pipeline.py NAME [reduce fit sleeves dress evaluate]` runs the stages for one;
+`scoreboard.py` tabulates them. `driver.py` is the vision-language correction loop (see the README); it has run against the live model for one figure
+with the stages stubbed, and a full session with reruns is not yet made.
 
-Not done: 1, 3 and 5. The audit flags the current figure on loose pieces (15 pieces, 3% of the triangles) and on winding (15% of the triangles
-near the body face it); a jagged piece hangs below the collar at the upper back.
+Measured on the corpus (2026-11-14):
+
+- Reduction: every character reduces to 1500 triangles with overlap 0.91 to 0.96 against the scan and the 95th-percentile depth error under 0.1.
+- Gender: the fit's cost chose the character's gender for 16 of 18; the silhouette overlap for 12 of 18.
+- Audit: 17 of 18 dressed figures pass every check (`audit.py`); the one failing has 12 triangles in a piece wound toward the body.
+- The defects the audit found and the changes that closed them: texture seams opened by per-vertex push-out and unposing (loose pieces in 14 of 18);
+  garment vertices bound to a hand or to an arm folded across the chest (stretched triangles in 11 of 18); a sleeve finder growing down a torso on
+  garments with short or no sleeves; an old sleeve-snapping step moving cloth in the arm's region on garments with no sleeves.
+- The foreground masks of the person photographs missed pale garments and included floor and wall shadows; `photo.foreground` fits the backdrop and
+  drops pixels that are the backdrop scaled by one factor.
+
+Not done: 1 (stage contract, partly: stages are subprocesses with JSON results), 3 (garment divided by skeleton rather than by nearest-vertex binding
+with repair), and the face, hair and head texture. Silhouette overlap against the person photograph is 0.5 to 0.9 and is the figure's remaining measure of
+fit quality; the audit does not measure how a figure looks.
