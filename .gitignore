@@ -16,3 +16,6 @@ textures/
 *.glb
 samples/tiles-*/
 samples/gallery/
+
+# the corpus is built from the local image service by experiments/clothes_reduce/corpus.py
+experiments/clothes_reduce/corpus/
