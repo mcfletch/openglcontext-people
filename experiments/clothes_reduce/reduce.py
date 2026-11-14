@@ -31,7 +31,7 @@ def feature_vertices(src, first, inverse, used):
     share = np.zeros(len(first)); np.add.at(share, inverse, feat); share /= np.bincount(inverse)
     return share[used] > 0.5
 
-def reduce_scan(path, budget, report=None, protect=2.7, sheet=None):
+def reduce_scan(path, budget, report=None, protect=1.0, sheet=None):
     src = trimesh.load(path, force='mesh', process=False)
     P0, F0 = np.asarray(src.vertices, float), np.asarray(src.faces)
     ref = check.Reference(P0, F0)
@@ -89,8 +89,8 @@ if __name__ == '__main__':
     import argparse
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('scan'); ap.add_argument('budget', type=int); ap.add_argument('out'); ap.add_argument('report', nargs='?')
-    ap.add_argument('--sheet', help='front and back photographs of the garment alone, which the scan is registered to before it is reduced')
+    ap.add_argument('--protect', type=float, default=1.0, help='stage-one size as a multiple of the budget, with feature vertices held; 1 for none'); ap.add_argument('--sheet', help='front and back photographs of the garment alone, which the scan is registered to before it is reduced')
     a = ap.parse_args()
-    src, ref, Q, G = reduce_scan(a.scan, a.budget, a.report, sheet=a.sheet)
+    src, ref, Q, G = reduce_scan(a.scan, a.budget, a.report, protect=a.protect, sheet=a.sheet)
     unwrap_and_bake(src, Q, G, a.out)
     print('done', a.out)
