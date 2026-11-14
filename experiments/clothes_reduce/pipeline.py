@@ -1,6 +1,6 @@
 """Stages of the figure pipeline run for one corpus character, each writing into ``corpus/<name>/work`` and a result into ``work/<stage>.json``.
 
-    python pipeline.py NAME [STAGE ...]      stages: attributes reduce fit sleeves dress evaluate
+    python pipeline.py NAME [STAGE ...]      stages: attributes reduce fit worn sleeves dress evaluate
 
 The stages call the project's scripts as subprocesses so that each starts from a clean interpreter.
 """
@@ -57,10 +57,19 @@ def fit_stage(name):
     json.dump(result, open(os.path.join(work, 'fit.json'), 'w'), indent=1, default=str); return result
 
 
+def worn_stage(name):
+    """How far along each arm the person's photograph shows it covered: work/worn.json, which the sleeves stage reads."""
+    root, work = paths(name); code, t, _ = run([PY, 'arms.py', name], HERE, os.path.join(work, 'worn.log')); return {'stage': 'worn', 'ok': code == 0, 'seconds': round(t, 1)}
+
+
 def sleeves_stage(name):
-    """The reduced garment with its sleeves rebuilt as tubes: work/garment-sleeves.glb and its sidecar."""
+    """The reduced garment with its sleeves rebuilt as tubes, cut to what the photograph shows covered: work/garment-sleeves.glb and its sidecar."""
     root, work = paths(name); base = os.path.join(work, 'g_photo'); out = os.path.join(work, 'gs'); result = {'stage': 'sleeves'}
-    code, t, text = run([PY, 'sleeves.py', base, out], HERE, os.path.join(work, 'sleeves.log')); result['ok'] = code == 0; result['seconds'] = round(t, 1)
+    command = [PY, 'sleeves.py', base, out]
+    if os.path.exists(os.path.join(work, 'worn.json')):
+        import numpy as np
+        command += ['--worn', os.path.join(work, 'worn.json'), '--scale', str(float(np.load(os.path.join(work, 'fit', 'fit.npy'))[0]))]
+    code, t, text = run(command, HERE, os.path.join(work, 'sleeves.log')); result['ok'] = code == 0; result['seconds'] = round(t, 1)
     result['sleeves'] = [l for l in text.splitlines() if l.startswith('sleeve')]
     if code == 0:
         code, _, _ = run([PY, 'pack.py', out, os.path.join(work, 'garment-sleeves.glb')], HERE, os.path.join(work, 'pack2.log')); result['ok'] = code == 0
@@ -90,7 +99,7 @@ def evaluate_stage(name):
     root, work = paths(name); code, t, text = run([PY, 'evaluate.py', name], HERE, os.path.join(work, 'evaluate.log')); return {'ok': code == 0}
 
 
-STAGES = {'attributes': attributes_stage, 'reduce': reduce_stage, 'fit': fit_stage, 'sleeves': sleeves_stage, 'dress': dress_stage, 'evaluate': evaluate_stage}
+STAGES = {'attributes': attributes_stage, 'reduce': reduce_stage, 'fit': fit_stage, 'worn': worn_stage, 'sleeves': sleeves_stage, 'dress': dress_stage, 'evaluate': evaluate_stage}
 
 if __name__ == '__main__':
     name = sys.argv[1]

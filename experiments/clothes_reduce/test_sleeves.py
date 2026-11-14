@@ -174,3 +174,41 @@ def test_the_placer_serves_a_garment_with_a_sleeve_on_one_side():
     arms = {'left': np.array([[0.5, 0.0, 0.0]]), 'right': np.array([[-0.5, 0.0, 0.0]])}
     placed = sleeves.placer(profile, picture.size[0])(new_P, new_uv, names, heads, arms, 1.0)
     assert np.isfinite(placed).all() and len(placed) == len(new_P)
+
+
+def sleeved_garment():
+    from PIL import Image
+    P, F, _ = torso_with_sleeves()
+    return P, F, np.random.default_rng(0).random((len(P), 2)) * 0.5, Image.new('RGB', (64, 64), (90, 90, 90))
+
+
+def test_a_sleeve_the_photograph_shows_covering_part_of_the_arm_is_rebuilt_to_that_length_from_the_shoulder():
+    P, F, uv, texture = sleeved_garment()
+    _, _, _, _, profile = sleeves.rebuild(P, F, uv, texture, worn={1: 0.3, -1: 0.3}, scale=1.0)
+    for side in ('1', '-1'):
+        assert profile[side]['length'] == pytest.approx(0.3, abs=0.04) and profile[side]['anchored']
+
+
+def test_a_sleeve_longer_than_the_photograph_shows_is_left_at_the_scans_length_and_unanchored():
+    P, F, uv, texture = sleeved_garment()
+    _, _, _, _, profile = sleeves.rebuild(P, F, uv, texture, worn={1: 5.0, -1: 5.0}, scale=1.0)
+    assert profile['1']['length'] == pytest.approx(0.6, abs=0.06) and not profile['1']['anchored']
+
+
+def test_an_arm_the_photograph_shows_bare_has_no_sleeve_and_the_scans_sleeve_is_removed():
+    P, F, uv, texture = sleeved_garment()
+    new_P, new_F, _, _, profile = sleeves.rebuild(P, F, uv, texture, worn={1: 0.0}, scale=1.0)
+    assert set(profile) == {'-1'}
+    assert (new_P[new_F][:, :, 0] > 0.25).sum() == 0
+
+
+def test_an_anchored_sleeve_is_placed_from_the_shoulder_for_its_length():
+    P, F, uv, texture = sleeved_garment()
+    new_P, new_F, new_uv, picture, profile = sleeves.rebuild(P, F, uv, texture, worn={1: 0.3, -1: 0.3}, scale=1.0)
+    names = [side + bone for side in ('left', 'right') for bone in ('UpperArm', 'LowerArm', 'Hand')]
+    heads = np.array([[s * x, 0.0, 0.0] for s in (1, -1) for x in (0.2, 0.5, 0.8)])
+    arms = {'left': np.array([[0.5, 0.0, 0.0]]), 'right': np.array([[-0.5, 0.0, 0.0]])}
+    placed = sleeves.placer(profile, picture.size[0])(new_P, new_uv, names, heads, arms, 1.0)
+    tube = placed[new_uv[:, 1] * picture.size[0] >= picture.size[0] - sleeves.STRIP]
+    left = tube[tube[:, 0] > 0]
+    assert left[:, 0].min() == pytest.approx(0.16, abs=0.02) and left[:, 0].max() == pytest.approx(0.46, abs=0.03)

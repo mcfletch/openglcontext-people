@@ -54,7 +54,7 @@ A reduced garment leaves each sleeve a coarse prism of about a hundred long tria
 sleeve, and adds a strip below the atlas that takes the colour of the sleeve it replaces (the atlas stays square; the old picture keeps its
 pixels). It writes `OUT_mesh.npz`, `OUT.png` and `OUT_sleeves.json`.
 
-    python sleeves.py BASE OUT_BASE
+    python sleeves.py BASE OUT_BASE [--worn worn.json --scale S]
     NORMALS=0 python pack.py OUT_BASE results/garment-sleeves.glb        (the .json goes beside the .glb as garment-sleeves_sleeves.json)
 
 `dress.py` and `dress_full.py` find the `_sleeves.json` beside the garment and put each tube along the fitted arm (`sleeves.placer`): rings round the
@@ -63,6 +63,15 @@ is shorter. The scan's own sleeve position is not used; it sits about 15 cm from
 the sleeve found as the piece joined to its cuff (`SLEEVE_BY_TOPOLOGY=0` for the old distance weighting).
 
 `test_sleeves.py` holds its tests.
+
+The garment sheet and the person's photograph are separate pictures and can disagree: a tank top in the photograph may have long sleeves in the
+sheet. `arms.py` reads the photograph. It lays the fitted body's arms over the front view (the camera of `evaluate.py`), takes the hand's colour as
+the skin colour and reports, per tenth of each arm from the shoulder, the share of pixels within 14 of it (CIE Lab distance, lightness counting a
+third); the arm is covered out to the first two consecutive tenths that are mostly skin. `pipeline.py` runs it as the `worn` stage, writing
+`work/worn.json`, and `sleeves.py --worn` cuts a longer sleeve to that length from the shoulder (its colour taken from the shoulder end of the scan's
+sleeve, `anchored` in the profile so `placer` starts at the shoulder), and leaves a side off where the photograph shows less than 15% of the scan's
+sleeve covered. A side is not read, and keeps the scan's sleeve, where fewer than 85% of the arm's vertices land on the person or where the hand's
+colour is not a skin hue (an arm the fit has hung differently from the photograph).
 
 `find_sleeve` grows each sleeve from the garment's far end on its side, slice by slice along the long direction of the surface near the cuff, and stops
 where more than a third of a slice lies beyond twice the radius of the slices before: where the torso begins. Slices are a fiftieth of the garment's
@@ -100,6 +109,23 @@ the stage results for every character. `evaluate.py` scores the fitted body and 
 hand's transform and be thrown far from the cloth around it, and vertices a texture seam splits at one place move as one (`lib.push_out`,
 `smoothed_unpose`). `find_sleeve` returns no sleeve where its growth comes within 5% of the garment's width of the middle: that is growth down a
 torso or a leg.
+
+## Cloth against the body
+
+`collide.clear_body` runs in `build.py` after `push_out` (`CLEAR_BODY=0` turns it off). A garment of 1500 triangles has triangles several
+centimetres across, and a body vertex can lie outside one of them while every vertex of the garment is clear of the body. For each body vertex it
+finds the nearest point of the cloth (the cloth is sampled every 1.2 cm); where that point lies behind the vertex along the vertex's normal, within
+15 cm, and the cloth triangle belongs to the same part of the body (`segment_groups`: arm, leg or trunk on each side), the triangle's vertices move
+out along the normal until they stand 8 mm above it, 8 cm at most in a round, 12 cm at most in all, with the displacement spread to neighbouring
+vertices. Head, hand and foot vertices never push: collars, cuffs and shoes stand off them. An arm beside the torso does not push the torso's cloth
+because its group differs.
+
+`showing.py NAME` measures how much skin shows through the cloth: the body triangles `dress.py` leaves are drawn with the garment from the front,
+back and both sides, and a pixel counts where the body is nearer than the cloth and the cloth alone would cover the pixel. The figure is judged on
+the front and back values; a slit in a skirt over a second layer counts as skin showing.
+
+`contact.py OUT.png [NAME ...]` writes one row per character: the person's photograph and the textured `figure.glb` from the front, back and
+side, for a person to look at.
 
 ## Driver
 

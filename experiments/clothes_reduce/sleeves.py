@@ -4,7 +4,7 @@ Reducing a garment to a few hundred triangles leaves each sleeve a coarse prism 
 sheets.  The sleeve is found as the piece of the garment joined to its cuff, its width and depth are measured at stations along its axis, and a
 ring of points at each station is joined to the next.  The colour comes from the sleeve it replaces, into a strip added below the atlas.
 
-    python sleeves.py BASE OUT_BASE        (BASE_mesh.npz and BASE.png, as reduce.py and photo_bake.py write them)
+    python sleeves.py BASE OUT_BASE [--worn worn.json --scale S]       (BASE_mesh.npz and BASE.png, as reduce.py and photo_bake.py write them)
 """
 import sys
 import numpy as np
@@ -18,6 +18,7 @@ MARGIN = 2           # pixel rows of the strip left clear above and below the sl
 RING = 10            # points round a station
 STATIONS = 9         # stations along a sleeve
 STRIP = 256          # rows added below the atlas for the sleeves' colour; the atlas is padded on the right to stay square
+BARE = 0.15          # a sleeve the photograph shows covering less than this share of the scan's sleeve is left off
 MINIMUM = 0.026      # smallest half-width of a station, in the garment's units (an arm is about 0.025)
 
 
@@ -73,12 +74,15 @@ def smoothed(values):
 class Sleeve:
     """A sleeve's axis and its measured profile; ``ring(t)`` is the outline at fraction ``t`` of its length."""
 
-    def __init__(self, P, F, mask, side):
+    def __init__(self, P, F, mask, side, length=None):
         points = P[np.unique(F[mask])]; self.centre = points.mean(0)
         self.axis = np.linalg.svd(points - self.centre, full_matrices=False)[2][0]; self.axis *= np.sign(self.axis[0]) * side
         self.across = np.cross(self.axis, [0.0, 0.0, 1.0]); self.across /= np.linalg.norm(self.across); self.depth = np.cross(self.across, self.axis)
         rel = points - self.centre; s = rel @ self.axis; lat, dep = rel @ self.across, rel @ self.depth
-        self.start, self.stop = float(s.min()), float(s.max()); step = (self.stop - self.start) / (STATIONS - 1)
+        self.start, self.stop = float(s.min()), float(s.max())
+        if length is not None and length < self.stop - self.start:            # only the part of the sleeve nearest the shoulder
+            self.stop = self.start + length; kept = s <= self.stop + 0.5 * length / (STATIONS - 1); s, lat, dep = s[kept], lat[kept], dep[kept]
+        step = (self.stop - self.start) / (STATIONS - 1)
         centres, halves = np.zeros((STATIONS, 2)), np.zeros((STATIONS, 2))
         for i in range(STATIONS):
             gap = np.abs(s - (self.start + i * step)); near = gap < 0.75 * step
@@ -112,8 +116,12 @@ def tube(sleeve, base_vertex, x0, width, size, top):
     return pos, tri + base_vertex, uv
 
 
-def rebuild(P, F, uv, texture, sides=(1, -1)):
-    """The garment (P, F, uv with v down, texture) with its sleeves replaced; returns the same four, the texture square again with a strip added, and each side's profile."""
+def rebuild(P, F, uv, texture, sides=(1, -1), worn=None, scale=1.0):
+    """The garment (P, F, uv with v down, texture) with its sleeves replaced; returns the same four, the texture square again with a strip added, and each side's profile.
+
+    ``worn`` is the length in metres of each arm that the person's photograph shows covered, from the shoulder ({side: metres}); ``scale`` is the garment's
+    units to metres.  A sleeve longer than that is cut to it, taking its colour from the end nearest the shoulder and marked ``anchored`` in its profile so
+    that ``placer`` puts it at the shoulder, and a side whose arm is shown bare gets no sleeve at all.  A side not in ``worn`` keeps the scan's sleeve."""
     W, H0 = texture.size; S = max(W, H0) + STRIP
     colour = np.zeros((S - H0, S, 3), np.uint8); tex = np.asarray(texture.convert('RGB'))
     remove = np.zeros(len(F), bool); new_pos, new_tri, new_uv = [], [], []; base = len(P); profile = {}
@@ -121,10 +129,14 @@ def rebuild(P, F, uv, texture, sides=(1, -1)):
     for k, side in enumerate(sides):
         mask = find_sleeve(P, F, side)
         if not mask.any(): print('sleeve %+d: none found' % side); continue                  # a sleeveless side keeps its garment as it is
-        remove |= mask; sleeve = Sleeve(P, F, mask, side)
+        remove |= mask; whole = Sleeve(P, F, mask, side); full = whole.stop - whole.start
+        limit = None if worn is None or side not in worn else worn[side] / scale
+        if limit is not None and limit < BARE * full:
+            print('sleeve %+d: the photograph shows the arm bare' % side); continue
+        anchored = limit is not None and limit < full; sleeve = Sleeve(P, F, mask, side, limit) if anchored else whole
         print('sleeve %+d: %d triangles replaced by %d; axis %s, length %.2f, half-width %.3f..%.3f, half-depth %.3f..%.3f' % (
             side, mask.sum(), 2 * RING * (STATIONS - 1), sleeve.axis.round(2), sleeve.stop - sleeve.start, sleeve.halves[:, 0].min(), sleeve.halves[:, 0].max(), sleeve.halves[:, 1].min(), sleeve.halves[:, 1].max()))
-        profile[str(side)] = {'length': sleeve.stop - sleeve.start, 'halves': sleeve.halves.tolist()}
+        profile[str(side)] = {'length': sleeve.stop - sleeve.start, 'halves': sleeve.halves.tolist(), 'anchored': bool(anchored)}
         x0 = k * (S // 2); half = S // 2
         # colour: the sleeve being replaced, sampled densely, found by the nearest to each texel's place on the tube
         rng = np.random.default_rng(k); tris = F[mask]; corners = P[tris]; area = np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1)
@@ -142,12 +154,21 @@ def rebuild(P, F, uv, texture, sides=(1, -1)):
 
 
 if __name__ == '__main__':
-    base, out = sys.argv[1], sys.argv[2]
-    d = np.load(base + '_mesh.npz'); P, F, uv = d['Q'], d['F'], d['uv']; texture = Image.open(base + '.png')
-    P2, F2, uv2, tex, profile = rebuild(P, F, uv, texture)
-    import json; json.dump({'size': tex.size[0], 'sides': profile}, open(out + '_sleeves.json', 'w'))
+    import argparse
+    import json
+
+    ap = argparse.ArgumentParser(description='Rebuild a garment\'s sleeves as tubes.')
+    ap.add_argument('base', help='BASE_mesh.npz and BASE.png, as reduce.py and photo_bake.py write them')
+    ap.add_argument('out')
+    ap.add_argument('--worn', help='worn.json from arms.py: the length of each arm the person\'s photograph shows covered')
+    ap.add_argument('--scale', type=float, default=1.0, help='the garment\'s units to metres, with --worn')
+    a = ap.parse_args()
+    d = np.load(a.base + '_mesh.npz'); P, F, uv = d['Q'], d['F'], d['uv']; texture = Image.open(a.base + '.png')
+    worn = {int(side): found['worn'] for side, found in json.load(open(a.worn)).items()} if a.worn else None
+    P2, F2, uv2, tex, profile = rebuild(P, F, uv, texture, worn=worn, scale=a.scale)
+    json.dump({'size': tex.size[0], 'sides': profile}, open(a.out + '_sleeves.json', 'w'))
     import surface
-    N = surface.vertex_normals(P2, F2); np.savez(out + '_mesh.npz', Q=P2, F=F2, uv=uv2, N=N); tex.save(out + '.png'); print('wrote', out, len(F2), 'triangles')
+    N = surface.vertex_normals(P2, F2); np.savez(a.out + '_mesh.npz', Q=P2, F=F2, uv=uv2, N=N); tex.save(a.out + '.png'); print('wrote', a.out, len(F2), 'triangles')
 
 
 def chain_point(joints, distance):
@@ -191,6 +212,7 @@ def placer(profile, size, clearance=0.012):
             joints = [upper - 0.04 * (elbow - upper) / np.linalg.norm(elbow - upper), upper, elbow, wrist]
             reach = float(np.linalg.norm(np.diff(np.asarray(joints), axis=0), axis=1).sum()); cuff = reach - 0.015; first = max(cuff - info['length'] * scale, 0.0)
             if first < 0.3 * reach: first = 0.0                                  # a sleeve that nearly reaches the shoulder is taken to
+            if info.get('anchored'): first = 0.0; cuff = min(info['length'] * scale, cuff)       # cut to what the photograph shows: from the shoulder
             grid = np.linspace(0, 1, len(info['halves'])); halves = np.array(info['halves'])
             for index in mine:
                 t = float(np.clip((row[index] - (size - STRIP) - MARGIN) / (STRIP - 2 * MARGIN), 0, 1)); ring = ((uv[index, 0] * size - (0 if sg == 1 else half)) / half - INSET) / (1 - 2 * INSET)
