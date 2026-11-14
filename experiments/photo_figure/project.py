@@ -56,6 +56,18 @@ def bake(P, T, N, uv, views, size: int = 2048) -> np.ndarray:
         weight = np.where(seen, facing**2, 0.0)
         colour += weight[:, None] * view.photo[row, col]
         total += weight
+    unseen = total <= 1e-3
+    for view in views[:1] if len(views) == 1 else []:
+        unseen &= (
+            normals @ DIRECTION[view.camera.view] <= 0.05
+        )  # only what faces away: a surface hidden behind another is not the photograph's                         # a sheet with one view: what it cannot see is taken from where it falls in the picture
+        camera = view.camera
+        xy = np.rint(camera.project(points[unseen])).astype(int)
+        h, w = view.depth.shape
+        col, row = np.clip(xy[:, 0], 0, w - 1), np.clip(xy[:, 1], 0, h - 1)
+        inside = view.mask[row, col]
+        colour[np.nonzero(unseen)[0][inside]] = view.photo[row[inside], col[inside]] * 1e-2
+        total[np.nonzero(unseen)[0][inside]] = 1e-2
     atlas = np.zeros((size, size, 3))
     known = np.zeros((size, size), bool)
     got = total > 1e-3

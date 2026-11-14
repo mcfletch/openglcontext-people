@@ -51,3 +51,12 @@ def test_points_facing_away_from_the_camera_are_not_taken_from_it():
     back.photo[:] = (0, 0, 255)
     atlas = project.bake(P, T, N, uv, [view, back], size=32)
     assert atlas[16, 16, 2] > 200
+
+
+def test_a_texel_no_view_sees_takes_the_nearest_views_pixel_at_its_position_not_a_distant_texel():
+    P, T, N, uv = quad_mesh()
+    N = -N  # the whole surface faces away from the one view
+    atlas = project.bake(P, T, N, uv, [View()], size=64)
+    assert (
+        atlas[32, 8, 0] > 200 and atlas[32, 56, 1] > 200
+    )  # left red and right green, as the photograph has them at those positions

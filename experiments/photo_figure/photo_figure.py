@@ -14,6 +14,7 @@ import os
 import sys
 
 import bodyfit
+import loft
 import numpy as np
 import project
 import silhouette
@@ -48,14 +49,67 @@ def scaled(camera: silhouette.Camera, size: int) -> silhouette.Camera:
     return silhouette.Camera(camera.view, size, camera.scale * k, camera.cx * k, camera.ground * k)
 
 
+def trunk_vertices(body) -> np.ndarray:
+    """A mask over the rest body's vertices: True for those that are not an arm, a hand or a finger, which a skirt does not hang round."""
+    names = [n.lower() for n in body.figure.rig.names]
+    arm = np.array(
+        [
+            any(k in n for k in ('arm', 'hand', 'thumb', 'index', 'middle', 'ring', 'little', 'shoulder'))
+            for n in names
+        ]
+    )
+    heaviest = np.take_along_axis(body.body.bones, body.body.weights.argmax(1)[:, None], 1)[:, 0]
+    return ~arm[heaviest]
+
+
+def skirt(body, shape, cameras, small_masks, raster, baked, P, rows, log=print):
+    """The figure wearing a lofted skirt or robe over the rows ``rows`` (first, hem) of the front mask, for the fitted ``body`` and its views."""
+    import lib
+
+    from opengl_people import wardrobe
+
+    front = cameras['front']
+    names, heads = list(body.figure.rig.names), body.figure.heads
+    hips_y = float(heads[names.index('leftUpperLeg')][1])
+    hem_y = max((front.ground - rows[1]) / front.scale, 0.02)
+    top_y = hips_y + 0.10
+    log('skirt from %.2f m to %.2f m' % (top_y, hem_y))
+    rings = loft.profile(
+        small_masks['front'], front, top_y, hem_y, body.body.rest_positions[trunk_vertices(body)]
+    )
+    positions, triangles, uv = loft.loft(rings)
+    picture = Image.fromarray(loft.colours(rings, baked))
+    wardrobe.RECIPES['xshell'] = lib.PlacedByPart(
+        positions=positions,
+        triangles=triangles,
+        texcoords=uv,
+        image=picture,
+        holds=lib.scan_holds(names, heads, positions),
+        shape=body.figure.positions.copy(),
+    )
+    return body.dressed(shape, 'xshell')
+
+
+def skirt_rows(mask: np.ndarray) -> tuple[int, int] | None:
+    """The rows (first, hem) of a skirt or robe in the front ``mask``: the hips are taken at 0.53 of the person's height, and the middle line at the head."""
+    rows = np.nonzero(mask.any(1))[0]
+    top, bottom = rows.min(), rows.max()
+    hips = int(round(bottom - 0.53 * (bottom - top)))
+    head = np.nonzero(mask[top : top + max(2, int(0.08 * (bottom - top)))].any(0))[0]
+    return loft.find_skirt(mask, hips, int(round(0.5 * (head.min() + head.max()))))
+
+
 def build(person: str, gender: float, age: float, kind: str, size: int = 2048, log=print):
-    """(the fitted body, its shape, the atlas as an image, the overlap of its silhouettes with the person's) for the photograph ``person``."""
+    """(the figure, its shape, the atlas as an image, the overlap of its silhouettes with the person's) for the photograph ``person``; the figure wears a skirt or robe where the silhouette shows cloth between the legs."""
     masks, photos, height = sheet_views(person)
     small = {
         v: np.asarray(Image.fromarray(m.astype(np.uint8) * 255).resize((FIT_SIZE, FIT_SIZE))) > 127
         for v, m in masks.items()
     }
-    views = bodyfit.Views(small, FIT_SIZE)
+    robe = skirt_rows(small['front'])
+    if robe:
+        log('cloth hangs from row %d to row %d' % robe)
+    views = bodyfit.Views(small, FIT_SIZE, ignore=robe)
     body = bodyfit.PhotoBody(gender, age)
     shape, overlap = bodyfit.fit(views, body, kind, log=log)
     P = body.posed(shape)
@@ -79,7 +133,12 @@ def build(person: str, gender: float, age: float, kind: str, size: int = 2048, l
         )
     atlas = project.bake(P, body.triangles, N, body.body.mesh.texcoords, baked, size)
     body.reshape(shape)
-    return body, shape, Image.fromarray(atlas), overlap
+    figure = (
+        skirt(body, shape, views.cameras(P), small, views.raster, baked, P, robe, log)
+        if robe
+        else body.figure
+    )
+    return figure, shape, Image.fromarray(atlas), overlap
 
 
 if __name__ == '__main__':
@@ -91,7 +150,7 @@ if __name__ == '__main__':
     root = os.path.join(CLOTHES, 'corpus', a.name)
     with open(os.path.join(root, 'work', 'attributes.json')) as f:
         attributes = json.load(f)
-    body, shape, atlas, overlap = build(
+    figure, shape, atlas, overlap = build(
         os.path.join(root, 'person.png'),
         attributes['gender'],
         attributes['age'],
@@ -103,7 +162,7 @@ if __name__ == '__main__':
 
     out = os.path.join(root, 'work', 'photo_figure.glb')
     with open(out + '.new', 'wb') as f:
-        f.write(export_glb(body.figure, atlas, clips=[]))
+        f.write(export_glb(figure, atlas, clips=[]))
     os.replace(out + '.new', out)
     print(
         a.name,

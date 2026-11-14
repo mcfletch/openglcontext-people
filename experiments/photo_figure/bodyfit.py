@@ -81,6 +81,7 @@ class PhotoBody:
             'shoes': 'none',
             'hair': 'none',
         }
+        self.spec = spec
         self.figure = make(spec)
         self.gender, self.age = gender, age
         self.body = next(p for p in self.figure.parts if p.name == 'body')
@@ -112,6 +113,25 @@ class PhotoBody:
             self.body = next(p for p in self.figure.parts if p.name == 'body')
             self._key = key
 
+    def dressed(self, shape: Shape, over: str):
+        """A new figure of the same body and ``shape`` wearing the wardrobe recipe registered as ``over``."""
+        figure = make(dict(self.spec, over=over))
+        figure.reshape(
+            Macros(
+                gender=self.gender,
+                african=0.0,
+                asian=0.0,
+                caucasian=1.0,
+                age=self.age,
+                weight=shape.weight,
+                muscle=shape.muscle,
+                height=shape.height,
+                proportions=0.5,
+            ),
+            dict(shape.details),
+        )
+        return figure
+
     def posed(self, shape: Shape) -> np.ndarray:
         """The body's vertices with its sliders and limb rotations."""
         self.reshape(shape)
@@ -127,15 +147,28 @@ class PhotoBody:
 class Views:
     """The person's masks, in squares, and what scores a body against them."""
 
-    def __init__(self, masks: dict[str, np.ndarray], size: int) -> None:
+    def __init__(
+        self, masks: dict[str, np.ndarray], size: int, ignore: tuple[int, int] | None = None
+    ) -> None:
         from scipy import ndimage
 
-        self.masks = masks
+        self.masks = {view: self.cleared(mask, ignore) for view, mask in masks.items()}
+        masks = self.masks
+        self.ignore = ignore
         self.size = size
         self.raster = silhouette.Rasteriser(size)
         self.outside = {
             view: ndimage.distance_transform_edt(~mask) for view, mask in masks.items()
         }  # pixels from the person
+
+    @staticmethod
+    def cleared(mask: np.ndarray, ignore: tuple[int, int] | None) -> np.ndarray:
+        """``mask`` without the rows of ``ignore`` (first, last), where cloth hangs over the legs and the silhouette says nothing about them."""
+        if ignore is None:
+            return mask
+        out = mask.copy()
+        out[ignore[0] : ignore[1] + 1] = False
+        return out
 
     def cameras(self, P: np.ndarray) -> dict[str, silhouette.Camera]:
         return {view: silhouette.Camera.fitted(view, mask, P) for view, mask in self.masks.items()}
@@ -144,7 +177,9 @@ class Views:
         """The mean overlap of the body's silhouettes with the person's, each in its own fitted camera."""
         values = []
         for view, camera in self.cameras(P).items():
-            values.append(silhouette.iou(self.raster.mask(camera, P, T), self.masks[view]))
+            values.append(
+                silhouette.iou(self.cleared(self.raster.mask(camera, P, T), self.ignore), self.masks[view])
+            )
         return float(np.mean(values))
 
     def loss(self, P: np.ndarray, T: np.ndarray, reach: float = 6.0) -> float:
@@ -156,7 +191,7 @@ class Views:
 
         total = 0.0
         for view, camera in self.cameras(P).items():
-            mine, theirs = self.raster.mask(camera, P, T), self.masks[view]
+            mine, theirs = self.cleared(self.raster.mask(camera, P, T), self.ignore), self.masks[view]
             toward_body = ndimage.distance_transform_edt(~mine)
             far = (self.outside[view][mine & ~theirs].sum() + toward_body[theirs & ~mine].sum()) / max(
                 (mine | theirs).sum(), 1
@@ -192,6 +227,8 @@ def coordinate_search(objective, x0, steps, bounds, rounds: int = 6):
 
 #: A search vector holds a rotation vector for each of the eight limb bones, then weight, muscle and ``DETAILS``.
 NLIMB = 3 * len(LIMBS)
+#: How hard the sliders and details are pulled toward their middle, against the silhouette: loose clothes widen a silhouette without a wider body.
+PRIOR = 0.08
 
 
 def shape_of(x: np.ndarray, gender: float, age: float) -> Shape:
@@ -244,8 +281,20 @@ def fit(views: Views, body: PhotoBody, build: str = 'average', log=print) -> tup
         [0.0] * NLIMB + [0.5 * sum(limits['weight']), 0.5 * sum(limits['muscle'])] + [0.0] * len(DETAILS)
     )
 
+    centre = np.array([0.5 * sum(limits['weight']), 0.5 * sum(limits['muscle'])])
+    width = np.array(
+        [
+            max(limits['weight'][1] - limits['weight'][0], 1e-3),
+            max(limits['muscle'][1] - limits['muscle'][0], 1e-3),
+        ]
+    )
+
     def objective(v: np.ndarray) -> float:
-        return views.loss(body.posed(shape_of(v, body.gender, body.age)), body.triangles)
+        """The silhouette loss plus a pull of the sliders toward the middle of the build's range and of the proportion details toward zero."""
+        prior = PRIOR * float(
+            (((v[NLIMB : NLIMB + 2] - centre) / width) ** 2).sum() + (v[NLIMB + 2 :] ** 2).sum()
+        )
+        return views.loss(body.posed(shape_of(v, body.gender, body.age)), body.triangles) + prior
 
     x = starts(objective, x)
     x, value = coordinate_search(objective, x, [0.3] * NLIMB + [0.0] * (2 + len(DETAILS)), bounds, rounds=6)
