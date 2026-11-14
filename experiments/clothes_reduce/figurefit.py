@@ -205,7 +205,10 @@ if __name__ == '__main__':
     C, UV, T, IMG = load_glb_mesh(garment); base = Settings()
     if len(sys.argv) > 4:
         top, feet = anchors(C, T, sys.argv[3], sys.argv[4]); base = Settings(head_top=float(top), feet=float(feet)); print('anchors: head top %.3f feet %.3f (scan units)' % (top, feet), flush=True)
-    f, s, results = search(C, T, base, log=lambda *a: print(*a, flush=True), person=sys.argv[4] if len(sys.argv) > 4 else None)
+    chosen = json.loads(os.environ.get('FIT_OVERRIDES', '{}'))                    # Settings fields to hold; a gender or muscle given is not searched
+    genders = (chosen.pop('gender'),) if 'gender' in chosen else (0.0, 1.0); muscles = (chosen.pop('muscle'),) if 'muscle' in chosen else (0.3, 0.7)
+    base = Settings(**{**asdict(base), **chosen}); print('overrides:', chosen, flush=True)
+    f, s, results = search(C, T, base, genders=genders, muscles=muscles, log=lambda *a: print(*a, flush=True), person=sys.argv[4] if len(sys.argv) > 4 else None)
     f.save(os.path.join(out, 'fit.npy')); json.dump({'settings': asdict(s), 'results': results, 'report': f.report()}, open(os.path.join(out, 'fit.json'), 'w'), indent=1)
     P, _ = f.posed(f.x); np.savez(os.path.join(out, 'fit_state.npz'), body_P=P, body_T=f.body.triangles, scanned_P=C * f.x[0] + f.x[1:4], scanned_T=T)
     print('chose gender %.1f muscle %.1f  cost %.0f' % (s.gender, s.muscle, f.report()['cost']))

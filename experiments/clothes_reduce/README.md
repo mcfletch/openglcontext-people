@@ -71,5 +71,39 @@ shoulder if that would leave less than a third of the arm uncovered. `remove_lef
 
 ## Audit
 
-`audit.py` runs on every `dress.py` build and prints its findings: loose pieces, scraps standing more than 15 cm from the body, triangles wound toward
-the body, and for each sleeve its length as a share of the arm and the share of the arm inside it. `plans/FIGURE-LIBRARY.md` says what a batch needs.
+`audit.py` runs on every `dress.py` build and prints its findings, each with its value and limit:
+
+- loose pieces - the share of triangles in connected pieces of fewer than 12 triangles (a texture seam that has opened shows up here);
+- protruding scraps - triangles more than 15 cm from the body in clusters of fewer than 15;
+- stretched triangles - triangles with an edge over 0.5 m, which a vertex bound to the wrong bone produces;
+- winding - the share of triangles in pieces wound toward the body (a piece is wound as one);
+- inner lips - the share of near-body triangles facing the body, the underside of a hem, belt or collar; the limit is 35%;
+- for each sleeve, its length as a share of the arm and the share of the arm inside it. A side with no sleeve has no sleeve check.
+
+`plans/FIGURE-LIBRARY.md` says what a batch needs.
+
+## Fit, a corpus and the scoreboard
+
+`figurefit.py` fits a MakeHuman body to a garment scan by least squares: scale, placement, eight limb rotations, weight, ten shape details and
+height, against terms for body showing through the cloth (poke), body inside the cloth (fill), cloth far from the body (cloth), the head top and feet
+from the person's photograph, and a prior on the limbs. It runs for each of gender 0 and 1 and muscle 0.3 and 0.7, each started from the best so far,
+and keeps the lowest cost; the cost picked the right gender for 16 of 18 corpus characters, the silhouette overlap for 12 of 18. Each arm starts
+along its sleeve (`find_sleeve`), or hanging at 45 degrees where the garment has none, and every arm bone is bounded to 0.6 rad around where it starts;
+a fit left free folds the arms onto the chest, where they take cloth with them. `FIT_OVERRIDES` (a JSON object of `Settings` fields; a `gender` or
+`muscle` in it is held, not searched) is read by `figurefit.py`; `pipeline.py` fills it from `corpus/NAME/work/overrides.json`.
+
+`corpus.py` builds `corpus/NAME/` (`garment.glb`, `clothes.png`, `person.png`) from a local FLUX service's jobs, and `pipeline.py NAME [reduce fit sleeves
+dress evaluate]` runs stages in order for one character, stopping at the first that fails and writing `work/<stage>.json`. `scoreboard.py` tabulates
+the stage results for every character. `evaluate.py` scores the fitted body and garment silhouettes against the person's photograph.
+
+`dress.py` binds each garment vertex to the nearest body vertices that do not belong to a hand, because cloth held against a posed hand would take the
+hand's transform and be thrown far from the cloth around it, and vertices a texture seam splits at one place move as one (`lib.push_out`,
+`smoothed_unpose`). `find_sleeve` returns no sleeve where its growth comes within 5% of the garment's width of the middle: that is growth down a
+torso or a leg.
+
+## Driver
+
+`driver.py NAME` lets a vision-language model on an Ollama server (default `qwen3.8:27b` at 192.168.15.65) correct one figure. It looks at a render
+(`render`), changes held fit settings (`set_fit`: gender, muscle, weight limit, pose prior) and ends (`finish`). Each `set_fit` reruns fit, sleeves,
+dress and evaluate; the result is kept if `score` (audit failures, then silhouette overlap) is no worse than the best so far and put back otherwise.
+Each exchange is appended to `work/driver.jsonl`. `test_driver.py` runs the loop with a scripted model.

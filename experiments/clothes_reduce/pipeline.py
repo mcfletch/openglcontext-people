@@ -16,8 +16,8 @@ def paths(name):
     return root, work
 
 
-def run(command, cwd, log):
-    start = time.time(); done = subprocess.run(command, cwd=cwd, env=ENV, capture_output=True, text=True)
+def run(command, cwd, log, env=None):
+    start = time.time(); done = subprocess.run(command, cwd=cwd, env=env or ENV, capture_output=True, text=True)
     open(log, 'w').write(done.stdout + done.stderr)
     return done.returncode, time.time() - start, done.stdout + done.stderr
 
@@ -44,7 +44,9 @@ def reduce_stage(name, budget=1500):
 def fit_stage(name):
     """The body and pose fitted to the garment scan, over a search of gender and muscle: work/fit.npy, fit.json and a render."""
     root, work = paths(name); result = {'stage': 'fit'}
-    code, t, out = run([PY, 'figurefit.py', os.path.join(root, 'garment.glb'), os.path.join(work, 'fit'), os.path.join(root, 'clothes.png'), os.path.join(root, 'person.png')], HERE, os.path.join(work, 'fit.log'))
+    held = os.path.join(work, 'overrides.json')                         # Settings fields a person or the driver has fixed for this character
+    code, t, out = run([PY, 'figurefit.py', os.path.join(root, 'garment.glb'), os.path.join(work, 'fit'), os.path.join(root, 'clothes.png'), os.path.join(root, 'person.png')], HERE, os.path.join(work, 'fit.log'),
+                        dict(ENV, FIT_OVERRIDES=open(held).read() if os.path.exists(held) else '{}'))
     result['ok'] = code == 0; result['seconds'] = round(t, 1)
     if code == 0:
         info = json.load(open(os.path.join(work, 'fit', 'fit.json'))); result.update(info)
