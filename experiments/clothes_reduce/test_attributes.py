@@ -47,3 +47,8 @@ def test_every_hair_style_the_model_may_answer_has_an_asset_or_none():
 def test_the_fit_settings_are_the_body_fields_only():
     found = attributes.settings_for({'body_type': 'male', 'age': 'child', 'hair_style': 'short', 'hair_colour': 'blonde'})
     assert attributes.fit_settings(found) == {'gender': 1.0, 'age': 0.2}
+
+
+def test_the_build_answer_is_carried_and_defaults_to_average():
+    assert attributes.settings_for({'body_type': 'male', 'age': 'adult', 'hair_style': 'short', 'hair_colour': 'black', 'build': 'obese'})['build'] == 'obese'
+    assert attributes.settings_for({'body_type': 'male', 'age': 'adult'})['build'] == 'average'

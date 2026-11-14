@@ -20,10 +20,10 @@ from PIL import Image, ImageDraw
 VIEWS = ('front', 'back', 'side')
 
 
-def row(name: str, size: int) -> np.ndarray | None:
+def row(name: str, size: int, glb: str = 'figure.glb') -> np.ndarray | None:
     """The photograph and three views of one character, side by side, with its name; None where no figure has been dressed."""
     root, work = pipeline.paths(name)
-    glb = os.path.join(work, 'figure.glb')
+    glb = os.path.join(work, glb)
     if not os.path.exists(glb):
         return None
     photo = Image.open(os.path.join(root, 'person.png')).convert('RGB')
@@ -40,13 +40,14 @@ if __name__ == '__main__':
     ap.add_argument('out')
     ap.add_argument('names', nargs='*')
     ap.add_argument('--size', type=int, default=360)
+    ap.add_argument('--glb', default='figure.glb', help='the file in each character\'s work directory to draw')
     a = ap.parse_args()
     names = a.names or sorted(
         d
         for d in os.listdir(os.path.join(pipeline.HERE, 'corpus'))
         if os.path.isdir(os.path.join(pipeline.HERE, 'corpus', d))
     )
-    rows = [r for r in (row(n, a.size) for n in names) if r is not None]
+    rows = [r for r in (row(n, a.size, a.glb) for n in names) if r is not None]
     width = max(r.shape[1] for r in rows)
     rows = [np.pad(r, ((0, 0), (0, width - r.shape[1]), (0, 0))) for r in rows]
     Image.fromarray(np.vstack(rows)).save(a.out)

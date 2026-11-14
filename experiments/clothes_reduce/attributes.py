@@ -38,6 +38,8 @@ HAIR_COLOURS = {
     'grey': (0.60, 0.60, 0.61),
     'white': (0.88, 0.88, 0.86),
 }
+#: The builds ``photo_figure/bodyfit.py`` limits the weight and muscle search to.
+BUILDS = ['slim', 'average', 'muscular', 'heavy', 'obese']
 SCHEMA = {
     'type': 'object',
     'properties': {
@@ -45,13 +47,15 @@ SCHEMA = {
         'age': {'type': 'string', 'enum': list(AGE)},
         'hair_style': {'type': 'string', 'enum': list(HAIR)},
         'hair_colour': {'type': 'string', 'enum': list(HAIR_COLOURS)},
+        'build': {'type': 'string', 'enum': BUILDS},
     },
-    'required': ['body_type', 'age', 'hair_style', 'hair_colour'],
+    'required': ['body_type', 'age', 'hair_style', 'hair_colour', 'build'],
 }
 PROMPT = (
     'Describe the person in this photograph for a 3D character: is the body female or male, the age group, and the hair. '
     'For the hair style choose the nearest of: bald (shaven or none), covered (a hood, hat or scarf hides it), short, bob (chin length), long '
-    '(past the shoulders, loose), ponytail, braid, afro (tight curls standing out). Answer in JSON.'
+    '(past the shoulders, loose), ponytail, braid, afro (tight curls standing out). Also the build of the body under the clothes: slim, average, '
+    'muscular (visibly muscled), heavy (large, soft) or obese. Answer in JSON.'
 )
 
 
@@ -89,12 +93,13 @@ def front_view(person: str) -> bytes:
 
 
 def settings_for(answer: dict) -> dict:
-    """What follows from the model's ``answer``: ``gender`` (1 for a male body), ``age`` on the MakeHuman slider, the ``hair`` asset and its ``hair_colour``."""
+    """What follows from the model's ``answer``: ``gender`` (1 for a male body), ``age`` on the MakeHuman slider, the ``hair`` asset and its ``hair_colour``, and the ``build``."""
     return {
         'gender': 1.0 if answer['body_type'] == 'male' else 0.0,
         'age': AGE[answer['age']],
         'hair': HAIR[answer.get('hair_style', 'bald')],
         'hair_colour': answer.get('hair_colour', 'black'),
+        'build': answer.get('build', 'average'),
     }
 
 
