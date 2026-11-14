@@ -1,15 +1,15 @@
-"""Reduce a scanned garment to a triangle budget: outer layer, small holes closed, simplified, re-unwrapped, colour baked.
+"""Reduce a scanned garment to a triangle budget: outer layer, registered to the photographs, small holes closed, simplified, re-unwrapped, colour baked.
 
-    python reduce.py scan.glb BUDGET OUT_BASE [REPORT_DIR]
+    python reduce.py scan.glb BUDGET OUT_BASE [REPORT_DIR] [--sheet PHOTOS.png]
 
-Writes OUT_BASE.png (colour atlas) and OUT_BASE_mesh.npz (Q, F, uv, N) in the form photo_bake.py and pack.py read.
+PHOTOS.png is the front and back views of the garment alone (``register.py``); without it the surface is not moved.  Writes OUT_BASE.png (colour atlas) and OUT_BASE_mesh.npz (Q, F, uv, N) in the form photo_bake.py and pack.py read.
 """
 import os, sys, numpy as np, trimesh, xatlas
 from PIL import Image
 from scipy import ndimage as ndi
 from scipy.spatial import cKDTree
 from opengl_decimate import simplify, SimplifyOptions
-import glview, shell, mesh, check
+import glview, shell, mesh, check, register
 
 HOLE_DIAMETER, HOLE_CHARACTER = 0.11, 0.45          # in the scan's units (model height is about 1)
 
@@ -31,7 +31,7 @@ def feature_vertices(src, first, inverse, used):
     share = np.zeros(len(first)); np.add.at(share, inverse, feat); share /= np.bincount(inverse)
     return share[used] > 0.5
 
-def reduce_scan(path, budget, report=None, protect=2.7):
+def reduce_scan(path, budget, report=None, protect=2.7, sheet=None):
     src = trimesh.load(path, force='mesh', process=False)
     P0, F0 = np.asarray(src.vertices, float), np.asarray(src.faces)
     ref = check.Reference(P0, F0)
@@ -40,6 +40,7 @@ def reduce_scan(path, budget, report=None, protect=2.7):
     F1 = inverse[F0[keep]]; used = np.unique(F1); remap = -np.ones(len(first), np.int64); remap[used] = np.arange(len(used))
     P, F = P0[first][used], remap[F1]; print('outer shell: %d of %d faces' % (keep.sum(), len(F0)))
     features = feature_vertices(src, first, inverse, used)
+    if sheet: P = register.register_shell(src, keep, P, F, sheet)
     F, _ = close_holes(P, F)
     if report: print('shell     ', check.summary(ref.compare(P, F, os.path.join(report, 'check_shell.png'))))
     def run(P, F, target, locked=None):
@@ -85,8 +86,11 @@ def unwrap_and_bake(src, Q, G, out, size=1024):
     Image.fromarray(img).save(out + '.png'); np.savez(out + '_mesh.npz', Q=Q2, F=F2, uv=uv, N=vn)
 
 if __name__ == '__main__':
-    path, budget, out = sys.argv[1], int(sys.argv[2]), sys.argv[3]
-    report = sys.argv[4] if len(sys.argv) > 4 else None
-    src, ref, Q, G = reduce_scan(path, budget, report)
-    unwrap_and_bake(src, Q, G, out)
-    print('done', out)
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('scan'); ap.add_argument('budget', type=int); ap.add_argument('out'); ap.add_argument('report', nargs='?')
+    ap.add_argument('--sheet', help='front and back photographs of the garment alone, which the scan is registered to before it is reduced')
+    a = ap.parse_args()
+    src, ref, Q, G = reduce_scan(a.scan, a.budget, a.report, sheet=a.sheet)
+    unwrap_and_bake(src, Q, G, a.out)
+    print('done', a.out)
