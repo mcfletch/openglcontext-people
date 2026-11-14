@@ -40,8 +40,10 @@ with the stages stubbed, and a full session with reruns is not yet made.
 Measured on the corpus (2026-11-14):
 
 - Reduction: every character reduces to 1500 triangles with overlap 0.91 to 0.96 against the scan and the 95th-percentile depth error under 0.1.
-- Gender: the fit's cost chose the character's gender for 16 of 18; the silhouette overlap for 12 of 18.
-- Audit: 17 of 18 dressed figures pass every check (`audit.py`); the one failing has 12 triangles in a piece wound toward the body.
+- Gender: the fit's cost chose the character's gender for 12 of 18 and the silhouette overlap for 10 of 18; a vision-language model shown the front view
+  chose it for 18 of 18 and gives the age group (`attributes.py`), which the fit stage takes as fixed.
+- Audit: 16 of 18 dressed figures pass every check (`audit.py`); one has a sleeve enclosing 87% of its arm and one 12 triangles in a piece wound toward the body.
+- Silhouette overlap with the person photograph: 0.73 to 0.91 front, 0.75 to 0.91 back, from 0.5 to 0.8 before the foreground masks were fitted.
 - The defects the audit found and the changes that closed them: texture seams opened by per-vertex push-out and unposing (loose pieces in 14 of 18);
   garment vertices bound to a hand or to an arm folded across the chest (stretched triangles in 11 of 18); a sleeve finder growing down a torso on
   garments with short or no sleeves; an old sleeve-snapping step moving cloth in the arm's region on garments with no sleeves.
@@ -49,5 +51,4 @@ Measured on the corpus (2026-11-14):
   drops pixels that are the backdrop scaled by one factor.
 
 Not done: 1 (stage contract, partly: stages are subprocesses with JSON results), 3 (garment divided by skeleton rather than by nearest-vertex binding
-with repair), and the face, hair and head texture. Silhouette overlap against the person photograph is 0.5 to 0.9 and is the figure's remaining measure of
-fit quality; the audit does not measure how a figure looks.
+with repair), and the face, hair and head texture. The audit does not measure how a figure looks; silhouette overlap is the remaining measure of fit quality.
