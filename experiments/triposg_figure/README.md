@@ -18,7 +18,9 @@ game's triangle budget.
   the piece (a strip under about 16 cm wide): a strip of cloth behind a braid, or the walls of a deep pleat, is hidden
   from every sampled direction and is still surface. What stays removed is the wide hidden regions, the inside of a
   garment. Depth is measured along the surface because a ragged border is long, and a ratio of area to border length
-  put the whole hollow of a skirt back.
+  put the whole hollow of a skirt back. Hidden faces within 4 cm of the visible surface are kept whatever
+  hidden mass they belong to: the mouth of a crevice under a belt or a jacket hem joins the hollow behind it, and
+  removing the whole piece opened gaps in the outer surface.
 - `cleanup.split_pinches`, `cleanup.zip_gaps` - culling opens slits where a pleat's walls were removed. A vertex where two strands
   touch is split into one copy per fan so every open edge is on a loop that closes. Each loop is then closed as a
   zipper closes: of three consecutive boundary vertices, the one pair with the shortest closing edge under 5 cm is

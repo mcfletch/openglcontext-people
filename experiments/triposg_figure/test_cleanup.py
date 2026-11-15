@@ -129,6 +129,14 @@ class TestVisibility:
         area = 0.5 * np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1)
         assert area[seen[len(outer.faces) :]].sum() < 0.3 * area.sum()  # torn-off scraps under the patch size come back
 
+    def test_a_crevice_mouth_is_kept_when_the_hidden_mass_behind_it_is_large(self):
+        positions, faces = _sheet(rows=40, columns=100)
+        column = positions[faces].mean(axis=1)[:, 0] / 0.01
+        seen = column >= 50  # the left half of the sheet is hidden: 50 cm of it
+        mended = cleanup._restore_small_patches(positions, faces, seen, patch=0.001, thin=0.08, crevice=0.04)
+        assert mended[(column > 46) & (column < 50)].all()  # within 4 cm of the visible half
+        assert not mended[column < 30].any()  # deep inside
+
     def test_protected_vertices_keep_their_faces_however_hidden(self):
         outer = trimesh.creation.icosphere(subdivisions=3, radius=1.0)
         inner = trimesh.creation.icosphere(subdivisions=2, radius=0.5)
@@ -391,6 +399,19 @@ class TestHem:
         trimmed, kept = cleanup.trim_hem(everything, np.vstack([faces, np.asarray(foot.faces) + len(positions)]))
         present = {tuple(np.round(p, 6)) for p in trimmed[np.unique(kept)]}
         assert {tuple(np.round(p, 6)) for p in np.asarray(foot.vertices)} <= present
+
+    def test_a_foot_joined_to_the_skirt_far_above_the_hem_is_left_alone(self):
+        positions, faces = _skirt()
+        foot = trimesh.creation.box(extents=(0.08, 0.05, 0.2))
+        foot.apply_translation((0.22, -0.02, 0.0))
+        foot_vertices = np.asarray(foot.vertices)
+        everything = np.vstack([positions, foot_vertices])
+        top_rim = int(np.argmax(positions[:, 1] - 10 * np.abs(positions[:, 0] - 0.3)))  # a vertex at the waist
+        bridge = np.array([[top_rim, len(positions), len(positions) + 1]])  # one sliver joins the two pieces
+        joined = np.vstack([faces, np.asarray(foot.faces) + len(positions), bridge])
+        trimmed, kept = cleanup.trim_hem(everything, joined)
+        present = {tuple(np.round(p, 6)) for p in trimmed[np.unique(kept)]}
+        assert {tuple(np.round(p, 6)) for p in foot_vertices} <= present
 
     def test_a_hem_with_widely_spaced_vertices_is_levelled_over_the_same_arc(self):
         positions, faces = _skirt(spacing=0.03, ragged=0.06, radius=0.5, height=0.9, seed=4)

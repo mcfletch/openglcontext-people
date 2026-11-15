@@ -256,6 +256,7 @@ def visible_faces(
     protect: np.ndarray | None = None,
     patch: float = 0.04,
     thin: float = 0.08,
+    crevice: float = 0.04,
 ) -> np.ndarray:
     """A mask over ``faces``: True where a camera far away along one of ``directions`` can see the face.
 
@@ -283,13 +284,13 @@ def visible_faces(
         seen |= (normal @ direction > facing) & free[probe[:, 0], probe[:, 1], probe[:, 2]]
     if protect is not None:
         seen |= protect[faces].all(axis=1)
-    return _restore_small_patches(positions, faces, seen, patch, thin)
+    return _restore_small_patches(positions, faces, seen, patch, thin, crevice)
 
 
 def _restore_small_patches(
-    positions: np.ndarray, faces: np.ndarray, seen: np.ndarray, patch: float, thin: float
+    positions: np.ndarray, faces: np.ndarray, seen: np.ndarray, patch: float, thin: float, crevice: float = 0.0
 ) -> np.ndarray:
-    """``seen`` with every small or narrow connected piece of unseen faces set back to True."""
+    """``seen`` with every small or narrow piece of unseen faces, and the faces within ``crevice`` of the visible surface, set back to True."""
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
 
@@ -309,10 +310,11 @@ def _restore_small_patches(
     count = len(hidden)
     _, piece = connected_components(coo_matrix((np.ones(len(left)), (left, right)), shape=(count, count)), directed=False)
     size = np.bincount(piece, weights=area)
-    shallow = _shallow_pieces(positions, faces, hidden, seen, piece, len(size), thin)
+    shallow, reach = _shallow_pieces(positions, faces, hidden, seen, piece, len(size), thin)
     restore = (size < patch) | shallow
     out = seen.copy()
     out[hidden[restore[piece]]] = True
+    out[hidden[reach[faces[hidden]].mean(axis=1) < crevice]] = True  # the mouth of a crevice, whatever lies behind it
     return out
 
 
@@ -324,8 +326,8 @@ def _shallow_pieces(
     piece: np.ndarray,
     count: int,
     depth: float,
-) -> np.ndarray:
-    """A mask over ``count`` pieces of the ``hidden`` faces (``piece`` gives each one's): True where nowhere is deeper than ``depth``.
+) -> tuple[np.ndarray, np.ndarray]:
+    """A mask over ``count`` pieces of the ``hidden`` faces (``piece`` gives each one's), True where nowhere is deeper than ``depth``, and each vertex's depth.
 
     Depth is the distance along the surface from the piece's border, the vertices where it meets a face that is
     ``seen``.  A ragged border is long and does not make a wide region shallow, as a ratio of area to border
@@ -346,7 +348,7 @@ def _shallow_pieces(
         reach = np.full(n, np.inf)
     deepest = np.zeros(count)
     np.maximum.at(deepest, np.repeat(piece, 3), reach[inner.reshape(-1)])
-    return deepest < depth
+    return deepest < depth, reach
 
 
 def protected(positions: np.ndarray, faces: np.ndarray) -> np.ndarray:
@@ -621,6 +623,7 @@ def trim_hem(
     minimum: float = 1.0,
     margin: float = 0.003,
     snap: float = 0.08,
+    strand: float = 0.15,
 ) -> tuple[np.ndarray, np.ndarray]:
     """The mesh with the ragged lower edge of each garment made level.
 
@@ -639,7 +642,6 @@ def trim_hem(
     corners = positions[faces]
     centre_of_face = corners.mean(axis=1)
     keep = np.ones(len(faces), dtype=bool)
-    joined = _piece_of(faces, len(positions))
     curves = []
     for loop in hems:
         points = positions[loop]
@@ -659,7 +661,7 @@ def trim_hem(
         along = np.linalg.norm(centre_of_face[:, [0, 2]] - middle, axis=1)
         wanted = np.interp(there, theta, level, period=2 * np.pi)
         round_hem = np.interp(there, theta, reach, period=2 * np.pi)
-        belongs = joined[faces[:, 0]] == joined[loop[0]]  # a foot or a leg inside the skirt is another piece
+        belongs = _near_loop(positions, faces, loop, strand)  # strands hang from the hem; feet and legs are further off
         keep &= ~((centre_of_face[:, 1] < wanted - margin) & (along > 0.7 * round_hem) & belongs)
     trimmed = faces[keep]
     for loop in _hem_loops(positions, trimmed, minimum):
@@ -674,14 +676,17 @@ def trim_hem(
     return compact(positions, trimmed)
 
 
-def _piece_of(faces: np.ndarray, count: int) -> np.ndarray:
-    """The connected piece (by shared vertices) each of ``count`` vertices is in."""
+def _near_loop(positions: np.ndarray, faces: np.ndarray, loop: list[int], reach: float) -> np.ndarray:
+    """A mask over ``faces``: True where the face is within ``reach`` of the vertices of ``loop`` along the surface."""
     from scipy.sparse import coo_matrix
-    from scipy.sparse.csgraph import connected_components
+    from scipy.sparse.csgraph import dijkstra
 
-    pairs = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]]])
-    graph = coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(count, count))
-    return connected_components(graph, directed=False)[1]
+    n = len(positions)
+    pairs = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+    length = np.linalg.norm(positions[pairs[:, 0]] - positions[pairs[:, 1]], axis=1)
+    graph = coo_matrix((length, (pairs[:, 0], pairs[:, 1])), shape=(n, n)).tocsr()
+    distance = dijkstra(graph, directed=False, indices=np.array(loop), min_only=True, limit=reach)
+    return distance[faces].mean(axis=1) <= reach
 
 
 def _hem_loops(positions: np.ndarray, faces: np.ndarray, minimum: float) -> list[list[int]]:
