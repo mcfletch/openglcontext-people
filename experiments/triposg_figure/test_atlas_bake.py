@@ -168,55 +168,129 @@ class TestFlanks:
 
 
 class TestFaceViews:
-    def test_a_face_view_takes_over_inside_the_head_region_only(self, viewer):
+    """The source map says which texels a face view painted (code 4)."""
+
+    def scene(self, viewer, face_labels_of, face_colour, head, rotation_name='face_front'):
         positions, faces = ball()
-        face_labels = np.ones(len(faces), np.uint8)
+        centre = positions[faces].mean(axis=1)
+        face_labels = face_labels_of(centre)
         new_positions, new_faces, uv = bake.unwrap(positions, faces, face_labels, resolution=128)
-        red = np.zeros((SIZE, SIZE, 3), np.uint8)
-        red[:] = (220, 30, 30)
-        green = red.copy()
-        green[:] = (30, 200, 30)
+        primary = np.zeros((SIZE, SIZE, 3), np.uint8)
+        primary[:] = (220, 30, 30)
+        face = primary.copy()
+        face[:] = face_colour
         mask = disc()
         cameras = {name: labels.fit_front_camera(positions @ bake.ROTATIONS[name].T, faces, mask, viewer) for name in ('front', 'back')}
-        cameras['face_front'] = cameras['front']
-        rotations = {**bake.ROTATIONS, 'face_front': np.eye(3)}
-        photos = {'front': red, 'back': red, 'face_front': green}
-        masks = dict.fromkeys(photos, mask)
-        texture = bake.bake(
-            new_positions, new_faces, uv, photos, cameras, viewer, 128, masks=masks, face_labels=face_labels,
-            rotations=rotations, head=(np.array([0.0, 0.3, 0.52]), 0.25),
+        cameras[rotation_name] = cameras['front']
+        photos = {'front': primary, 'back': primary, rotation_name: face}
+        sources = np.zeros((128, 128), np.uint8)
+        bake.bake(
+            new_positions, new_faces, uv, photos, cameras, viewer, 128, masks=dict.fromkeys(photos, mask), face_labels=face_labels,
+            rotations={**bake.ROTATIONS, rotation_name: np.eye(3)}, head=head, sources=sources,
         )  # fmt: skip
-        centre = new_positions[new_faces].mean(axis=1)
         pixel = (uv[new_faces].mean(axis=1) * 127).astype(int)
-        colours = texture[pixel[:, 1], pixel[:, 0]].astype(int)
+        return new_positions[new_faces].mean(axis=1), face_labels, sources[pixel[:, 1], pixel[:, 0]]
+
+    def test_a_face_view_takes_over_inside_the_head_region_only(self, viewer):
+        centre, _, painted_by = self.scene(
+            viewer, lambda c: np.ones(len(c), np.uint8), (220, 30, 30), (np.array([0.0, 0.3, 0.52]), 0.25)
+        )
         inside = (centre[:, 2] > 0.4) & (np.linalg.norm(centre - [0.0, 0.3, 0.52], axis=1) < 0.2)
         outside = (centre[:, 2] > 0.4) & (np.linalg.norm(centre - [0.0, 0.3, 0.52], axis=1) > 0.45)
         assert inside.sum() > 5 and outside.sum() > 20
-        assert (colours[inside, 1] > colours[inside, 0]).mean() > 0.9  # green, the face view
-        assert (colours[outside, 0] > colours[outside, 1]).mean() > 0.95  # red, the front photograph
+        assert (painted_by[inside] == 4).mean() > 0.9
+        assert (painted_by[outside] == 4).sum() == 0
 
     def test_a_face_view_does_not_paint_what_is_not_the_head(self, viewer):
-        positions, faces = ball()
-        centre_of_face = positions[faces].mean(axis=1)
-        face_labels = np.where(centre_of_face[:, 1] > 0.15, 11, 4).astype(np.uint8)  # a head above, clothes below
-        new_positions, new_faces, uv = bake.unwrap(positions, faces, face_labels, resolution=128)
-        red = np.zeros((SIZE, SIZE, 3), np.uint8)
-        red[:] = (220, 30, 30)
-        green = red.copy()
-        green[:] = (30, 200, 30)
-        mask = disc()
-        cameras = {name: labels.fit_front_camera(positions @ bake.ROTATIONS[name].T, faces, mask, viewer) for name in ('front', 'back')}
-        cameras['face_front'] = cameras['front']
-        photos = {'front': red, 'back': red, 'face_front': green}
-        texture = bake.bake(
-            new_positions, new_faces, uv, photos, cameras, viewer, 128, masks=dict.fromkeys(photos, mask), face_labels=face_labels,
-            rotations={**bake.ROTATIONS, 'face_front': np.eye(3)}, head=(np.array([0.0, 0.2, 0.52]), 0.6),
-        )  # fmt: skip
-        centre = new_positions[new_faces].mean(axis=1)
-        pixel = (uv[new_faces].mean(axis=1) * 127).astype(int)
-        colours = texture[pixel[:, 1], pixel[:, 0]].astype(int)
+        centre, face_labels, painted_by = self.scene(
+            viewer, lambda c: np.where(c[:, 1] > 0.15, 11, 4).astype(np.uint8), (220, 30, 30), (np.array([0.0, 0.2, 0.52]), 0.6)
+        )
         head = (centre[:, 2] > 0.4) & (face_labels == 11) & (centre[:, 1] > 0.3)
         clothes = (centre[:, 2] > 0.4) & (face_labels == 4) & (centre[:, 1] < 0.0)
         assert head.sum() > 5 and clothes.sum() > 5
-        assert (colours[head, 1] > colours[head, 0]).mean() > 0.9
-        assert (colours[clothes, 0] > colours[clothes, 1]).mean() > 0.95  # inside the head's sphere, but clothes
+        assert (painted_by[head] == 4).mean() > 0.9
+        assert (painted_by[clothes] == 4).sum() == 0  # inside the head's sphere, but clothes
+
+    def test_a_face_view_colour_outside_the_labels_palette_is_not_painted(self, viewer):
+        centre, _, painted_by = self.scene(
+            viewer, lambda c: np.full(len(c), 11, np.uint8), (20, 20, 20), (np.array([0.0, 0.0, 0.6]), 0.5)
+        )  # a hair strand across a cheek
+        front = centre[:, 2] > 0.4
+        assert (painted_by[front] == 4).sum() == 0
+
+
+class TestSurfaceMaps:
+    def test_each_label_gets_its_roughness_in_the_green_channel_and_no_metal(self):
+        positions, faces = ball()
+        centre = positions[faces].mean(axis=1)
+        face_labels = np.where(centre[:, 1] > 0, 11, 4).astype(np.uint8)  # a face above, a shirt below
+        new_positions, new_faces, uv = bake.unwrap(positions, faces, face_labels, resolution=128)
+        maps = bake.roughness_atlas(new_faces, uv, face_labels, 128)
+        assert maps.shape == (128, 128, 3) and maps.dtype == np.uint8
+        pixel = (uv[new_faces].mean(axis=1) * 127).astype(int)
+        values = maps[pixel[:, 1], pixel[:, 0]]
+        top, bottom = face_labels == 11, face_labels == 4
+        assert abs(values[top, 1].mean() / 255 - bake.ROUGHNESS[11]) < 0.02
+        assert abs(values[bottom, 1].mean() / 255 - bake.ROUGHNESS[4]) < 0.02
+        assert values[:, 2].max() == 0  # metallic
+        assert bake.ROUGHNESS[11] < bake.ROUGHNESS[4]  # skin shines more than cloth
+
+
+class TestNormals:
+    def test_smooth_normals_follow_the_sphere_and_agree_across_split_vertices(self):
+        positions, faces = ball()
+        face_labels = (np.arange(len(faces)) % 2).astype(np.uint8)  # split every vertex between two labels
+        new_positions, new_faces, uv = bake.unwrap(positions, faces, face_labels, resolution=128)
+        assert len(new_positions) > len(positions)
+        normals = bake.smooth_normals(new_positions, new_faces)
+        radial = new_positions / np.linalg.norm(new_positions, axis=1, keepdims=True)
+        assert (np.einsum('ij,ij->i', normals, radial) > 0.98).all()
+        assert np.allclose(np.linalg.norm(normals, axis=1), 1.0)
+
+
+class TestHeadViewsOnRealisticLabels:
+    """SegFormer calls parts of a face an arm or a leg, and a face view must still paint them; and it must not paint what the front shows is skin."""
+
+    def run(self, viewer, face_labels_of, primary_of, face_colour):
+        positions, faces = ball()
+        centre = positions[faces].mean(axis=1)
+        face_labels = face_labels_of(centre)
+        new_positions, new_faces, uv = bake.unwrap(positions, faces, face_labels, resolution=128)
+        rows = np.arange(SIZE)[:, None] * np.ones((1, SIZE))
+        primary = primary_of(rows)
+        face = np.zeros((SIZE, SIZE, 3), np.uint8)
+        face[:] = face_colour
+        mask = disc()
+        cameras = {name: labels.fit_front_camera(positions @ bake.ROTATIONS[name].T, faces, mask, viewer) for name in ('front', 'back')}
+        cameras['face_front'] = cameras['front']
+        photos = {'front': primary, 'back': primary, 'face_front': face}
+        sources = np.zeros((128, 128), np.uint8)
+        bake.bake(
+            new_positions, new_faces, uv, photos, cameras, viewer, 128, masks=dict.fromkeys(photos, mask), face_labels=face_labels,
+            rotations={**bake.ROTATIONS, 'face_front': np.eye(3)}, head=(np.array([0.0, 0.0, 0.6]), 0.9), sources=sources,
+        )  # fmt: skip
+        pixel = (uv[new_faces].mean(axis=1) * 127).astype(int)
+        return new_positions[new_faces].mean(axis=1), face_labels, sources[pixel[:, 1], pixel[:, 0]]
+
+    def test_a_part_of_the_face_labelled_an_arm_is_still_painted_by_the_head_views(self, viewer):
+        centre, face_labels, painted_by = self.run(
+            viewer,
+            lambda c: np.where(c[:, 0] > 0, 14, 11).astype(np.uint8),  # half the face is called a left arm
+            lambda rows: np.full((SIZE, SIZE, 3), (220, 30, 30), np.uint8),
+            (220, 30, 30),
+        )
+        front = centre[:, 2] > 0.4
+        assert (painted_by[front & (face_labels == 14)] == 4).mean() > 0.9
+        assert (painted_by[front & (face_labels == 11)] == 4).mean() > 0.9
+
+    def test_a_head_view_colour_far_from_what_the_front_photograph_shows_there_is_refused(self, viewer):
+        def primary_of(rows):
+            half = np.where((rows < SIZE / 2)[..., None], np.array([200, 160, 130]), np.array([30, 25, 25]))
+            return half.astype(np.uint8)  # skin above, dark hair below, so the label's palette admits both
+
+        centre, _, painted_by = self.run(viewer, lambda c: np.full(len(c), 11, np.uint8), primary_of, (30, 25, 25))  # a dark view
+        front = centre[:, 2] > 0.4
+        upper, lower = front & (centre[:, 1] > 0.15), front & (centre[:, 1] < -0.15)
+        assert upper.sum() > 10 and lower.sum() > 10
+        assert (painted_by[upper] == 4).sum() == 0  # dark over skin: refused
+        assert (painted_by[lower] == 4).mean() > 0.9  # dark over dark: kept

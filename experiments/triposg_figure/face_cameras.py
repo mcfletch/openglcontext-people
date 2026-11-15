@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
-__all__ = ['camera_from_pixels', 'residual']
+__all__ = ['camera_from_pixels', 'plausible', 'residual']
 
 
 def camera_from_pixels(points: np.ndarray, pixels: np.ndarray, size: int, iterations: int = 8) -> tuple[np.ndarray, float, np.ndarray]:
@@ -38,6 +38,16 @@ def camera_from_pixels(points: np.ndarray, pixels: np.ndarray, size: int, iterat
     rotation = np.stack([x_axis, y_axis, np.cross(x_axis, y_axis)])
     centre = np.array([(size / 2.0 - shift[0]) / scale, (shift[1] - size / 2.0) / scale])
     return rotation, scale, centre
+
+
+def plausible(view: str, yaw: float) -> bool:
+    """Whether a head picture asked for as ``view`` ('restore', 'left' or 'right') is turned that way: within 15 degrees of facing the camera, or 25 to 70
+    degrees to the left (positive yaw) or right (negative)."""
+    if view == 'restore':
+        return abs(yaw) < 15.0
+    if view == 'left':
+        return 25.0 < yaw < 70.0
+    return -70.0 < yaw < -25.0
 
 
 def residual(points: np.ndarray, pixels: np.ndarray, rotation: np.ndarray, scale: float, centre: np.ndarray, size: int) -> float:
@@ -99,10 +109,11 @@ def fit_face_cameras(name: str, limit: float = 30.0) -> dict:
         pixels = np.array(landmarks, float)[:468, :2] * (front.size / 1024.0)
         rotation, scale, centre = camera_from_pixels(lifted[on_mesh], pixels[on_mesh], front.size)
         error = residual(lifted[on_mesh], pixels[on_mesh], rotation, scale, centre, front.size)
+        yaw = float(np.degrees(np.arctan2(rotation[2][0], rotation[2][2])))
         out[view] = {
-            'usable': bool(error < limit),
+            'usable': bool(error < limit and plausible(view, yaw)),
             'residual': error,
-            'yaw': float(np.degrees(np.arctan2(rotation[2][0], rotation[2][2]))),
+            'yaw': yaw,
             'rotation': rotation.tolist(),
             'scale': scale,
             'centre': centre.tolist(),

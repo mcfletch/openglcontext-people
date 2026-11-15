@@ -455,7 +455,7 @@ def importance(positions: np.ndarray, faces: np.ndarray) -> np.ndarray:
     section = positions[used][np.abs(share[used] - 0.25) < 0.01]
     skirt = len(section) > 0 and np.ptp(section[:, 0]) > 0.25 * (high - low) and _one_piece(section[:, [0, 2]])
     weight[(share > 0.06) & (share < 0.55)] = 0.2 if skirt else 0.6
-    weight[share > 0.86] = 3.0
+    weight[share > 0.86] = 12.0
     ends = limb_ends(positions, faces)
     if skirt:
         ends &= share > 0.4  # the fringe of a hem is thin too

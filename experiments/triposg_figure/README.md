@@ -73,3 +73,12 @@ The head has its own pictures. `face_views.py` crops the head and asks the image
 (scratch environment) finds MediaPipe face landmarks and head masks in them; `face_cameras.py` lifts the original crop's landmarks onto the
 mesh (MediaPipe's own face shape for depth, put on the surface) and fits an orthographic camera to each generated picture (residual 1 to 5 px
 of 832 on the sample). `apply_bake.py` then bakes them over the head labels at six times the weight of the photographs.
+
+## Measuring and materials
+
+`evaluate_bake.py NAME ...` textures the mesh with its atlas, sees it through the front and back cameras and compares it with the photographs in Lab
+(mean about 1, under 3 per cent of pixels over 15 on five corpus figures). `atlas_bake.roughness_atlas` writes a metallic-roughness picture from
+the labels (skin 0.5 to 0.55, hair 0.55, cloth 0.85, leather and shoes 0.6) beside `atlas.png`. View weights use smooth vertex normals, not each
+triangle's, so a view's share does not jump at a triangle edge. The head gets twelve times the decimator's weight of a body triangle.
+
+Tried and dropped: rejecting colours that are outliers of their label's palette. Eyes, brows and lips are outliers of a face label, and went.

@@ -57,3 +57,13 @@ class TestAffine:
         found = face_cameras.camera_from_pixels(points, pixels, size=1024)
         residual = face_cameras.residual(points, pixels, *found, size=1024)
         assert 0.5 < residual < 2.0
+
+
+class TestPlausible:
+    @pytest.mark.parametrize(
+        ('view', 'yaw', 'expected'),
+        [('restore', 3.0, True), ('restore', 25.0, False), ('left', 44.0, True), ('left', -28.0, False), ('left', 15.0, False),
+         ('right', -48.0, True), ('right', 40.0, False), ('right', -85.0, False)],
+    )  # fmt: skip
+    def test_a_view_must_be_turned_the_way_it_was_asked_for(self, view, yaw, expected):
+        assert face_cameras.plausible(view, yaw) is expected

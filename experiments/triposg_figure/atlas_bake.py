@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import numpy as np
 
-__all__ = ['ROTATIONS', 'bake', 'rasterise', 'unwrap']
+__all__ = ['ROTATIONS', 'ROUGHNESS', 'bake', 'rasterise', 'roughness_atlas', 'smooth_normals', 'unwrap']
 
 FACING = 0.2  # a surface turned more than about 78 degrees from the view, seen nearly edge on, is left to another view
 MARGIN = 4  # pixels inside the person's mask that a view does not paint from, where the photograph blends with its backdrop
@@ -26,7 +26,15 @@ ROTATIONS = {
 SIDES = ('side', 'side2')
 PRIMARY = ('front', 'back')
 MIN_MASS = 0.01  # the weight below which a texel counts as bare
-HEAD_LABELS = (1, 2, 3, 11)  # hat, hair, sunglasses and face: what the head pictures are aligned to; the shoulders in them are not
+PALETTE_FACE = 3.0  # standard deviations of the label's colours a face view's colour may lie from their mean
+PALETTE_SIDE = 2.2  # the same for a side view, which is generated and adds hair and detail the photograph does not have
+# perceptual roughness by SegFormer class: skin and hair are smoother than cloth, leather and shoes between them
+ROUGHNESS = {
+    0: 0.8, 1: 0.8, 2: 0.55, 3: 0.2, 4: 0.85, 5: 0.85, 6: 0.85, 7: 0.85, 8: 0.6, 9: 0.6, 10: 0.6, 11: 0.5,
+    12: 0.55, 13: 0.55, 14: 0.55, 15: 0.55, 16: 0.7, 17: 0.9,
+}  # fmt: skip
+NOT_HEAD = (4, 5, 6, 7, 8, 16)  # clothes, a belt and a bag: the head pictures show shoulders too, and they are not aligned to them
+PRIMARY_GATE = 30.0  # the Lab difference from the front and back photographs' colour at a texel beyond which a face view's colour is refused
 FACE_GAIN = 6.0  # how much more a face view weighs than a primary one: it is sharper, and the head is what is looked at
 SIDE_FADE = 0.3  # a side view paints fully where the front and back weigh nothing, and not at all where they weigh this much
 
@@ -76,6 +84,23 @@ def rasterise(uv: np.ndarray, faces: np.ndarray, size: int) -> tuple[np.ndarray,
         found[rows[inside], columns[inside]] = f
         weights[rows[inside], columns[inside]] = np.stack([w0[inside], w1[inside], w2[inside]], axis=1)
     return found, weights
+
+
+def smooth_normals(positions: np.ndarray, faces: np.ndarray) -> np.ndarray:
+    """A unit normal for each vertex (V, 3): the area-weighted average of the faces round every vertex at its position.
+
+    Vertices split for a chart or a label have the same position and so the same normal, and a view's weight does not jump where a
+    chart ends.
+    """
+    _, inverse = np.unique(np.round(positions, 7), axis=0, return_inverse=True)
+    inverse = inverse.reshape(-1)
+    triangle = positions[faces]
+    area_normal = np.cross(triangle[:, 1] - triangle[:, 0], triangle[:, 2] - triangle[:, 0])
+    total = np.zeros((inverse.max() + 1, 3))
+    for corner in range(3):
+        np.add.at(total, inverse[faces[:, corner]], area_normal)
+    total /= np.maximum(np.linalg.norm(total, axis=1, keepdims=True), 1e-12)
+    return total[inverse]
 
 
 def _lab(rgb: np.ndarray) -> np.ndarray:
@@ -221,8 +246,8 @@ def bake(
     what its depth test sees.  The side view (a generated picture that adds detail the photograph lacks) then paints the texels they left
     bare, where its colour lies within three standard deviations of the colours the front and back gave that label (``face_labels``, one per face).
     A texel still bare takes the colour of the nearest painted texel of its label in 3D, and the margin round the charts that of the nearest in the atlas.
-    Views named ``face_...`` (a sharper picture of the head, and turned ones) take their rotation from ``rotations`` and paint only the head labels
-    (``HEAD_LABELS``) within ``head``, a centre and a radius: full weight inside the radius and none beyond one and four tenths of it, at ``FACE_GAIN`` times the weight a primary view
+    Views named ``face_...`` (a sharper picture of the head, and turned ones) take their rotation from ``rotations`` and paint every label but
+    clothes (``NOT_HEAD``) within ``head``, a centre and a radius: full weight inside the radius and none beyond one and four tenths of it, at ``FACE_GAIN`` times the weight a primary view
     has, so they take the head over from the front and back photographs where they see it.  They are matched to the primary views in exposure first.
     ``stats``, if given, receives the number of texels each stage painted (``primary``, ``side``, ``filled``); ``sources``, a (size, size) uint8
     array, receives 0 outside the charts and 1, 2 or 3 for a texel the front or back, the side view or the fill gave its colour.
@@ -233,8 +258,8 @@ def bake(
     covered = found >= 0
     face = found[covered]
     points = np.einsum('nk,nkc->nc', bary[covered], positions[faces[face]])
-    triangle = positions[faces]
-    normals = np.cross(triangle[:, 1] - triangle[:, 0], triangle[:, 2] - triangle[:, 0])
+    vertex_normals = smooth_normals(positions, faces)
+    normals = np.einsum('nk,nkc->nc', bary[covered], vertex_normals[faces[face]])
     normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
     groups = np.zeros(len(points), dtype=np.int64) if face_labels is None else face_labels[face].astype(np.int64)
     tolerance = 0.01 * float(np.ptp(positions[:, 1]))
@@ -247,7 +272,7 @@ def bake(
         rotation = views[name]
         viewer.upload((positions @ rotation.T).astype(np.float32), faces.astype(np.uint32))
         inner = None if masks is None else ndimage.binary_erosion(masks[name], iterations=MARGIN)
-        return _seen_colours(points @ rotation.T, normals[face] @ rotation.T, photos[name], cameras[name], viewer, tolerance, inner)
+        return _seen_colours(points @ rotation.T, normals @ rotation.T, photos[name], cameras[name], viewer, tolerance, inner)
 
     for name in PRIMARY:
         if name in photos:
@@ -261,14 +286,20 @@ def bake(
     primary_colour = total / np.maximum(mass, 1e-12)[:, None]
     if head is not None:
         distance = np.linalg.norm(points - head[0], axis=1)
-        region = np.clip(1.0 - (distance - head[1]) / (0.4 * head[1]), 0.0, 1.0) * np.isin(groups, HEAD_LABELS)
+        region = np.clip(1.0 - (distance - head[1]) / (0.4 * head[1]), 0.0, 1.0) * ~np.isin(groups, NOT_HEAD)
         for name in photos:
             if not name.startswith('face_'):
                 continue
             colour, weight = seen_from(name)
             sees = weight > 0
-            colour = _matched(colour, groups, primary_colour, painted & sees, sees)
+            # one exposure offset for the whole head: SegFormer calls parts of a face an arm or a leg, and an offset per label would step at their borders
+            colour = _matched(colour, np.zeros_like(groups), primary_colour, painted & sees, sees)
             weight = weight * region * FACE_GAIN
+            if painted.any():  # a strand of hair across a cheek, or skin on hair, is a misalignment and not a colour of that part
+                weight[weight > 0] *= _consistent(colour[weight > 0], groups[weight > 0], primary_colour[painted], groups[painted], PALETTE_FACE)
+                both = painted & (weight > 0)
+                far = np.linalg.norm(_lab(colour[both]) - _lab(primary_colour[both]), axis=1) > PRIMARY_GATE
+                weight[np.nonzero(both)[0][far]] = 0.0
             total += colour * weight[:, None]
             mass += weight
             origin[weight > MIN_MASS] = 4
@@ -288,7 +319,7 @@ def bake(
             if not candidate.any():
                 continue
             use = candidate.copy()
-            use[candidate] = _consistent(colour[candidate], groups[candidate], known, groups[by_primary])
+            use[candidate] = _consistent(colour[candidate], groups[candidate], known, groups[by_primary], PALETTE_SIDE)
             total[use] += colour[use] * weight[use][:, None]
             mass[use] += weight[use]
             fresh = use & ~by_primary & ~(origin == 2)
@@ -310,3 +341,25 @@ def bake(
         _, (rows, columns) = ndimage.distance_transform_edt(~covered, return_indices=True)
         texture = texture[rows, columns]
     return np.clip(texture, 0, 255).astype(np.uint8)
+
+
+def roughness_atlas(faces: np.ndarray, uv: np.ndarray, face_labels: np.ndarray, size: int) -> np.ndarray:
+    """A glTF metallic-roughness picture, (size, size, 3) uint8: roughness in green and no metal in blue, by each texel's face's label.
+
+    The margin round the charts takes the label of the nearest chart texel, as the colour atlas does.
+    """
+    from scipy import ndimage
+
+    found, _ = rasterise(uv, faces, size)
+    covered = found >= 0
+    label = np.zeros((size, size), dtype=np.int64)
+    label[covered] = face_labels[found[covered]]
+    if not covered.all():
+        _, (rows, columns) = ndimage.distance_transform_edt(~covered, return_indices=True)
+        label = label[rows, columns]
+    table = np.zeros(256)
+    for key, value in ROUGHNESS.items():
+        table[key] = value
+    out = np.zeros((size, size, 3), dtype=np.uint8)
+    out[..., 1] = np.clip(table[label] * 255.0, 0, 255).astype(np.uint8)
+    return out

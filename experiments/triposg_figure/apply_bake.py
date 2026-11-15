@@ -75,10 +75,15 @@ def texture_figure(name: str) -> None:
         rotations=rotations, head=head_region(positions, faces, face_labels),
     )  # fmt: skip
     Image.fromarray(texture).save(work / 'atlas.png')
+    surface = atlas_bake.roughness_atlas(new_faces, uv, face_labels, SIZE)
+    Image.fromarray(surface).save(work / 'roughness.png')
     gltf_uv = np.stack([uv[:, 0], 1.0 - uv[:, 1]], axis=1)  # glTF's v runs down the picture
-    # glTF's metallic factor defaults to 1, which renders a photograph's colours as dark metal
+    # glTF's metallic factor defaults to 1, which renders a photograph's colours as dark metal; the factors are 1 so the maps give the values
     material = trimesh.visual.material.PBRMaterial(
-        baseColorTexture=Image.fromarray(texture), metallicFactor=0.0, roughnessFactor=0.85
+        baseColorTexture=Image.fromarray(texture),
+        metallicRoughnessTexture=Image.fromarray(surface),
+        metallicFactor=1.0,
+        roughnessFactor=1.0,
     )
     visual = trimesh.visual.TextureVisuals(uv=gltf_uv, material=material)
     trimesh.Trimesh(new_positions, new_faces, visual=visual, process=False).export(work / 'textured.glb')
