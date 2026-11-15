@@ -122,8 +122,31 @@ The engine draws N copies of one skinned character as a single instanced draw wi
 - Decimation protects the joints. `importance` gains a weight for vertices within 6 cm of an elbow, knee, shoulder, hip or wrist, so those regions keep the loops that bend. The weights are `opengl_decimate`'s `vertex_weight`, as for hands.
 - Levels of detail come from one recorded collapse sequence (`collapse_sequence`), cut at 12 000, 3 000 and 1 000 faces. UVs travel with the surviving corners, with `lock_seams` on so no chart borrows from its neighbour, so every level reads the same atlas. Each level is its own file beside the first (`NAME.glb`, `NAME_lod1.glb`) with the same skeleton, which is how the engine's `LOD` node and `twig-bb` already load figures.
 - Budget: the engine's measured figure is about 4 000 vertices. A 12 000 face figure has about 7 800 vertices, twice that, so crowds of over 200 close figures use the 3 000 face level, and the 12 000 face level is for individuals.
-- Rest pose: the generated mesh stands as the photograph posed it (the dancer's arms are lower than a T pose). Two ways to handle it: bind in the photographed pose and retarget clips as offsets from that pose, or pose the mesh back to a standard A pose with the skin weights before baking. Retargeting from a bind pose is cheaper and leaves the cloth alone. The people plan lists per-figure rest-pose variation in `Crowd` as unmeasured, so it is the second item to read in `character/`.
-- Hands: the generator fuses fingers, so a hand binds to the wrist and one flex joint per hand. Individual finger bones would deform a fused surface into a smear.
+
+## A pose, skeleton and hands
+
+Decided: every figure is posed back to the standard A pose and normalised there, and the hands are rebuilt with finger topology so they can grip. The generated mesh keeps the photographed pose and fused fingers, so both need work between the cleanup and the texturing. The MakeHuman body that `opengl_people` already rigs (`rigging.Rig`: the game-engine skeleton under VRM bone names, finger bones, skin weights, `Pose.skin`) is the donor for the skeleton, the pose and the hands.
+
+### Fit the skeleton in the photographed pose
+
+1. MediaPipe pose landmarks (33) and hand landmarks (21 per hand) on the front photograph give 2D joints. The pose model file is in the scratch directories and the hand model downloads from the MediaPipe model store.
+2. Each landmark is lifted into 3D with the fitted front camera. A ray through the pixel enters and leaves the mesh. The joint sits at the midpoint of the chord for the shoulders, elbows, wrists, hips, knees and ankles, since a limb standing across the view has its axis halfway through.
+3. A MakeHuman body scaled to the mesh's height is posed to those joints by inverse kinematics down each chain, then refined so the body's surface stays inside the mesh and near the limb centre lines. The photo_figure `bodyfit.py` does the equivalent against silhouettes; here the target is the mesh, which is easier.
+
+### Weights and unposing
+
+4. Skin weights for the mesh come from the posed body: each mesh vertex takes the weights of the nearest body surface point (`tailoring.bind_points`), smoothed and cut to 4 influences. Cloth far from the body (a skirt, a coat) takes weights from the hips and thighs by distance, falling off down the garment.
+5. Inverse linear blend skinning takes the mesh to the A pose: each vertex is multiplied by the inverse of its blended bone matrix. Shoulders and armpits collapse a little under this, so a Laplacian pass smooths the vertices of the joint regions after unposing, and the result is checked in `oglc-view` with the arms raised and lowered by the engine's clips.
+6. Normalise: scale to the character's height (from its attributes, 1.7 m where unknown), feet on y = 0, the body's centre on the origin, facing +z. The skeleton is the body's A-pose rest skeleton, the same for every figure, so clips and crowds treat all figures alike.
+
+### Hands
+
+7. The wrist cut is where the skin begins: the cuff edge from the segmentation labels, or the narrowest ring of the forearm just before the hand widens (the limb-end detection already finds the hand region). The generated hand beyond the cut is removed.
+8. The MakeHuman hand and wrist, with its finger bones and weights, is scaled to the width of the cut ring and oriented along the forearm axis with its palm facing the way the generated palm did. A band of triangles lofts from the wrist ring of the donor hand to the cut ring, so the surface is one watertight mesh.
+9. The donor hand takes its colour from the figure's skin (face and neck labels), or from the glove label when gloves are worn. Its UV charts pack into the same atlas.
+10. Check: a fist clip and a two-handed sword grip from `clips` render in `oglc-view` without fingers passing through the palm or the sleeve.
+
+Feet use the same swap if the generated feet need it. They are left alone until the hands work.
 
 ## Where the code goes
 
@@ -144,6 +167,7 @@ Geometry is about 57 s on the GPU now (the sweep targets about 25 s). Back and s
 
 ## Order of work
 
+0. Fit the skeleton and pose back to the A pose, then swap the hands (the section above), on dancer, baker and archer first. This comes before texturing, since the atlas is made on the A-pose mesh.
 1. Segmentation endpoint with MediaPipe plus the vision-language list, SAM 2 masks. Output: label images for the 18 corpus characters, checked by eye on contact sheets.
 2. Label transfer and the re-projection check on dancer and baker.
 3. Atlas with baked cloth, base colour and packed roughness and normal maps. Judge in `oglc-view`.
@@ -156,5 +180,3 @@ Geometry is about 57 s on the GPU now (the sweep targets about 25 s). Back and s
 - Segmentation stack: SAM 2 with a detector and the vision-language names (general, three models), or SegFormer clothes (one model, fixed classes).
 - Face: generate head turns (identity may drift) or mirror the front view (cheaper, symmetric).
 - Cloth colour: flat dye tint on the weave (consistent, no baked shading) or photo colour (keeps prints and shading).
-- Rest pose: bind in the photographed pose and retarget as offsets (default), or pose back to an A pose before baking.
-- Hands: wrist plus one flex joint (default), or full finger bones.
