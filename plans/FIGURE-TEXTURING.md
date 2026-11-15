@@ -19,7 +19,7 @@ The mesh already matches the photograph's silhouette (overlap 0.88 to 0.91 on da
 | Hair | `opengl_people/hair.py` | Strand-card atlas, braid rope pattern |
 | Attribute reader | `clothes_reduce/attributes.py` (vision-language model on the Ollama host) | Gender, age, hair style and colour, build |
 
-New work is the segmentation by garment type, the transfer of labels to the mesh, the atlas split by material, and the face and hair texture.
+New work is the segmentation by garment type, the transfer of labels to the mesh, the atlas baked from labelled charts, and the face and hair texture.
 
 ## Stages
 
@@ -72,9 +72,9 @@ Each chart is filled by sampling the region's tiling texture at a fixed density 
 
 A weave finer than 1 mm cannot show at this density. Linen and cotton read as fine grain, and canvas, knit and leather show their pattern. Camera distances in a game are usually over 0.5 m, where the finer weave is under a pixel.
 
-Memory is the cost. Three maps at 2048 are about 50 MB uncompressed with mips and about 6 MB as KTX 2 with Basis Universal (`opengl_basisu` reads these). A crowd of 100 distinct figures holds 600 MB compressed. The alternative that shares memory is one primitive per material, each with a small shared tiling texture and `KHR_texture_transform` for scale. It costs 4 to 8 draw calls per figure, and the shared textures stay resident once for the whole crowd. A render pass that takes a tile index per vertex and tiles inside an atlas with `textureGrad` avoids both costs, but it is an engine extension that other glTF viewers would not read.
+Memory is the cost. Three maps at 2048 are about 50 MB uncompressed with mips and about 6 MB as KTX 2 with Basis Universal (`opengl_basisu` reads these). Instances of one character share the atlas, so a crowd of 100 copies of 5 characters holds 30 MB compressed. One primitive per material, each with a shared tiling texture, would cost 4 to 8 draw calls per character and break instanced batching, so it is not used.
 
-Default: the single atlas. The per-material option stays available for crowds.
+Decided: the single atlas. Crowds are mostly N instances of one character, which share one atlas, so the per-material option has no use and is dropped.
 
 ### 5. Cloth and leather
 
@@ -112,6 +112,19 @@ The style tag decides the treatment. Pulled-back hair is a smooth sheet with str
 - glTF, one primitive per material, plus `labels.json` listing every region (`class`, `material`, `dye`, `area`, `confidence`).
 - The labels are available downstream: cloth regions can drive secondary motion, hair regions can take the hair simulation, and skin regions weight to the body skeleton.
 
+## Rig, instancing and levels of detail
+
+The engine draws N copies of one skinned character as a single instanced draw with a joint palette per instance (`passes/instancing.py`, `_skinning_inc.glsl`). The measured cost is 124 fps for 250 figures of 57 bones and about 4 000 vertices. The output therefore has to load as a `CharacterModel` and batch.
+
+- One skinned primitive and one material per level, so all instances of a character share one draw, one atlas and one skeleton. Variation between instances is the instance tint through `aInstanceMaterial` (`pbr.vert`, location 10), not more textures. A tint should reach cloth and leave skin alone, so each vertex carries a tint weight in `COLOR_0` taken from its label (cloth 1, skin and eyes 0, hair a set value). Whether the shader multiplies the instance tint by `COLOR_0` is read from `pbr.vert` in the first milestone; if it does not, the engine gets that change.
+- The skeleton is the VRML-compatible VRM skeleton `opengl_people.rigging` already writes, up to 4 influences per vertex (`JOINTS_0`, `WEIGHTS_0`), so the existing clips retarget.
+- Skin weights are solved on the final mesh. The rig is fitted to the cleaned mesh first and heat-diffusion weights are computed on the decimated mesh, which has 12 000 faces and solves in seconds. Weights are not carried through decimation: carried joint indices cannot be blended, and a merged vertex would keep one end's weights.
+- Decimation protects the joints. `importance` gains a weight for vertices within 6 cm of an elbow, knee, shoulder, hip or wrist, so those regions keep the loops that bend. The weights are `opengl_decimate`'s `vertex_weight`, as for hands.
+- Levels of detail come from one recorded collapse sequence (`collapse_sequence`), cut at 12 000, 3 000 and 1 000 faces. UVs travel with the surviving corners, with `lock_seams` on so no chart borrows from its neighbour, so every level reads the same atlas. Each level is its own file beside the first (`NAME.glb`, `NAME_lod1.glb`) with the same skeleton, which is how the engine's `LOD` node and `twig-bb` already load figures.
+- Budget: the engine's measured figure is about 4 000 vertices. A 12 000 face figure has about 7 800 vertices, twice that, so crowds of over 200 close figures use the 3 000 face level, and the 12 000 face level is for individuals.
+- Rest pose: the generated mesh stands as the photograph posed it (the dancer's arms are lower than a T pose). Two ways to handle it: bind in the photographed pose and retarget clips as offsets from that pose, or pose the mesh back to a standard A pose with the skin weights before baking. Retargeting from a bind pose is cheaper and leaves the cloth alone. The people plan lists per-figure rest-pose variation in `Crowd` as unmeasured, so it is the second item to read in `character/`.
+- Hands: the generator fuses fingers, so a hand binds to the wrist and one flex joint per hand. Individual finger bones would deform a fused surface into a smear.
+
 ## Where the code goes
 
 The engine rule applies, so reusable parts live in the libraries and the experiment calls them.
@@ -143,4 +156,5 @@ Geometry is about 57 s on the GPU now (the sweep targets about 25 s). Back and s
 - Segmentation stack: SAM 2 with a detector and the vision-language names (general, three models), or SegFormer clothes (one model, fixed classes).
 - Face: generate head turns (identity may drift) or mirror the front view (cheaper, symmetric).
 - Cloth colour: flat dye tint on the weave (consistent, no baked shading) or photo colour (keeps prints and shading).
-- Output: a single baked atlas (default, one draw call, 50 MB uncompressed per figure) or one primitive per material (shared tiling textures, 4 to 8 draw calls).
+- Rest pose: bind in the photographed pose and retarget as offsets (default), or pose back to an A pose before baking.
+- Hands: wrist plus one flex joint (default), or full finger bones.
