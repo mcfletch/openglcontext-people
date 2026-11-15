@@ -111,6 +111,14 @@ stands in: its picture is seen through its own camera by the head reflected in t
 Limits: a shaved or thin-haired head can carry creases and flaps in the generated mesh that show as dark marks (innkeeper, scholar); the ear is placed from the silhouette and the yaw alone, and the turned pictures are generated, so the ear and the area behind it can sit a
 few millimetres off. The photograph's lighting, including the shadow under the chin, is baked in.
 
+## Body shading and the region table
+
+`atlas_bake.delight_surface` lifts the baked shadows of clothes and limbs after the fill: a texel's tone is the 75th percentile of the lightness of
+the texels of its label within 8 cm of it in 3D, and a texel below that by more than 2 is lifted by half the shortfall, at most 10 of CIE lightness, and
+less where its hue differs from the surroundings' (a stripe or a seam is not a shadow). A dark mark under 4 cm wide goes; a pleat's broad shade stays.
+`apply_bake.py` also writes `labels.json` beside the atlas: per region the class, face count, area (model units squared), share of the figure's
+area and roughness (`labels.region_table`).
+
 ## Measuring and materials
 
 `evaluate_bake.py NAME ...` textures the mesh with its atlas, sees it through the front and back cameras and compares it with the photographs in Lab

@@ -13,8 +13,12 @@ from dataclasses import dataclass
 
 import numpy as np
 
-__all__ = ['FACE', 'FrontCamera', 'SKIN_LABELS', 'fit_front_camera', 'head_region', 'transfer_labels', 'unify_skin']
+__all__ = ['CLASS_NAMES', 'FACE', 'FrontCamera', 'SKIN_LABELS', 'fit_front_camera', 'head_region', 'region_table', 'transfer_labels', 'unify_skin']
 
+CLASS_NAMES = [
+    'background', 'hat', 'hair', 'sunglasses', 'upper-clothes', 'skirt', 'pants', 'dress', 'belt',
+    'left-shoe', 'right-shoe', 'face', 'left-leg', 'right-leg', 'left-arm', 'right-arm', 'bag', 'scarf',
+]  # fmt: skip
 FACE = 11  # ``segformer_labels.CLASSES`` number of the face
 SKIN_LABELS = (11, 12, 13, 14, 15)  # face, legs and arms: the classes that carry bare skin
 
@@ -174,3 +178,26 @@ def unify_skin(positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray
     out = face_labels.copy()
     out[inside & np.isin(face_labels, SKIN_LABELS)] = FACE
     return out
+
+
+def region_table(positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray, roughness: dict[int, float]) -> list[dict]:
+    """One entry per class present in ``face_labels``: its name, number, faces, surface area, share of the figure's area and roughness.
+
+    Areas are in the mesh's units squared.  The list is ordered by area, largest first; ``roughness`` maps a class number to the value its
+    material has in the metallic-roughness picture.
+    """
+    triangle = positions[faces]
+    area = 0.5 * np.linalg.norm(np.cross(triangle[:, 1] - triangle[:, 0], triangle[:, 2] - triangle[:, 0]), axis=1)
+    total = float(area.sum()) or 1.0
+    table = [
+        {
+            'class': CLASS_NAMES[int(k)],
+            'label': int(k),
+            'faces': int((face_labels == k).sum()),
+            'area': float(area[face_labels == k].sum()),
+            'share': float(area[face_labels == k].sum() / total),
+            'roughness': float(roughness.get(int(k), 0.8)),
+        }
+        for k in np.unique(face_labels)
+    ]
+    return sorted(table, key=lambda entry: -entry['area'])

@@ -7,6 +7,7 @@ Reads ``corpus/NAME/work/triposg/`` ``figure.glb``, ``face_labels.npy`` (``apply
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -98,7 +99,7 @@ def texture_figure(name: str) -> None:
     stats: dict[str, int] = {}
     texture = atlas_bake.bake(
         new_positions, new_faces, uv, photos, cameras, viewer, SIZE, masks=masks, face_labels=face_labels, stats=stats,
-        rotations=rotations, head=head, aligned=aligned, neck=neck, mirrors=mirrors,
+        rotations=rotations, head=head, aligned=aligned, neck=neck, mirrors=mirrors, delight=True,
     )  # fmt: skip
     Image.fromarray(texture).save(work / 'atlas.png')
     surface = atlas_bake.roughness_atlas(new_faces, uv, face_labels, SIZE)
@@ -115,6 +116,10 @@ def texture_figure(name: str) -> None:
     trimesh.Trimesh(
         new_positions, new_faces, vertex_normals=atlas_bake.smooth_normals(new_positions, new_faces), visual=visual, process=False
     ).export(work / 'textured.glb')  # without normals a viewer shades each face flat
+    regions = work / 'labels.json'
+    staged = work / 'labels.json.new'
+    staged.write_text(json.dumps({'figure': name, 'atlas': 'atlas.png', 'regions': labels.region_table(positions, faces, face_labels, atlas_bake.ROUGHNESS)}, indent=1))
+    os.replace(staged, regions)
     overlaps = ' '.join(f'{cameras[view].overlap:.3f}' for view in photos)
     print(name, f'cameras {overlaps}', f'texels {stats}')
 

@@ -238,13 +238,16 @@ Geometry is about 57 s on the GPU now (the sweep targets about 25 s). Back and s
 
 ## Order of work
 
-0. Fit the skeleton and pose back to the A pose, then swap the hands (the section above), on dancer, baker and archer first. This comes before texturing, since the atlas is made on the A-pose mesh.
-1. Segmentation: SegFormer labels for the 18 corpus characters (done, `segformer_labels.py`); then a server endpoint, and SAM 2 to split layers.
-2. Label transfer (done for the front view, `labels.py`); the re-projection check and the back view from a generated rear picture remain.
-3. Atlas: photograph bake done for the front and back (`atlas_bake.py`); the side view, the label-aware fill, then baked cloth with packed roughness and normal maps. Judge in `oglc-view`.
-4. Dye matching and printed-region handling.
-5. Hair regions.
-6. Face: mirror fallback first, then generated head turns.
+Status at 2026-11-15, end of day. The texturing chain (items 1 to 3, 5 and 6) runs on all 18 corpus characters; the rig work in item 0 is the next phase.
+
+0. Fit the skeleton and pose back to the A pose, then swap the hands (the section above). Not started. The atlas is now made on the posed mesh; moving to the A pose means unposing the mesh and keeping the UVs, which the chain allows (the atlas is a property of the mesh's vertices).
+1. Segmentation: SegFormer labels for the 18 corpus characters (done, `segformer_labels.py`); a server endpoint and SAM 2 layer splitting remain.
+2. Label transfer: done for the front view and for the grafted head mesh (`labels.py`, `apply_labels.py`); the skin classes inside the head are unified.
+3. Atlas: front, back, side and mirrored-side photographs and the head pictures, exposure matching, label-aware fill, smooth normals, roughness map, body de-lighting (`atlas_bake.delight_surface`, shadows of clothes and limbs lifted where a texel is darker than the same-hue surface round it within 8 cm, at most 10 of CIE lightness), `labels.json` listing each region's class, area, share and roughness. Normal maps are not made.
+4. Dye matching and printed-region handling: not started. Printed cloth (the boy's stripes, the baker's scarf) is baked as photographed.
+5. Hair regions: baked as photographed with the label's roughness; no hair cards or strand shading.
+6. Face: done as the grafted head (section "Head modelled from its own picture"): generated head geometry, landmark-warped head pictures, skin de-lighting, mirrored fallback.
+7. Cloth fabric replacement (a procedural weave in place of the photographed cloth) and the fabric table: not started; the baked photograph stands.
 
 ## Decisions needed
 

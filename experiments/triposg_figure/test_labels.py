@@ -119,3 +119,16 @@ class TestUnifySkin:
         positions, faces, _ = self.scene()
         found = np.full(len(faces), 14, np.uint8)
         assert (labels.unify_skin(positions, faces, found) == found).all()
+
+
+class TestRegionTable:
+    def test_each_class_present_is_listed_with_its_area_and_share_largest_first(self):
+        positions = np.array([[0, 0, 0], [2, 0, 0], [0, 2, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1]], float)
+        faces = np.array([[0, 1, 2], [3, 4, 5]])
+        table = labels.region_table(positions, faces, np.array([4, 11]), {4: 0.85, 11: 0.5})
+        assert [entry['class'] for entry in table] == ['upper-clothes', 'face']
+        assert table[0]['area'] == pytest.approx(2.0)
+        assert table[1]['area'] == pytest.approx(0.5)
+        assert table[0]['share'] == pytest.approx(0.8)
+        assert table[0]['roughness'] == 0.85
+        assert sum(entry['faces'] for entry in table) == 2

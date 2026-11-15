@@ -20,10 +20,7 @@ sys.path.insert(0, str(HERE.parent / 'clothes_reduce'))
 import glview  # noqa: E402 the path above is needed first
 
 CORPUS = HERE.parent / 'clothes_reduce' / 'corpus'
-CLASS_NAMES = [
-    'background', 'hat', 'hair', 'sunglasses', 'upper-clothes', 'skirt', 'pants', 'dress', 'belt',
-    'left-shoe', 'right-shoe', 'face', 'left-leg', 'right-leg', 'left-arm', 'right-arm', 'bag', 'scarf',
-]  # fmt: skip
+CLASS_NAMES = labels.CLASS_NAMES
 COLOURS = np.array(
     [(200, 200, 200), (150, 60, 150), (90, 50, 150), (60, 130, 160), (110, 150, 190), (230, 110, 190), (180, 100, 40),
      (235, 100, 100), (215, 160, 140), (200, 40, 190), (120, 60, 190), (235, 80, 160), (90, 190, 190), (90, 215, 180),

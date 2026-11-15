@@ -35,6 +35,8 @@ ROUGHNESS = {
     0: 0.8, 1: 0.8, 2: 0.55, 3: 0.2, 4: 0.85, 5: 0.85, 6: 0.85, 7: 0.85, 8: 0.6, 9: 0.6, 10: 0.6, 11: 0.5,
     12: 0.55, 13: 0.55, 14: 0.55, 15: 0.55, 16: 0.7, 17: 0.9,
 }  # fmt: skip
+LIFT_GROUPS = (4, 5, 6, 7, 12, 13, 14, 15)  # the labels whose baked shadows ``delight_surface`` lifts: clothes and the skin of arms and legs
+SAME_HUE = 8.0  # the CIE a-b distance from the surrounding colour at which a dark texel's lift has fallen to a third: past it, it is a pattern and not a shadow
 HEAD_GROUP = 255  # the group every texel of the head region is filled as, whatever its label
 NOT_HEAD = (4, 5, 6, 7, 8, 16)  # clothes, a belt and a bag: the head pictures show shoulders too, and they are not aligned to them
 PRIMARY_GATE = 30.0  # the Lab difference from the front and back photographs' colour at a texel beyond which a face view's colour is refused
@@ -259,6 +261,7 @@ def bake(
     aligned: bool = False,
     neck: tuple[float, float] | None = None,
     mirrors: dict[str, float] | None = None,
+    delight: bool = False,
 ) -> np.ndarray:
     """The atlas picture, (size, size, 3) uint8, of the mesh painted from the ``photos`` of its ``cameras`` ('front', 'back' and 'side').
 
@@ -271,7 +274,7 @@ def bake(
     clothes (``NOT_HEAD``) within ``head``, a centre and a radius: full weight inside the radius and none beyond one and four tenths of it, at ``FACE_GAIN`` times the weight a primary view
     has, so they take the head over from the front and back photographs where they see it.  They are matched to the primary views in exposure first, and a face colour is refused where it is far from the palette of its label or from the front and back photographs'
     colour, unless ``aligned``: a head picture the head's mesh was modelled from has its eyes, lips and brows where the mesh has them, and those differ from the skin around them.
-    ``mirrors`` names views whose picture is of the head's other side: it maps the view to the x of the head's midline, and the view is seen through its camera by the head reflected in that plane.
+    ``delight`` lifts the baked shadows of clothes and limbs (``delight_surface``).  ``mirrors`` names views whose picture is of the head's other side: it maps the view to the x of the head's midline, and the view is seen through its camera by the head reflected in that plane.
     With ``aligned`` a turned picture's weight also falls where its colour is far from the restored picture's.  ``neck``, a height and a fade length below it, makes the head region
     everything above the height whatever its label (a grafted head ends at its neck) and fades it out over the fade.  The texels of the head region that no view sees are
     filled from the painted ones of the whole region, not those of their own label.
@@ -386,6 +389,8 @@ def bake(
     if painted.any() and not painted.all():
         colours = _fill_by_label(points, np.where(head_group, HEAD_GROUP, groups), colours, painted)
     counted['filled'] = int((~painted).sum())
+    if delight:
+        colours = delight_surface(points, groups, colours)
     if stats is not None:
         stats.update(counted)
     if sources is not None:
@@ -397,6 +402,52 @@ def bake(
         _, (rows, columns) = ndimage.distance_transform_edt(~covered, return_indices=True)
         texture = texture[rows, columns]
     return np.clip(texture, 0, 255).astype(np.uint8)
+
+
+def delight_surface(
+    points: np.ndarray,
+    groups: np.ndarray,
+    colours: np.ndarray,
+    lift_groups: tuple[int, ...] = LIFT_GROUPS,
+    reach: float = 0.08,
+    percentile: float = 75.0,
+    strength: float = 0.5,
+    tolerance: float = 2.0,
+    limit: float = 10.0,
+    samples: int = 60000,
+) -> np.ndarray:
+    """``colours`` (N, 3, 0..255) with the shadows of the ``lift_groups`` lifted toward the tone of the surface round them.
+
+    A texel's tone is the ``percentile`` of the CIE lightness of the texels of its group within ``reach`` of it in 3D, so a dark mark narrower than
+    about half of ``reach`` (a crease, a pleat, the shadow under a collar) is below its tone and one wider than that is not.  A texel below the
+    tone by more than ``tolerance`` is lifted by ``strength`` of the shortfall, at most ``limit``.  Hue and chroma are kept; a texel whose a-b colour differs from its surroundings' (a stripe, a seam) is lifted less, by ``SAME_HUE``.  The texels of
+    other groups are returned as they were.
+    """
+    from scipy.spatial import cKDTree
+
+    out = colours.copy()
+    lab = _lab(colours)
+    rng = np.random.default_rng(2)
+    for group in lift_groups:
+        pick = np.nonzero(groups == group)[0]
+        if len(pick) < 50:
+            continue
+        sample = pick if len(pick) <= samples else rng.choice(pick, samples, replace=False)
+        tree = cKDTree(points[sample])
+        count = min(60, len(sample))
+        distance, index = tree.query(points[sample], k=count, distance_upper_bound=reach)
+        valid = np.where(np.isfinite(distance), index, len(sample))
+        padded = np.vstack([lab[sample], np.full((1, 3), np.nan)])[valid]  # (samples, count, 3), nan where a neighbour is out of reach
+        tone = np.nanpercentile(padded[..., 0], percentile, axis=1)
+        chroma = np.nanmedian(padded[..., 1:], axis=1)
+        _, nearest = tree.query(points[pick])
+        darkness = np.clip(lab[pick, 0] / np.maximum(tone[nearest], 1.0), 0.2, 1.0)  # a shadow keeps the surface's hue and loses chroma with its lightness
+        gap = np.linalg.norm(lab[pick, 1:] - chroma[nearest] * darkness[:, None], axis=1)  # a stripe or a seam does not
+        lift = np.clip(strength * (tone[nearest] - lab[pick, 0] - tolerance), 0.0, limit) * np.exp(-((gap / SAME_HUE) ** 2))
+        lifted = lab[pick].copy()
+        lifted[:, 0] += lift
+        out[pick] = np.clip(_rgb(lifted), 0, 255)
+    return out
 
 
 def roughness_atlas(faces: np.ndarray, uv: np.ndarray, face_labels: np.ndarray, size: int) -> np.ndarray:

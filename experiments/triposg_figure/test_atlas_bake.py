@@ -315,6 +315,53 @@ class TestMirroredView:
         assert painted[left, 0].mean() > painted[left, 2].mean() + 20
 
 
+class TestDelightSurface:
+    def scene(self):
+        rng = np.random.default_rng(4)
+        points = rng.uniform(-0.5, 0.5, size=(6000, 3))
+        points[:, 2] = 0.0  # a flat sheet
+        colours = np.full((6000, 3), (200.0, 160.0, 120.0))
+        return points, colours
+
+    def test_a_narrow_dark_crease_is_lifted_and_a_wide_dark_area_is_not(self):
+        points, colours = self.scene()
+        crease = np.abs(points[:, 0]) < 0.015
+        wide = points[:, 1] > 0.3
+        colours[crease] = (110, 85, 65)
+        colours[wide & ~crease] = (110, 85, 65)
+        groups = np.full(len(points), 4)
+        out = bake.delight_surface(points, groups, colours)
+        assert out[crease & (points[:, 1] < 0.0)].sum(axis=1).mean() > colours[crease & (points[:, 1] < 0.0)].sum(axis=1).mean() + 30
+        inside_wide = wide & (points[:, 1] > 0.42) & ~crease
+        assert np.abs(out[inside_wide] - colours[inside_wide]).max() < 12
+
+    def test_a_dark_stripe_of_another_hue_is_not_lifted(self):
+        points, colours = self.scene()
+        stripe = np.abs(points[:, 0]) < 0.015
+        colours[stripe] = (40, 60, 150)  # a blue stripe on a tan cloth
+        out = bake.delight_surface(points, np.full(len(points), 4), colours)
+        assert np.abs(out[stripe] - colours[stripe]).max() < 8
+
+    def test_other_labels_are_untouched(self):
+        points, colours = self.scene()
+        colours[np.abs(points[:, 0]) < 0.015] = (110, 85, 65)
+        groups = np.full(len(points), 2)  # hair
+        out = bake.delight_surface(points, groups, colours)
+        assert np.array_equal(out, colours)
+
+    def test_an_even_surface_is_left_alone(self):
+        points, colours = self.scene()
+        out = bake.delight_surface(points, np.full(len(points), 4), colours)
+        assert np.abs(out - colours).max() < 1.5
+
+    def test_the_lift_is_limited(self):
+        points, colours = self.scene()
+        colours[np.abs(points[:, 0]) < 0.015] = (10, 10, 10)
+        out = bake.delight_surface(points, np.full(len(points), 4), colours, limit=6.0)
+        dark = np.abs(points[:, 0]) < 0.015
+        assert (bake._lab(out[dark])[:, 0] - bake._lab(colours[dark])[:, 0]).max() < 6.5
+
+
 class TestSurfaceMaps:
     def test_each_label_gets_its_roughness_in_the_green_channel_and_no_metal(self):
         positions, faces = ball()
