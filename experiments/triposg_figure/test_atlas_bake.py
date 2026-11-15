@@ -362,6 +362,58 @@ class TestDelightSurface:
         assert (bake._lab(out[dark])[:, 0] - bake._lab(colours[dark])[:, 0]).max() < 6.5
 
 
+class TestNormalAtlas:
+    def sheet(self):
+        """Two triangles over the unit square in x, y with uv = (x, y) in the atlas's [0, 1]: u along x, v along y."""
+        positions = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float)
+        faces = np.array([[0, 1, 2], [0, 2, 3]])
+        return positions, faces, positions[:, :2].copy()
+
+    def detail(self, normal):
+        rng = np.random.default_rng(6)
+        points = np.column_stack([rng.uniform(0, 1, 4000), rng.uniform(0, 1, 4000), np.zeros(4000)])
+        return points, np.tile(np.asarray(normal, float) / np.linalg.norm(normal), (4000, 1))
+
+    def centre(self, atlas):
+        return atlas[48, 16].astype(int)
+
+    def test_a_flat_detail_surface_is_the_blue_of_no_change(self):
+        positions, faces, uv = self.sheet()
+        atlas = bake.normal_atlas(positions, faces, uv, *self.detail([0, 0, 1]), 64)
+        assert atlas.shape == (64, 64, 3) and atlas.dtype == np.uint8
+        assert np.abs(atlas[10:54, 10:54].astype(int) - [128, 128, 255]).max() <= 1
+
+    def test_a_detail_normal_leaning_along_u_moves_red(self):
+        positions, faces, uv = self.sheet()
+        atlas = bake.normal_atlas(positions, faces, uv, *self.detail([0.5, 0, 1]), 64)
+        pixel = atlas[32, 32].astype(int)
+        assert pixel[0] > 150 and abs(pixel[1] - 128) <= 1  # x = 0.447 of unit length: (0.447 * 0.5 + 0.5) * 255 = 184
+
+    def test_a_detail_normal_leaning_along_v_moves_green_up_not_down(self):
+        positions, faces, uv = self.sheet()
+        atlas = bake.normal_atlas(positions, faces, uv, *self.detail([0, 0.5, 1]), 64)
+        pixel = atlas[32, 32].astype(int)
+        assert pixel[1] > 150 and abs(pixel[0] - 128) <= 1  # v is up in the atlas, and the picture's rows run down: the caller flips the image with the uv
+
+    def test_a_detail_normal_pointing_into_the_mesh_is_replaced_by_the_mesh_normal(self):
+        positions, faces, uv = self.sheet()
+        atlas = bake.normal_atlas(positions, faces, uv, *self.detail([0, 0, -1]), 64)
+        assert np.abs(atlas[10:54, 10:54].astype(int) - [128, 128, 255]).max() <= 1
+
+    def test_a_detail_normal_leaning_past_the_tilt_limit_is_brought_to_it(self):
+        positions, faces, uv = self.sheet()
+        atlas = bake.normal_atlas(positions, faces, uv, *self.detail([5, 0, 1]), 64, tilt=30.0)
+        x = atlas[32, 32, 0] / 255 * 2 - 1
+        assert x == pytest.approx(np.sin(np.radians(30)), abs=0.02)
+        assert atlas[32, 32, 2] / 255 * 2 - 1 == pytest.approx(np.cos(np.radians(30)), abs=0.02)
+
+    def test_the_margin_round_the_charts_is_filled(self):
+        positions, faces, uv = self.sheet()
+        positions, uv = positions * 0.5, uv * 0.5  # the sheet covers a quarter of the atlas
+        atlas = bake.normal_atlas(positions, faces, uv, *self.detail([0.5, 0, 1]), 64)
+        assert atlas[60, 60, 0] > 150  # far from the chart, with the chart's value
+
+
 class TestSurfaceMaps:
     def test_each_label_gets_its_roughness_in_the_green_channel_and_no_metal(self):
         positions, faces = ball()

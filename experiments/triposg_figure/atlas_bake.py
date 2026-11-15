@@ -450,6 +450,62 @@ def delight_surface(
     return out
 
 
+def normal_atlas(
+    positions: np.ndarray,
+    faces: np.ndarray,
+    uv: np.ndarray,
+    detail_points: np.ndarray,
+    detail_normals: np.ndarray,
+    size: int,
+    tilt: float = 55.0,
+) -> np.ndarray:
+    """A glTF tangent-space normal map, (size, size, 3) uint8, of the surface sampled by ``detail_points`` (M, 3) with unit ``detail_normals`` (M, 3).
+
+    Each texel of the mesh's atlas takes the normal of the detail point nearest its surface point and writes it in the texel's tangent frame: x along
+    increasing ``uv`` u, y along increasing v (the atlas is not yet flipped for glTF, whose image rows run down), z along the mesh's smooth normal.  A detail normal that
+    points into the mesh (the nearest point is on another layer of a thin part) is replaced by the smooth normal, and one leaning more than ``tilt`` degrees from it is brought to that angle.  The margin round the charts takes the nearest chart texel.
+    """
+    from scipy import ndimage
+    from scipy.spatial import cKDTree
+
+    found, bary = rasterise(uv, faces, size)
+    covered = found >= 0
+    face = found[covered]
+    corners = faces[face]
+    points = np.einsum('nk,nkc->nc', bary[covered], positions[corners])
+    smooth = smooth_normals(positions, faces)
+    normal = np.einsum('nk,nkc->nc', bary[covered], smooth[corners])
+    normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
+    triangle, flat = positions[faces], uv[faces]
+    edge1, edge2 = triangle[:, 1] - triangle[:, 0], triangle[:, 2] - triangle[:, 0]
+    step1, step2 = flat[:, 1] - flat[:, 0], flat[:, 2] - flat[:, 0]
+    determinant = step1[:, 0] * step2[:, 1] - step2[:, 0] * step1[:, 1]
+    scale = 1.0 / np.where(np.abs(determinant) > 1e-12, determinant, 1.0)
+    tangent = ((edge1 * step2[:, 1:2] - edge2 * step1[:, 1:2]) * scale[:, None])[face]
+    bitangent = ((edge2 * step1[:, 0:1] - edge1 * step2[:, 0:1]) * scale[:, None])[face]
+    tangent -= normal * np.einsum('ij,ij->i', tangent, normal)[:, None]
+    tangent /= np.maximum(np.linalg.norm(tangent, axis=1, keepdims=True), 1e-12)
+    bitangent -= normal * np.einsum('ij,ij->i', bitangent, normal)[:, None] + tangent * np.einsum('ij,ij->i', bitangent, tangent)[:, None]
+    bitangent /= np.maximum(np.linalg.norm(bitangent, axis=1, keepdims=True), 1e-12)
+    _, nearest = cKDTree(detail_points).query(points, workers=-1)
+    wanted = detail_normals[nearest]
+    wanted = np.where((np.einsum('ij,ij->i', wanted, normal) > 0.05)[:, None], wanted, normal)
+    local = np.stack([np.einsum('ij,ij->i', wanted, tangent), np.einsum('ij,ij->i', wanted, bitangent), np.einsum('ij,ij->i', wanted, normal)], axis=1)
+    local /= np.maximum(np.linalg.norm(local, axis=1, keepdims=True), 1e-12)
+    floor = np.cos(np.radians(tilt))
+    leaning = local[:, 2] < floor
+    across = np.maximum(np.linalg.norm(local[leaning, :2], axis=1, keepdims=True), 1e-12)
+    local[leaning, :2] *= np.sqrt(1.0 - floor**2) / across
+    local[leaning, 2] = floor
+    texture = np.empty((size, size, 3))
+    texture[:] = (0.0, 0.0, 1.0)
+    texture[covered] = local
+    if not covered.all():
+        _, (rows, columns) = ndimage.distance_transform_edt(~covered, return_indices=True)
+        texture = texture[rows, columns]
+    return np.clip((texture * 0.5 + 0.5) * 255.0 + 0.5, 0, 255).astype(np.uint8)
+
+
 def roughness_atlas(faces: np.ndarray, uv: np.ndarray, face_labels: np.ndarray, size: int) -> np.ndarray:
     """A glTF metallic-roughness picture, (size, size, 3) uint8: roughness in green and no metal in blue, by each texel's face's label.
 

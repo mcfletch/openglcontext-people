@@ -119,6 +119,15 @@ less where its hue differs from the surroundings' (a stripe or a seam is not a s
 `apply_bake.py` also writes `labels.json` beside the atlas: per region the class, face count, area (model units squared), share of the figure's
 area and roughness (`labels.region_table`).
 
+## Normal map
+
+`atlas_bake.normal_atlas` writes `normal.png`, a glTF tangent-space normal map. The detail is the generated high-resolution meshes, which the 12 000
+face body and 4 000 face head do not keep: `apply_bake.detail_cloud` samples 2 million points and face normals from `raw.glb` (below the neck plane) and from
+`head.glb` carried through its registration (above it). Each texel takes the normal of the detail point nearest its surface point, written in the texel's
+frame (x along u, y along v, z along the smooth normal). A detail normal pointing into the mesh is replaced by the smooth one, and one leaning more than 55
+degrees is brought to that angle, so a nearest point on another layer of a thin part adds no spike. `textured.glb` carries it as the material's
+`normalTexture`. A figure takes about 22 s to bake with it.
+
 ## Measuring and materials
 
 `evaluate_bake.py NAME ...` textures the mesh with its atlas, sees it through the front and back cameras and compares it with the photographs in Lab

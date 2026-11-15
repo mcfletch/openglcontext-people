@@ -69,6 +69,28 @@ def aligned_head(work: Path) -> bool:
     return head_graft.figure_path(work).name == 'figure_head.glb' and (work / 'graft.json').exists()
 
 
+def detail_cloud(work: Path, samples: int = 2_000_000) -> tuple[np.ndarray, np.ndarray]:
+    """Points and unit normals sampled from the generated high-resolution meshes of a figure, in the figure's frame, for its normal map.
+
+    The body is ``raw.glb``; where a head was grafted, the body above the neck plane gives way to ``head.glb`` carried through its registration.
+    """
+    sampled = []
+    raw = trimesh.load(work / 'raw.glb', force='mesh', process=False)
+    points, which = trimesh.sample.sample_surface(raw, samples, seed=7)
+    sampled.append((np.asarray(points), np.asarray(raw.face_normals)[which]))
+    if aligned_head(work):
+        plane = json.loads((work / 'graft.json').read_text())['plane']
+        registration = np.load(work / 'head_render.npz')
+        head = trimesh.load(work / 'head.glb', force='mesh', process=False)
+        points, which = trimesh.sample.sample_surface(head, samples, seed=8)
+        rotation = np.asarray(registration['rotation'])
+        carried = float(registration['scale']) * np.asarray(points) @ rotation.T + registration['shift']
+        normals = np.asarray(head.face_normals)[which] @ rotation.T
+        below = sampled[0][0][:, 1] < plane
+        sampled = [(sampled[0][0][below], sampled[0][1][below]), (carried[carried[:, 1] >= plane], normals[carried[:, 1] >= plane])]
+    return np.vstack([p for p, _ in sampled]), np.vstack([n for _, n in sampled])
+
+
 def unwrap_figure(positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The atlas layout of a figure, ``atlas_bake.unwrap`` at ``SIZE`` with the face's charts at ``FACE_DENSITY``: what the bake and its evaluation both use."""
     return atlas_bake.unwrap(positions, faces, face_labels, resolution=SIZE, density={labels.FACE: FACE_DENSITY})
@@ -104,6 +126,8 @@ def texture_figure(name: str) -> None:
     Image.fromarray(texture).save(work / 'atlas.png')
     surface = atlas_bake.roughness_atlas(new_faces, uv, face_labels, SIZE)
     Image.fromarray(surface).save(work / 'roughness.png')
+    detail_points, detail_normals = detail_cloud(work)
+    Image.fromarray(atlas_bake.normal_atlas(new_positions, new_faces, uv, detail_points, detail_normals, SIZE)).save(work / 'normal.png')
     gltf_uv = np.stack([uv[:, 0], 1.0 - uv[:, 1]], axis=1)  # glTF's v runs down the picture
     # glTF's metallic factor defaults to 1, which renders a photograph's colours as dark metal; the factors are 1 so the maps give the values
     material = trimesh.visual.material.PBRMaterial(
@@ -111,6 +135,7 @@ def texture_figure(name: str) -> None:
         metallicRoughnessTexture=Image.fromarray(surface),
         metallicFactor=1.0,
         roughnessFactor=1.0,
+        normalTexture=Image.open(work / 'normal.png'),
     )
     visual = trimesh.visual.TextureVisuals(uv=gltf_uv, material=material)
     trimesh.Trimesh(

@@ -35,3 +35,33 @@ class TestMirroredViews:
     def test_with_neither_side_nothing_is_made(self):
         photos, masks, cameras, rotations = views('face_restore')
         assert apply_bake.mirrored_views(photos, masks, cameras, rotations, 0.0) == {}
+
+
+class TestDetailCloud:
+    def test_the_body_is_sampled_from_raw_glb_with_outward_unit_normals(self, tmp_path):
+        import trimesh
+
+        trimesh.creation.icosphere(subdivisions=3, radius=0.5).export(tmp_path / 'raw.glb')
+        points, normals = apply_bake.detail_cloud(tmp_path, samples=800)
+        assert points.shape == (800, 3) and normals.shape == (800, 3)
+        assert np.allclose(np.linalg.norm(normals, axis=1), 1.0, atol=1e-4)
+        assert (np.einsum('ij,ij->i', normals, points) > 0).mean() > 0.99
+        assert np.abs(np.linalg.norm(points, axis=1) - 0.5).max() < 0.03
+
+    def test_a_grafted_head_replaces_the_body_above_the_neck_plane(self, tmp_path):
+        import json
+
+        import trimesh
+
+        body = trimesh.creation.icosphere(subdivisions=3, radius=1.0)
+        body.export(tmp_path / 'raw.glb')
+        head = trimesh.creation.icosphere(subdivisions=3, radius=1.0)
+        head.vertices = head.vertices * 0.5 + [0.0, 2.0, 0.0]  # a small sphere above: in the registration's frame this is the head's own
+        head.export(tmp_path / 'head.glb')
+        (tmp_path / 'figure_head.glb').write_bytes(b'')
+        (tmp_path / 'graft.json').write_text(json.dumps({'plane': 0.5}))
+        np.savez(tmp_path / 'head_render.npz', scale=1.0, rotation=np.eye(3), shift=np.zeros(3))
+        points, _ = apply_bake.detail_cloud(tmp_path, samples=4000)
+        assert (points[:, 1] < 0.5).sum() > 100  # the body below the plane
+        assert ((points[:, 1] > 0.5) & (points[:, 1] < 1.4)).sum() == 0  # the body's top is gone
+        assert (points[:, 1] > 1.4).sum() > 100  # the head's
