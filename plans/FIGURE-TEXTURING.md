@@ -146,6 +146,12 @@ Decided: every figure is posed back to the standard A pose and normalised there,
 9. The donor hand takes its colour from the figure's skin (face and neck labels), or from the glove label when gloves are worn. Its UV charts pack into the same atlas.
 10. Check: a fist clip and a two-handed sword grip from `clips` render in `oglc-view` without fingers passing through the palm or the sleeve.
 
+### Body under the clothes
+
+The generator models clothing as shells and does not model the body under them. The fighter's vest has an armhole with nothing behind it: the shoulder, the join to the upper arm and the torso are missing, and four seeds (42, 1, 2, 3) all give the same cavity. Any gap in a shell shows the same void. The legs under a skirt or a long coat are likewise only what the shell happens to hide.
+
+The fitted MakeHuman body therefore stays in the figure, under the shell, in the same A pose with the same skeleton and skin weights. A gap in the clothing shows skin or shirt colour in place of the void, the shoulder under the vest exists, and the legs under a skirt and a coat are real legs. Faces of the generated mesh that lie on the body (bare arms, neck, the legs the cull used to remove) are dropped where the body already supplies them, with the hands swapped as above. The body adds about 4 000 faces at the 12 000 level, and its texture charts share the atlas.
+
 Feet use the same swap if the generated feet need it. They are left alone until the hands work.
 
 ## Where the code goes
