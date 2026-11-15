@@ -1,7 +1,8 @@
 """The back photograph and the person masks of the corpus: python back_view.py [NAME ...]
 
 Writes into ``corpus/NAME/work/triposg/``: ``back.png`` (the right half of the two-view sheet ``person.png``, centred in a square the height
-of the sheet as the front is), ``mask_front.png`` and ``mask_back.png`` (the person cut out by a rembg model, 255 inside).
+of the sheet as the front is), ``side.png`` (``person-side.png`` scaled to that square) and ``mask_front.png``, ``mask_back.png`` and
+``mask_side.png`` (the person cut out by a rembg model, 255 inside).
 
 Needs rembg, numpy and Pillow in the interpreter.
 """
@@ -45,7 +46,12 @@ def main() -> None:
         front = Image.open(work / 'front.png').convert('RGB')
         Image.fromarray(person_mask(front, session), 'L').save(work / 'mask_front.png')
         Image.fromarray(person_mask(back, session), 'L').save(work / 'mask_back.png')
-        print(name, 'back and masks written')
+        side_file = CORPUS / name / 'person-side.png'
+        if side_file.exists():
+            side = Image.open(side_file).convert('RGB').resize((sheet.height, sheet.height), Image.LANCZOS)
+            side.save(work / 'side.png')
+            Image.fromarray(person_mask(side, session), 'L').save(work / 'mask_side.png')
+        print(name, 'back, side and masks written')
 
 
 if __name__ == '__main__':

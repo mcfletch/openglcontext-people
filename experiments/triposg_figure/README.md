@@ -61,3 +61,15 @@ writes `face_labels.npy` and `labels.glb`. `labels.py` holds the camera fit and 
     python apply_bake.py NAME ...            workspace environment; writes atlas.png and textured.glb (2048 atlas, about 4 s per figure)
 
 `atlas_bake.py` holds `unwrap` (charts split at label boundaries), `rasterise` and `bake`.
+
+## Faces and flanks
+
+The side photograph (`side.png`, generated, facing right) paints the flank of the figure the front and back cameras see edge on, and its mirror
+paints the other flank (`side2`); each is matched to the front and back in Lab per label where they overlap, must lie within three standard
+deviations of the colours those gave the label, and fades out where the front or back see the surface squarely. What nothing sees takes the
+blend of the nearest painted texels of its label in 3D.
+
+The head has its own pictures. `face_views.py` crops the head and asks the image service for a sharper picture and two 45 degree turns; `face_landmarks.py`
+(scratch environment) finds MediaPipe face landmarks and head masks in them; `face_cameras.py` lifts the original crop's landmarks onto the
+mesh (MediaPipe's own face shape for depth, put on the surface) and fits an orthographic camera to each generated picture (residual 1 to 5 px
+of 832 on the sample). `apply_bake.py` then bakes them over the head labels at six times the weight of the photographs.

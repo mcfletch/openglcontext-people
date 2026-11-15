@@ -10,11 +10,25 @@ from __future__ import annotations
 
 import numpy as np
 
-__all__ = ['bake', 'rasterise', 'unwrap']
+__all__ = ['ROTATIONS', 'bake', 'rasterise', 'unwrap']
 
 FACING = 0.2  # a surface turned more than about 78 degrees from the view, seen nearly edge on, is left to another view
 MARGIN = 4  # pixels inside the person's mask that a view does not paint from, where the photograph blends with its backdrop
-TURN = np.array([-1.0, 1.0, -1.0])  # a half turn about the y axis: the back view is the front view of the turned mesh
+# the mesh turned so that a view becomes a front view (looking down -z, +x to the right): ``p @ ROTATIONS[view].T``.  The side picture faces right, so its
+# camera is at -x, and the turned mesh has the old z as its x and the old -x as its z.
+ROTATIONS = {
+    'front': np.eye(3),
+    'back': np.diag([-1.0, 1.0, -1.0]),
+    'side': np.array([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]]),
+    # the same picture mirrored, seen from +x: the other flank, taking the figure to be left-right symmetric
+    'side2': np.array([[0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]),
+}
+SIDES = ('side', 'side2')
+PRIMARY = ('front', 'back')
+MIN_MASS = 0.01  # the weight below which a texel counts as bare
+HEAD_LABELS = (1, 2, 3, 11)  # hat, hair, sunglasses and face: what the head pictures are aligned to; the shoulders in them are not
+FACE_GAIN = 6.0  # how much more a face view weighs than a primary one: it is sharper, and the head is what is looked at
+SIDE_FADE = 0.3  # a side view paints fully where the front and back weigh nothing, and not at all where they weigh this much
 
 
 def unwrap(
@@ -64,13 +78,75 @@ def rasterise(uv: np.ndarray, faces: np.ndarray, size: int) -> tuple[np.ndarray,
     return found, weights
 
 
+def _lab(rgb: np.ndarray) -> np.ndarray:
+    """CIE Lab (D65) of sRGB colours, (N, 3) in 0..255."""
+    linear = rgb / 255.0
+    linear = np.where(linear > 0.04045, ((linear + 0.055) / 1.055) ** 2.4, linear / 12.92)
+    xyz = linear @ np.array([[0.4124, 0.2126, 0.0193], [0.3576, 0.7152, 0.1192], [0.1805, 0.0722, 0.9505]])
+    xyz = xyz / np.array([0.95047, 1.0, 1.08883])
+    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16.0 / 116.0)
+    return np.stack([116.0 * f[:, 1] - 16.0, 500.0 * (f[:, 0] - f[:, 1]), 200.0 * (f[:, 1] - f[:, 2])], axis=1)
+
+
+def _rgb(lab: np.ndarray) -> np.ndarray:
+    """sRGB colours in 0..255 of CIE Lab (D65) values (N, 3); the inverse of ``_lab``."""
+    fy = (lab[:, 0] + 16.0) / 116.0
+    fx, fz = fy + lab[:, 1] / 500.0, fy - lab[:, 2] / 200.0
+    f = np.stack([fx, fy, fz], axis=1)
+    xyz = np.where(f**3 > 0.008856, f**3, (f - 16.0 / 116.0) / 7.787) * np.array([0.95047, 1.0, 1.08883])
+    linear = xyz @ np.linalg.inv(np.array([[0.4124, 0.2126, 0.0193], [0.3576, 0.7152, 0.1192], [0.1805, 0.0722, 0.9505]]))
+    linear = np.clip(linear, 0.0, 1.0)
+    return 255.0 * np.where(linear > 0.0031308, 1.055 * linear ** (1.0 / 2.4) - 0.055, 12.92 * linear)
+
+
+def _matched(colours: np.ndarray, groups: np.ndarray, reference: np.ndarray, overlap: np.ndarray, own: np.ndarray) -> np.ndarray:
+    """``colours`` (a view's, one per texel) shifted in Lab by what separates it from ``reference`` (the other views') over the texels ``overlap``.
+
+    The shift is the median difference per group over at least 100 overlapping texels, at most 30 in lightness and 20 in each of a and b; a group with
+    fewer has none.  ``own`` marks the texels the view sees; only those are shifted.
+    """
+    lab = _lab(colours[own])
+    shifted = lab.copy()
+    reference_lab = _lab(reference[overlap])
+    overlap_lab = _lab(colours[overlap])
+    for group in np.unique(groups[own]):
+        here = groups[overlap] == group
+        if here.sum() < 100:
+            continue
+        shift = np.median(reference_lab[here] - overlap_lab[here], axis=0)
+        shift = np.clip(shift, [-30.0, -20.0, -20.0], [30.0, 20.0, 20.0])
+        shifted[groups[own] == group] += shift
+    out = colours.copy()
+    out[own] = _rgb(shifted)
+    return out
+
+
+def _consistent(colours: np.ndarray, groups: np.ndarray, known: np.ndarray, known_groups: np.ndarray, limit: float = 3.0) -> np.ndarray:
+    """A mask over ``colours``: True where one lies within ``limit`` standard deviations of the colours of ``known`` that share its group.
+
+    The distance is Mahalanobis in Lab space; a group with fewer than 50 known colours has no palette to judge by and accepts everything.
+    """
+    accept = np.ones(len(colours), dtype=bool)
+    lab = _lab(colours)
+    known_lab = _lab(known)
+    rng = np.random.default_rng(0)
+    for group in np.unique(groups):
+        pick = known_lab[known_groups == group]
+        if len(pick) < 50:
+            continue
+        pick = pick[rng.choice(len(pick), min(len(pick), 20000), replace=False)]
+        mean = pick.mean(axis=0)
+        inverse = np.linalg.inv(np.cov(pick.T) + 4.0 * np.eye(3))
+        here = groups == group
+        delta = lab[here] - mean
+        accept[here] = np.einsum('ni,ij,nj->n', delta, inverse, delta) < limit * limit
+    return accept
+
+
 def _seen_colours(
     points: np.ndarray, normals: np.ndarray, photo: np.ndarray, camera, viewer, tolerance: float, mask: np.ndarray | None
 ) -> tuple[np.ndarray, np.ndarray]:
     """(colour, weight) of each of ``points`` as the front view ``camera`` of the mesh uploaded to ``viewer`` sees it; weight 0 where it does not."""
-    from labels import FrontCamera
-
-    assert isinstance(camera, FrontCamera)
     depth = viewer.render((0.0, 0.0, 1.0), (camera.cx, camera.cy, 0.0), camera.extent)[0]
     pixel = camera.project(points)
     columns, rows = np.rint(pixel[:, 0] - 0.5).astype(int), np.rint(pixel[:, 1] - 0.5).astype(int)
@@ -84,6 +160,45 @@ def _seen_colours(
     return photo[rows, columns].astype(np.float64), weight
 
 
+def _fill_by_label(
+    points: np.ndarray, groups: np.ndarray, colours: np.ndarray, painted: np.ndarray, neighbours: int = 12
+) -> np.ndarray:
+    """``colours`` with each unpainted texel given a blend of the colours of the ``neighbours`` nearest painted texels in 3D that share its group.
+
+    The blend weights go as the inverse square of the distance, so a texel next to a painted one takes its colour and one far from all of them takes
+    their average, a gradient and not a block.  A group with no painted texel borrows from every group.
+    """
+    from scipy.spatial import cKDTree
+
+    out = colours.copy()
+    todo = ~painted
+    rng = np.random.default_rng(1)
+
+    def tree(pick: np.ndarray):
+        index = np.nonzero(pick)[0]
+        if len(index) > 80000:
+            index = rng.choice(index, 80000, replace=False)
+        return index, cKDTree(points[index])
+
+    everywhere = None
+    for group in np.unique(groups[todo]):
+        want = todo & (groups == group)
+        own = painted & (groups == group)
+        if own.any():
+            index, near = tree(own)
+        else:
+            if everywhere is None:
+                everywhere = tree(painted)
+            index, near = everywhere
+        count = min(neighbours, len(index))
+        distance, nearest = near.query(points[want], k=count)
+        if count == 1:
+            distance, nearest = distance[:, None], nearest[:, None]
+        weight = 1.0 / (distance + 1e-4) ** 2
+        out[want] = (colours[index[nearest]] * weight[..., None]).sum(axis=1) / weight.sum(axis=1)[:, None]
+    return out
+
+
 def bake(
     positions: np.ndarray,
     faces: np.ndarray,
@@ -93,12 +208,24 @@ def bake(
     viewer,
     size: int,
     masks: dict[str, np.ndarray] | None = None,
+    face_labels: np.ndarray | None = None,
+    stats: dict[str, int] | None = None,
+    sources: np.ndarray | None = None,
+    rotations: dict[str, np.ndarray] | None = None,
+    head: tuple[np.ndarray, float] | None = None,
 ) -> np.ndarray:
-    """The atlas picture, (size, size, 3) uint8, of the mesh painted from the ``photos`` of its ``cameras`` ('front' and 'back').
+    """The atlas picture, (size, size, 3) uint8, of the mesh painted from the ``photos`` of its ``cameras`` ('front', 'back' and 'side').
 
-    A texel takes the average of what each view sees there, weighted by how squarely the surface faces that view; a texel no view sees takes
-    the nearest painted texel's colour, which also fills the margin round the charts.  A view paints only from pixels ``MARGIN`` inside its mask
-    in ``masks`` (boolean pictures), and only surfaces within about 78 degrees of face-on.
+    The front and back paint first: a texel takes the average of what each sees there, weighted by how squarely the surface faces it.  A
+    view paints only from pixels ``MARGIN`` inside its mask in ``masks`` (boolean pictures), only surfaces within about 78 degrees of face-on, and only
+    what its depth test sees.  The side view (a generated picture that adds detail the photograph lacks) then paints the texels they left
+    bare, where its colour lies within three standard deviations of the colours the front and back gave that label (``face_labels``, one per face).
+    A texel still bare takes the colour of the nearest painted texel of its label in 3D, and the margin round the charts that of the nearest in the atlas.
+    Views named ``face_...`` (a sharper picture of the head, and turned ones) take their rotation from ``rotations`` and paint only the head labels
+    (``HEAD_LABELS``) within ``head``, a centre and a radius: full weight inside the radius and none beyond one and four tenths of it, at ``FACE_GAIN`` times the weight a primary view
+    has, so they take the head over from the front and back photographs where they see it.  They are matched to the primary views in exposure first.
+    ``stats``, if given, receives the number of texels each stage painted (``primary``, ``side``, ``filled``); ``sources``, a (size, size) uint8
+    array, receives 0 outside the charts and 1, 2 or 3 for a texel the front or back, the side view or the fill gave its colour.
     """
     from scipy import ndimage
 
@@ -109,22 +236,77 @@ def bake(
     triangle = positions[faces]
     normals = np.cross(triangle[:, 1] - triangle[:, 0], triangle[:, 2] - triangle[:, 0])
     normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
+    groups = np.zeros(len(points), dtype=np.int64) if face_labels is None else face_labels[face].astype(np.int64)
     tolerance = 0.01 * float(np.ptp(positions[:, 1]))
     total = np.zeros((len(points), 3))
     mass = np.zeros(len(points))
-    for name, photo in photos.items():
-        turn = TURN if name == 'back' else np.ones(3)
-        viewer.upload((positions * turn).astype(np.float32), faces.astype(np.uint32))
+
+    views = {**ROTATIONS, **(rotations or {})}
+
+    def seen_from(name: str) -> tuple[np.ndarray, np.ndarray]:
+        rotation = views[name]
+        viewer.upload((positions @ rotation.T).astype(np.float32), faces.astype(np.uint32))
         inner = None if masks is None else ndimage.binary_erosion(masks[name], iterations=MARGIN)
-        colour, weight = _seen_colours(points * turn, normals[face] * turn, photo, cameras[name], viewer, tolerance, inner)
-        total += colour * weight[:, None]
-        mass += weight
-    painted = mass > 0
+        return _seen_colours(points @ rotation.T, normals[face] @ rotation.T, photos[name], cameras[name], viewer, tolerance, inner)
+
+    for name in PRIMARY:
+        if name in photos:
+            colour, weight = seen_from(name)
+            total += colour * weight[:, None]
+            mass += weight
+    painted = mass > MIN_MASS
+    counted = {'primary': int(painted.sum()), 'side': 0}
+    origin = np.where(painted, 1, 3).astype(np.uint8)
+    primary_mass = mass.copy()
+    primary_colour = total / np.maximum(mass, 1e-12)[:, None]
+    if head is not None:
+        distance = np.linalg.norm(points - head[0], axis=1)
+        region = np.clip(1.0 - (distance - head[1]) / (0.4 * head[1]), 0.0, 1.0) * np.isin(groups, HEAD_LABELS)
+        for name in photos:
+            if not name.startswith('face_'):
+                continue
+            colour, weight = seen_from(name)
+            sees = weight > 0
+            colour = _matched(colour, groups, primary_colour, painted & sees, sees)
+            weight = weight * region * FACE_GAIN
+            total += colour * weight[:, None]
+            mass += weight
+            origin[weight > MIN_MASS] = 4
+        painted = mass > MIN_MASS
+    by_primary = primary_mass > MIN_MASS
+    if by_primary.any():
+        known = primary_colour[by_primary]
+        fade = np.clip(1.0 - primary_mass / SIDE_FADE, 0.0, 1.0)  # a side view gives way to the front and back where they see squarely
+        for name in SIDES:
+            if name not in photos:
+                continue
+            colour, weight = seen_from(name)
+            sees = weight > 0
+            colour = _matched(colour, groups, primary_colour, by_primary & sees, sees)
+            weight = weight * fade
+            candidate = weight > MIN_MASS
+            if not candidate.any():
+                continue
+            use = candidate.copy()
+            use[candidate] = _consistent(colour[candidate], groups[candidate], known, groups[by_primary])
+            total[use] += colour[use] * weight[use][:, None]
+            mass[use] += weight[use]
+            fresh = use & ~by_primary & ~(origin == 2)
+            counted['side'] += int(fresh.sum())
+            origin[use & ~by_primary] = 2
+            painted = mass > MIN_MASS
+    colours = np.where(painted[:, None], total / np.maximum(mass, 1e-12)[:, None], 0.0)
+    if painted.any() and not painted.all():
+        colours = _fill_by_label(points, groups, colours, painted)
+    counted['filled'] = int((~painted).sum())
+    if stats is not None:
+        stats.update(counted)
+    if sources is not None:
+        sources[:] = 0
+        sources[covered] = origin
     texture = np.zeros((size, size, 3))
-    texture[covered] = np.where(painted[:, None], total / np.maximum(mass, 1e-12)[:, None], 0.0)
-    known = np.zeros((size, size), dtype=bool)
-    known[covered] = painted
-    if not known.all():
-        _, (rows, columns) = ndimage.distance_transform_edt(~known, return_indices=True)
+    texture[covered] = colours
+    if not covered.all():
+        _, (rows, columns) = ndimage.distance_transform_edt(~covered, return_indices=True)
         texture = texture[rows, columns]
     return np.clip(texture, 0, 255).astype(np.uint8)
