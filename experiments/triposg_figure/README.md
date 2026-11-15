@@ -141,7 +141,16 @@ line through a skirt meets the legs it hides at the middle of the cloth. The A-p
 the retargeted clips play on it. Each vertex takes the four nearest bone segments as skin weights, the head is rigid above the neck cut, and the vertices are unposed by
 solving the inverse of the linear blend of the bone turns, so skinning the unposed mesh gives the photographed figure back (to 1e-15). `rigged.glb` loads as
 a `CharacterModel` with the 43 clips of the Universal Animation Library: `oglc-view rigged.glb --animation Walk_Loop --anim-time 0.3`.
-Fingers have no weights yet: the generated hands are skinned to the wrist.
+
+### Hands
+
+`handswap.py` replaces the generated hand, whose fingers are fused, with the donor's. The skin faces of the hand (label arm or leg, all three vertices
+nearest the hand bone's segment) are removed, the donor body's hand and fingers with their finger-bone weights (about 900 triangles a hand, reduced with
+`opengl_decimate`) are scaled by the ratio of the figure's forearm to the donor's, the scale at which the skeleton's finger bones were placed, and moved to the wrist. The
+figure is in the donor's A pose, so no turn is needed. A strip of triangles joins the donor hand's open edge to the arm's open edge nearest the wrist; the open
+edge is found on the mesh welded by position, since the atlas splits the mesh along its texture seams. The donor hand's vertices all read one 16 texel square of the
+atlas where no chart is, which `rig_figure.py` paints the arm's skin colour, skin roughness and a flat normal. The clips curl the fingers:
+`oglc-view rigged.glb --animation Punch_Jab --anim-time 0.25` closes the fists. A hand with no skin faces (a glove) is left as generated.
 
 ## Measuring and materials
 

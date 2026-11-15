@@ -240,7 +240,7 @@ Geometry is about 57 s on the GPU now (the sweep targets about 25 s). Back and s
 
 Status at 2026-11-15, end of day. The texturing chain (items 1 to 3, 5 and 6) runs on all 18 corpus characters; the rig work in item 0 is the next phase.
 
-0. Fit the skeleton and pose back to the A pose, then swap the hands (the section above). Not started. The atlas is now made on the posed mesh; moving to the A pose means unposing the mesh and keeping the UVs, which the chain allows (the atlas is a property of the mesh's vertices).
+0. Skeleton, A pose and hands: done for the 18 corpus figures (`pose_landmarks.py`, `rigfit.py`, `handswap.py`, `rig_figure.py`; `rigged.glb` plays the 43 library clips). The atlas is made on the posed mesh and the unposing keeps the UVs. Open: the body kept under the clothes, weights by heat diffusion (they are nearest-bone-segment now), twist on forearms, LODs, and the joint-region Laplacian smoothing.
 1. Segmentation: SegFormer labels for the 18 corpus characters (done, `segformer_labels.py`); a server endpoint and SAM 2 layer splitting remain.
 2. Label transfer: done for the front view and for the grafted head mesh (`labels.py`, `apply_labels.py`); the skin classes inside the head are unified.
 3. Atlas: front, back, side and mirrored-side photographs and the head pictures, exposure matching, label-aware fill, smooth normals, roughness map, body de-lighting (`atlas_bake.delight_surface`, shadows of clothes and limbs lifted where a texel is darker than the same-hue surface round it within 8 cm, at most 10 of CIE lightness), `labels.json` listing each region's class, area, share and roughness, and a tangent-space normal map baked from the generated high-resolution meshes (`normal.png`).

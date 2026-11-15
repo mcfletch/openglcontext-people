@@ -154,19 +154,20 @@ def boundary_loops(faces: np.ndarray) -> list[np.ndarray]:
     return loops
 
 
-def _area(points: np.ndarray) -> float:
-    """The signed area of the loop ``points`` seen from above (x to the right, z towards the viewer)."""
-    x, z = points[:, 0], points[:, 2]
-    return 0.5 * float((x * np.roll(z, -1) - np.roll(x, -1) * z).sum())
+def _area(points: np.ndarray, axis: np.ndarray | None = None) -> float:
+    """The signed area of the loop ``points`` seen along ``axis`` (the y axis by default)."""
+    direction = np.array([0.0, 1.0, 0.0]) if axis is None else np.asarray(axis, float)
+    return 0.5 * float(np.cross(points, np.roll(points, -1, axis=0)).sum(axis=0) @ direction)
 
 
-def bridge(positions: np.ndarray, upper: np.ndarray, lower: np.ndarray) -> np.ndarray:
+def bridge(positions: np.ndarray, upper: np.ndarray, lower: np.ndarray, axis: np.ndarray | None = None) -> np.ndarray:
     """Triangles joining loop ``upper`` to loop ``lower`` (vertex indices into ``positions``, each as ``boundary_loops`` gives them).
 
     The strip advances along whichever loop gives the shorter next edge, starting from the nearest pair.  Its
-    triangles run against each loop's own direction, so each joins the surface it borders.
+    triangles run against each loop's own direction, so each joins the surface it borders.  ``axis`` is the direction the loops
+    run round (the y axis by default).
     """
-    reverse = _area(positions[upper]) * _area(positions[lower]) < 0
+    reverse = _area(positions[upper], axis) * _area(positions[lower], axis) < 0
     if reverse:
         lower = lower[::-1]  # two surfaces cut apart run opposite ways along the cut; the strip walks both the same way
     i = 0
