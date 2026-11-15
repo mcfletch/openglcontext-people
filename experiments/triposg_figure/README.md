@@ -105,6 +105,9 @@ cheek), the side photographs give way to the head pictures, texels of the head t
 charts are laid out as if the face were twice as long in each direction, which gives it four times the texels per unit area, and the exported
 mesh carries smooth normals (without them a viewer shades each triangle flat).
 
+A turned picture is trusted when its landmark residual is under 18 px of 832 and its yaw is on the side it was asked for. Where one side is missing, the other
+stands in: its picture is seen through its own camera by the head reflected in the head's midline (`mirrors` in `atlas_bake.bake`, `apply_bake.mirrored_views`).
+
 Limits: a shaved or thin-haired head can carry creases and flaps in the generated mesh that show as dark marks (innkeeper, scholar); the ear is placed from the silhouette and the yaw alone, and the turned pictures are generated, so the ear and the area behind it can sit a
 few millimetres off. The photograph's lighting, including the shadow under the chin, is baked in.
 

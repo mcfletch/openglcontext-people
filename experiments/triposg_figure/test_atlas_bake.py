@@ -278,6 +278,43 @@ class TestGraftedHead:
         assert np.abs(painted - [200, 150, 120]).max(axis=1).mean() < 15
 
 
+class TestMirroredView:
+    def baked(self, viewer, mirrors):
+        positions, faces = ball()
+        face_labels = np.full(len(faces), 11, np.uint8)
+        new_positions, new_faces, uv = bake.unwrap(positions, faces, face_labels, resolution=128)
+        mask = disc()
+        cameras = {name: labels.fit_front_camera(positions @ bake.ROTATIONS[name].T, faces, mask, viewer) for name in ('front', 'back')}
+        cameras['face_side'] = cameras['front']
+        grey = np.full((SIZE, SIZE, 3), (128, 128, 128), np.uint8)
+        side = grey.copy()
+        side[:, : SIZE // 2] = (220, 30, 30)  # the left half of the picture red, the right half blue
+        side[:, SIZE // 2 :] = (30, 30, 220)
+        photos = {'front': grey, 'back': grey, 'face_side': side}
+        texture = bake.bake(
+            new_positions, new_faces, uv, photos, cameras, viewer, 128, masks=dict.fromkeys(photos, mask), face_labels=face_labels,
+            rotations={**bake.ROTATIONS, 'face_side': np.eye(3)}, head=(np.array([0.0, 0.0, 0.6]), 0.8),
+            aligned=True, mirrors=mirrors,
+        )  # fmt: skip
+        pixel = (uv[new_faces].mean(axis=1) * 127).astype(int)
+        centre = new_positions[new_faces].mean(axis=1)
+        painted = texture[pixel[:, 1], pixel[:, 0]].astype(int)
+        return centre, painted
+
+    def test_a_picture_seen_through_a_mirror_paints_the_other_side_of_the_head(self, viewer):
+        centre, painted = self.baked(viewer, {'face_side': 0.0})
+        left = (centre[:, 2] > 0.3) & (centre[:, 0] < -0.15)
+        right = (centre[:, 2] > 0.3) & (centre[:, 0] > 0.15)
+        assert left.sum() > 10 and right.sum() > 10
+        assert painted[left, 2].mean() > painted[left, 0].mean() + 20  # the left of the mesh takes the picture's right half, blue
+        assert painted[right, 0].mean() > painted[right, 2].mean() + 20
+
+    def test_the_same_picture_without_a_mirror_paints_where_it_is(self, viewer):
+        centre, painted = self.baked(viewer, None)
+        left = (centre[:, 2] > 0.3) & (centre[:, 0] < -0.15)
+        assert painted[left, 0].mean() > painted[left, 2].mean() + 20
+
+
 class TestSurfaceMaps:
     def test_each_label_gets_its_roughness_in_the_green_channel_and_no_metal(self):
         positions, faces = ball()

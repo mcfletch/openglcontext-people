@@ -258,6 +258,7 @@ def bake(
     head: tuple[np.ndarray, float] | None = None,
     aligned: bool = False,
     neck: tuple[float, float] | None = None,
+    mirrors: dict[str, float] | None = None,
 ) -> np.ndarray:
     """The atlas picture, (size, size, 3) uint8, of the mesh painted from the ``photos`` of its ``cameras`` ('front', 'back' and 'side').
 
@@ -270,6 +271,7 @@ def bake(
     clothes (``NOT_HEAD``) within ``head``, a centre and a radius: full weight inside the radius and none beyond one and four tenths of it, at ``FACE_GAIN`` times the weight a primary view
     has, so they take the head over from the front and back photographs where they see it.  They are matched to the primary views in exposure first, and a face colour is refused where it is far from the palette of its label or from the front and back photographs'
     colour, unless ``aligned``: a head picture the head's mesh was modelled from has its eyes, lips and brows where the mesh has them, and those differ from the skin around them.
+    ``mirrors`` names views whose picture is of the head's other side: it maps the view to the x of the head's midline, and the view is seen through its camera by the head reflected in that plane.
     With ``aligned`` a turned picture's weight also falls where its colour is far from the restored picture's.  ``neck``, a height and a fade length below it, makes the head region
     everything above the height whatever its label (a grafted head ends at its neck) and fades it out over the fade.  The texels of the head region that no view sees are
     filled from the painted ones of the whole region, not those of their own label.
@@ -294,8 +296,18 @@ def bake(
 
     def seen_from(name: str) -> tuple[np.ndarray, np.ndarray]:
         rotation = views[name]
-        viewer.upload((positions @ rotation.T).astype(np.float32), faces.astype(np.uint32))
         inner = None if masks is None else ndimage.binary_erosion(masks[name], iterations=MARGIN)
+        if mirrors is not None and name in mirrors:
+            # the picture of the other side of a symmetric head: seen through its camera, the mesh and the points are first reflected in the head's midline
+            def reflect(array: np.ndarray) -> np.ndarray:
+                out = array.copy()
+                out[:, 0] = 2.0 * mirrors[name] - out[:, 0]
+                return out
+
+            viewer.upload((reflect(positions) @ rotation.T).astype(np.float32), faces[:, ::-1].astype(np.uint32))
+            flipped = normals * [-1.0, 1.0, 1.0]
+            return _seen_colours(reflect(points) @ rotation.T, flipped @ rotation.T, photos[name], cameras[name], viewer, tolerance, inner)
+        viewer.upload((positions @ rotation.T).astype(np.float32), faces.astype(np.uint32))
         return _seen_colours(points @ rotation.T, normals @ rotation.T, photos[name], cameras[name], viewer, tolerance, inner)
 
     for name in PRIMARY:

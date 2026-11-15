@@ -23,6 +23,9 @@ __all__ = [
 ]
 
 
+TURNED_LIMIT = 18.0  # the landmark residual, in pixels of 832, beyond which a turned picture is not trusted: a generated turn that is not the head's own
+
+
 def camera_from_pixels(points: np.ndarray, pixels: np.ndarray, size: int, iterations: int = 8) -> tuple[np.ndarray, float, np.ndarray]:
     """(rotation, scale, centre) of the orthographic camera that projects ``points`` (N, 3) onto ``pixels`` (N, 2, columns and rows).
 
@@ -301,7 +304,7 @@ def fit_face_cameras(name: str, limit: float = 30.0) -> dict:
         if view == 'restore':
             cameras['restore'] = rotation
         out[view] = {
-            'usable': bool(error < limit and plausible(view, yaw)),
+            'usable': bool(error < (limit if view == 'restore' else min(limit, TURNED_LIMIT)) and plausible(view, yaw)),
             'residual': error,
             'yaw': yaw,
             'rotation': rotation.tolist(),

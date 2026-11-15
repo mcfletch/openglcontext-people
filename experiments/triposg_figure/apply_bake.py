@@ -46,6 +46,23 @@ def face_views(work: Path, size: int) -> tuple[dict, dict, dict, dict]:
     return photos, masks, cameras, rotations
 
 
+def mirrored_views(photos: dict, masks: dict, cameras: dict, rotations: dict, midline: float) -> dict[str, float]:
+    """The head's missing turned view made from the other one: the entry of ``face_left`` or ``face_right`` copied from its pair, and ``{name: midline}`` for the bake.
+
+    A turned picture is rejected where its fitted yaw is not the side it was asked for, which leaves one cheek with no head picture.  A head is nearly
+    symmetric, so the other cheek's picture seen through the head reflected in its midline stands in.  Nothing is made without a restored view or where both turned views exist.
+    """
+    mirrors: dict[str, float] = {}
+    if 'face_restore' not in photos:
+        return mirrors
+    for missing, present in (('face_left', 'face_right'), ('face_right', 'face_left')):
+        if missing not in photos and present in photos:
+            photos[missing], masks[missing] = photos[present], masks[present]
+            cameras[missing], rotations[missing] = cameras[present], rotations[present]
+            mirrors[missing] = midline
+    return mirrors
+
+
 def aligned_head(work: Path) -> bool:
     """Whether ``work`` holds a grafted head and the plane it was cut at."""
     return head_graft.figure_path(work).name == 'figure_head.glb' and (work / 'graft.json').exists()
@@ -71,6 +88,8 @@ def texture_figure(name: str) -> None:
     }
     extra_photos, extra_masks, extra_cameras, rotations = face_views(work, photos['front'].shape[0])
     neck = (json.loads((work / 'graft.json').read_text())['plane'], NECK_FADE) if aligned_head(work) else None
+    head = labels.head_region(positions, faces, face_labels)
+    mirrors = mirrored_views(extra_photos, extra_masks, extra_cameras, rotations, float(head[0][0])) if head is not None else {}
     aligned = 'face_restore' in extra_photos and head_graft.figure_path(work).name == 'figure_head.glb'  # the head picture is the one its mesh was modelled from
     photos.update(extra_photos)
     masks.update(extra_masks)
@@ -79,7 +98,7 @@ def texture_figure(name: str) -> None:
     stats: dict[str, int] = {}
     texture = atlas_bake.bake(
         new_positions, new_faces, uv, photos, cameras, viewer, SIZE, masks=masks, face_labels=face_labels, stats=stats,
-        rotations=rotations, head=labels.head_region(positions, faces, face_labels), aligned=aligned, neck=neck,
+        rotations=rotations, head=head, aligned=aligned, neck=neck, mirrors=mirrors,
     )  # fmt: skip
     Image.fromarray(texture).save(work / 'atlas.png')
     surface = atlas_bake.roughness_atlas(new_faces, uv, face_labels, SIZE)
