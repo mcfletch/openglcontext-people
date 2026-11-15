@@ -108,6 +108,11 @@ Because the head was modelled from the restored picture, the picture is register
   landmarks, searched within 25 to 70 degrees.
 - A thin-plate spline carries each landmark of the mesh to where the picture has it, and carries the points of the mesh's silhouette to the nearest
   points of the picture's mask outline above the chin (ears and hairline). The warped picture is `face_<view>_aligned.png`, and the bake reads it.
+- The landmarks and the outline leave out whatever has neither, the ears above all (MediaPipe has no ear points). `face_cameras.refine_alignment` renders the head at 200 000
+  triangles through the view's camera, so the ear's helix and the folds of the lips are edges, and `edge_register.register` matches patches of that render's edge map to the
+  warped picture's by normalised cross-correlation (patches of 96 pixels searched within 48, then 48 within 14), carries the matches over the picture as a smooth, fold-free
+  displacement, and applies it to the picture and its mask. The refinement is kept where it raises `edge_register.agreement`, the correlation of the two edge maps over the head
+  above the chin, by more than 0.01; both values are in `face_cameras.json` as `edge_agreement`. On the redhead the turned views went from 0.26 to 0.40.
 
 ### The head moved toward its picture
 

@@ -259,6 +259,61 @@ def residual(
     return float(np.median(np.hypot(columns - pixels[:, 0], rows - pixels[:, 1])))
 
 
+def lit_render(
+    viewer,
+    points: np.ndarray,
+    faces: np.ndarray,
+    rotation: np.ndarray,
+    scale: float,
+    centre: np.ndarray,
+    size: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """(lit, covered): a grey picture of the mesh through the camera, light from near the viewer, and the pixels it covers; each ``size`` square."""
+    import atlas_bake
+
+    turned = points @ rotation.T
+    viewer.upload(turned.astype(np.float32), faces.astype(np.uint32))
+    identity = viewer.render((0.0, 0.0, 1.0), (centre[0], centre[1], 0.0), size / (2.0 * scale))[2]
+    covered = identity >= 0
+    normals = atlas_bake.smooth_normals(turned, faces)[faces].mean(axis=1)
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
+    light = np.array([0.3, 0.4, 0.85]) / np.linalg.norm([0.3, 0.4, 0.85])
+    lit = np.zeros(identity.shape)
+    lit[covered] = np.clip(normals[identity[covered]] @ light, 0.0, 1.0)
+    return lit, covered
+
+
+def refine_alignment(
+    lit: np.ndarray, covered: np.ndarray, picture: np.ndarray, chin: float
+) -> tuple[np.ndarray | None, dict]:
+    """(field, report): the displacement, in pixels of ``picture``, that lays the warped ``picture`` (H, W, 3) on the edges of the render ``lit``; None where it does not agree better.
+
+    ``lit`` is a render of the high-resolution head, so it has the ear's helix and the folds of the lips as edges, which the landmarks of the warp do not.  Only the
+    rows above ``chin`` count, and the outline of the render is left out so the interior decides.  The report has the edge agreement before and after.
+    """
+    import edge_register
+    from PIL import Image
+    from scipy import ndimage
+
+    size = lit.shape[0]
+    grey = np.asarray(Image.fromarray(picture[..., :3]).convert('L').resize((size, size)), float) / 255.0
+    region = ndimage.binary_erosion(covered, iterations=6)
+    region[int(chin) :] = False
+    mesh_edges = np.where(region, edge_register.edge_map(lit), 0.0)
+    picture_edges = np.where(
+        ndimage.binary_dilation(region, iterations=30), edge_register.edge_map(grey), 0.0
+    )
+    field = edge_register.register(mesh_edges, picture_edges, region)
+    before = edge_register.agreement(mesh_edges, picture_edges, region)
+    after = edge_register.agreement(mesh_edges, edge_register.warp(picture_edges, field), region)
+    report = {'edge_agreement': [round(before, 3), round(after, 3)]}
+    if after <= before + 0.01:
+        return None, report
+    ratio = picture.shape[0] / size
+    full = np.stack([ndimage.zoom(field[..., k], ratio, order=1) * ratio for k in (0, 1)], axis=-1)
+    return full, report
+
+
 def fit_face_cameras(name: str, limit: float = 30.0) -> dict:
     """Fit a camera to each generated head picture of corpus figure ``name`` and write ``face_cameras.json`` beside them; return what was written.
 
@@ -275,6 +330,7 @@ def fit_face_cameras(name: str, limit: float = 30.0) -> dict:
     here = Path(__file__).resolve().parent
     sys.path.insert(0, str(here.parent / 'clothes_reduce'))
     import conform
+    import edge_register
     import glview
     import labels
     from delight import delight_skin
@@ -329,6 +385,19 @@ def fit_face_cameras(name: str, limit: float = 30.0) -> dict:
         head_points = conform.apply_all(
             work, head_points
         )  # the head as the figure has it, moved toward its picture
+        # the head at a density that has the ear's folds, above the neck cut, for the edges the alignment is refined on
+        plane = (
+            json.loads((work / 'graft.json').read_text())['plane'] if (work / 'graft.json').exists() else None
+        )
+        detail_points, detail_faces = reduce_to(
+            np.asarray(head.vertices, float), np.asarray(head.faces), 200000
+        )
+        detail_points = conform.apply_all(
+            work,
+            float(registration['scale']) * detail_points @ registration['rotation'].T + registration['shift'],
+        )
+        if plane is not None:
+            detail_faces = detail_faces[detail_points[detail_faces][:, :, 1].min(axis=1) > plane]
     cameras: dict[str, np.ndarray] = {}
     out: dict = {'front_overlap': front.overlap, 'lifted': int(on_mesh.sum())}
     for view in ('restore', 'left', 'right'):
@@ -401,12 +470,21 @@ def fit_face_cameras(name: str, limit: float = 30.0) -> dict:
                     centre=centre,
                     size=front.size,
                 )
+            warped = {}
             for kind, source in (('', 'face_{view}.png'), ('mask_', 'face_mask_{view}.png')):
                 picture = np.asarray(Image.open(work / source.format(view=view)))
                 if not kind:  # the picture's shadows come off its skin before it is warped, while the landmarks are in its own pixels
                     picture = delight_skin(picture[..., :3], np.array(landmarks, float)[:468])
-                aligned = warp_picture(picture, placed, wanted)
-                Image.fromarray(aligned).save(work / f'face_{kind}{view}_aligned.png')
+                warped[kind] = warp_picture(picture, placed, wanted)
+            lit, covered = lit_render(
+                viewer, detail_points, detail_faces, rotation, scale, centre, front.size
+            )
+            field, report = refine_alignment(lit, covered, warped[''], chin)
+            out[view].update(report)
+            for kind, aligned in warped.items():
+                if field is not None:
+                    aligned = edge_register.warp(aligned, field)
+                Image.fromarray(aligned.astype(np.uint8)).save(work / f'face_{kind}{view}_aligned.png')
             out[view]['aligned'] = True
     staged = work / 'face_cameras.json.new'
     staged.write_text(json.dumps(out))
