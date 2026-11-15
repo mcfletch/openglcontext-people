@@ -714,3 +714,29 @@ class TestNormalSmoothing:
             positions, faces, positions[:, :2].copy(), points, normals, 64, smoothing=16
         )[8:56, 8:56, :2].astype(float)
         assert smooth.std() < 0.5 * raw.std()
+
+
+class TestNormalStrength:
+    def sheet(self):
+        positions = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float)
+        faces = np.array([[0, 1, 2], [0, 2, 3]])
+        rng = np.random.default_rng(6)
+        points = np.column_stack([rng.uniform(0, 1, 4000), rng.uniform(0, 1, 4000), np.zeros(4000)])
+        normals = np.tile(np.array([0.5, 0.0, 1.0]) / np.linalg.norm([0.5, 0.0, 1.0]), (4000, 1))
+        return positions, faces, positions[:, :2].copy(), points, normals
+
+    def lean(self, strength):
+        positions, faces, uv, points, normals = self.sheet()
+        atlas = bake.normal_atlas(
+            positions, faces, uv, points, normals, 64, smoothing=1, face_strength=strength
+        )
+        return atlas[32, 32, 0] / 255 * 2 - 1
+
+    def test_a_face_of_strength_one_is_unchanged(self):
+        assert self.lean(np.array([1.0, 1.0])) == pytest.approx(self.lean(None), abs=0.02)
+
+    def test_a_face_of_strength_zero_has_no_lean(self):
+        assert self.lean(np.array([0.0, 0.0])) == pytest.approx(0.0, abs=0.02)
+
+    def test_a_face_of_strength_a_half_leans_half_as_far(self):
+        assert self.lean(np.array([0.5, 0.5])) == pytest.approx(0.5 * self.lean(None), abs=0.03)

@@ -259,6 +259,47 @@ def residual(
     return float(np.median(np.hypot(columns - pixels[:, 0], rows - pixels[:, 1])))
 
 
+#: MediaPipe's face-mesh landmarks along the outline of the face, in order round it.
+FACE_OVAL = (
+    10,
+    338,
+    297,
+    332,
+    284,
+    251,
+    389,
+    356,
+    454,
+    323,
+    361,
+    288,
+    397,
+    365,
+    379,
+    378,
+    400,
+    377,
+    152,
+    148,
+    176,
+    149,
+    150,
+    136,
+    172,
+    58,
+    132,
+    93,
+    234,
+    127,
+    162,
+    21,
+    54,
+    103,
+    67,
+    109,
+)
+
+
 def lit_render(
     viewer,
     points: np.ndarray,
@@ -284,12 +325,13 @@ def lit_render(
 
 
 def refine_alignment(
-    lit: np.ndarray, covered: np.ndarray, picture: np.ndarray, chin: float
+    lit: np.ndarray, covered: np.ndarray, picture: np.ndarray, chin: float, oval: np.ndarray | None
 ) -> tuple[np.ndarray | None, dict]:
     """(field, report): the displacement, in pixels of ``picture``, that lays the warped ``picture`` (H, W, 3) on the edges of the render ``lit``; None where it does not agree better.
 
     ``lit`` is a render of the high-resolution head, so it has the ear's helix and the folds of the lips as edges, which the landmarks of the warp do not.  Only the
-    rows above ``chin`` count, and the outline of the render is left out so the interior decides.  The report has the edge agreement before and after.
+    rows above ``chin`` count, the outline of the render is left out, and the face's own oval (``oval``, the landmarks' face outline, (N, 2) pixels of the render; None leaves the picture as it is)
+    is left alone: the landmarks have placed the picture there to within a few pixels, and the edges of a shaded render and of a photograph do not agree well enough to move it.  The report has the edge agreement before and after.
     """
     import edge_register
     from PIL import Image
@@ -297,13 +339,16 @@ def refine_alignment(
 
     size = lit.shape[0]
     grey = np.asarray(Image.fromarray(picture[..., :3]).convert('L').resize((size, size)), float) / 255.0
-    region = ndimage.binary_erosion(covered, iterations=6)
+    if oval is None:
+        return None, {}
+    weight = edge_register.outside(oval, lit.shape)
+    region = ndimage.binary_erosion(covered, iterations=6) & (weight > 0.3)
     region[int(chin) :] = False
     mesh_edges = np.where(region, edge_register.edge_map(lit), 0.0)
     picture_edges = np.where(
         ndimage.binary_dilation(region, iterations=30), edge_register.edge_map(grey), 0.0
     )
-    field = edge_register.register(mesh_edges, picture_edges, region)
+    field = edge_register.register(mesh_edges, picture_edges, region) * weight[..., None]
     before = edge_register.agreement(mesh_edges, picture_edges, region)
     after = edge_register.agreement(mesh_edges, edge_register.warp(picture_edges, field), region)
     report = {'edge_agreement': [round(before, 3), round(after, 3)]}
@@ -479,7 +524,13 @@ def fit_face_cameras(name: str, limit: float = 30.0) -> dict:
             lit, covered = lit_render(
                 viewer, detail_points, detail_faces, rotation, scale, centre, front.size
             )
-            field, report = refine_alignment(lit, covered, warped[''], chin)
+            oval_index = [*FACE_OVAL]
+            oval = (
+                project(lifted[oval_index], rotation, scale, centre, front.size)
+                if on_mesh[oval_index].all()
+                else None
+            )
+            field, report = refine_alignment(lit, covered, warped[''], chin, oval)
             out[view].update(report)
             for kind, aligned in warped.items():
                 if field is not None:

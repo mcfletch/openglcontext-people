@@ -41,13 +41,13 @@ def unwrap_sheets(
     smoothing: int = 15,
     minimum: int = 40,
     tolerance: float = 0.02,
-    edge_on: float = 0.25,
+    edge_on: float = 0.0,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(positions, faces, uv) of the mesh with every vertex split where its faces lie on different sheets, and an atlas of sheets for it.
 
     ``head`` is a boolean per face, the faces laid out ``head_density`` times as large along each side as the rest.  Each face takes the view
     nearest its normal averaged over ``smoothing`` rounds with its neighbours', and a run of fewer than ``minimum`` faces of one view joins the
-    view round it; a face whose normal is within ``edge_on`` (a cosine) of square to its view's direction takes the view nearest its own normal.  A face lies on a further sheet of its view for each surface ``tolerance`` metres or more in front of it.  The result has the
+    view round it; a face whose normal has a cosine with its view's direction below ``edge_on`` (0: a face turned away from it) takes the view nearest its own normal; a face seen nearly edge on keeps its neighbours' sheet and has almost no texels of its own, so it shows the colours of the texels beside it.  A face lies on a further sheet of its view for each surface ``tolerance`` metres or more in front of it.  The result has the
     same faces in the same order; ``uv`` is (V, 2) in [0, 1], u to the right and v down a sheet, and the sheets leave ``padding`` texels clear
     round them in a ``resolution`` atlas.
     """

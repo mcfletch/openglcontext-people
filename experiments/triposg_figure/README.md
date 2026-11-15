@@ -75,6 +75,13 @@ their own at twice the length scale. Sheets are packed whole, largest first, wit
 border colour, the rest of the atlas is flat grey). A 12 000 triangle figure packs at about 1.2 mm per texel for the body and 0.6 mm for the head.
 Faces folded over in a projection share texels with the surface they fold onto; the rough fur and hair of a generated mesh does this.
 
+The head's normal map keeps `HEAD_RELIEF` (0.3) of its relief: the generated head has creases (a furrowed brow, a frown) that the photograph does not, and at full strength
+they shade into a different expression. The edge refinement leaves the face oval alone (`edge_register.outside`): the landmarks have placed the picture there, and the edges of
+a shaded render and of a photograph disagree about the eyes and lips; it moves the ears and the hair, where the landmarks say nothing.
+
+Seen through the camera of the restored picture, the atlas reproduces the picture: sampling `atlas.png` at the uv of each pixel's face is a check that needs no viewer.
+`oglc-view` turns the model by default; its `--yaw 0 --no-rotate` give a front view.
+
 The normal map is written in the frame a renderer reads it in: tangents summed per vertex from the triangles' uv derivatives and interpolated across each triangle
 (`atlas_bake.normal_atlas`), the way `OpenGLContext.loaders.gltf.meshes.estimate_tangents` forms them.
 

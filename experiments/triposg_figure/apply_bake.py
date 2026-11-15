@@ -27,6 +27,7 @@ import glview  # noqa: E402 the path above is needed first
 CORPUS = HERE.parent / 'clothes_reduce' / 'corpus'
 SIZE = 2048
 NECK_FADE = 0.04  # the head pictures fade out over this length below the neck cut
+HEAD_RELIEF = 0.3  # the share of its relief the head's normal map keeps: the generated face is furrowed and the photograph's is not
 FACE_DENSITY = 2.0  # the face's charts get four times the texels per unit area
 VIEWS = ('front', 'back', 'side')
 
@@ -172,8 +173,13 @@ def texture_figure(name: str) -> None:
     surface = atlas_bake.roughness_atlas(new_faces, uv, face_labels, SIZE)
     Image.fromarray(surface).save(work / 'roughness.png')
     detail_points, detail_normals = detail_cloud(work)
+    relief = np.where(
+        head_faces(positions, faces, face_labels), HEAD_RELIEF, 1.0
+    )  # the generated head's creases are not the photograph's
     Image.fromarray(
-        atlas_bake.normal_atlas(new_positions, new_faces, uv, detail_points, detail_normals, SIZE)
+        atlas_bake.normal_atlas(
+            new_positions, new_faces, uv, detail_points, detail_normals, SIZE, face_strength=relief
+        )
     ).save(work / 'normal.png')
     gltf_uv = np.stack([uv[:, 0], 1.0 - uv[:, 1]], axis=1)  # glTF's v runs down the picture
     # glTF's metallic factor defaults to 1, which renders a photograph's colours as dark metal; the factors are 1 so the maps give the values

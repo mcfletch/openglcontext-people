@@ -261,5 +261,5 @@ The first atlas used xatlas with a chart break at every label boundary. The gene
 more than 60 degrees) and SegFormer's labels change from face to face, so the atlas came out as 1 200 charts, 700 of them three faces or fewer: nothing a person could repaint,
 and the face a mosaic of charts whose filled margins and normals read as blotches. xatlas gave the same count with its chart options relaxed, with labels ignored, on a smoothed
 copy of the mesh and with crease faces left out, so the layout is now computed in `sheets.py`: faces grouped by facing direction, laid flat by orthographic projection, depth layers
-split off, sheets packed whole. 96% of faces own texels; the rest are edge-on slivers. The normal map is baked in the tangent frame the engine's loader estimates per vertex and not the
+split off, sheets packed whole. Faces seen edge on from their sheet keep it and own few or no texels; they show the colours of the texels beside them (moving them to a sheet of their own left them unpainted, as black arcs at the eyelids and nostrils). The normal map is baked in the tangent frame the engine's loader estimates per vertex and not the
 face's own, which differed by several degrees on curved surfaces made of large triangles.

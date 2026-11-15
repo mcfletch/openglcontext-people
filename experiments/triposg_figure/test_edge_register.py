@@ -85,3 +85,22 @@ class TestRegister:
             )
             < 0.3
         )
+
+
+class TestOutside:
+    SQUARE = np.array([[60.0, 60.0], [140.0, 60.0], [140.0, 140.0], [60.0, 140.0]])
+
+    def test_the_inside_of_a_polygon_has_no_weight_and_the_far_outside_all_of_it(self):
+        weight = edge_register.outside(self.SQUARE, (200, 200))
+        assert weight[100, 100] == 0.0
+        assert weight[5, 5] > 0.95
+
+    def test_the_weight_grows_with_the_distance_from_the_polygon(self):
+        weight = edge_register.outside(self.SQUARE, (200, 200), grow=4, feather=6.0)
+        along = weight[100, 140:200]
+        assert np.all(np.diff(along) >= -1e-9) and along[0] < 0.2 and along[-1] > 0.9
+
+    def test_the_polygon_is_grown_before_the_feather(self):
+        small = edge_register.outside(self.SQUARE, (200, 200), grow=0, feather=2.0)
+        grown = edge_register.outside(self.SQUARE, (200, 200), grow=12, feather=2.0)
+        assert small[100, 150] > 0.9 and grown[100, 150] < 0.1

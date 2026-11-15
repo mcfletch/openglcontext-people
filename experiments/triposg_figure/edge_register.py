@@ -12,7 +12,7 @@ import numpy as np
 from scipy import ndimage
 from scipy.signal import fftconvolve
 
-__all__ = ['agreement', 'edge_map', 'register', 'warp']
+__all__ = ['agreement', 'edge_map', 'outside', 'register', 'warp']
 
 #: (patch half-side, search radius, blur of the edge maps, grid step, smoothing of the field), all in pixels, coarse first
 LEVELS = (
@@ -52,6 +52,21 @@ def warp(image: np.ndarray, field: np.ndarray) -> np.ndarray:
         ],
         axis=-1,
     )
+
+
+def outside(polygon: np.ndarray, shape: tuple[int, int], grow: int = 8, feather: float = 6.0) -> np.ndarray:
+    """A weight (H, W) that is 0 inside ``polygon`` ((N, 2) column and row pixels) grown by ``grow`` pixels and rises to 1 over about two ``feather`` pixels beyond it.
+
+    It keeps a correction to the outside of a region: the interior of a face, where landmarks have already placed the picture, is left as it is.
+    """
+    from PIL import Image, ImageDraw
+
+    image = Image.new('L', (shape[1], shape[0]), 0)
+    ImageDraw.Draw(image).polygon([(float(x), float(y)) for x, y in polygon], fill=1)
+    inside = (
+        ndimage.binary_dilation(np.asarray(image) > 0, iterations=grow) if grow else np.asarray(image) > 0
+    )
+    return np.clip(1.0 - 2.0 * ndimage.gaussian_filter(inside.astype(float), feather), 0.0, 1.0)
 
 
 def register(

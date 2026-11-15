@@ -699,10 +699,11 @@ def normal_atlas(
     size: int,
     tilt: float = 55.0,
     smoothing: int = 12,
+    face_strength: np.ndarray | None = None,
 ) -> np.ndarray:
     """A glTF tangent-space normal map, (size, size, 3) uint8, of the surface sampled by ``detail_points`` (M, 3) with unit ``detail_normals`` (M, 3).
 
-    Each texel of the mesh's atlas takes the average normal of the ``smoothing`` detail points nearest its surface point (the faces of a generated mesh a million triangles strong are rough at the scale of a texel) and writes it in the texel's tangent frame: x along
+    Each texel of the mesh's atlas takes the average normal of the ``smoothing`` detail points nearest its surface point (the faces of a generated mesh a million triangles strong are rough at the scale of a texel).  ``face_strength`` (one value per face, default 1) scales how far each face's normals lean from the mesh's own: a generated face has creases a photograph does not, so the face takes a fraction and writes it in the texel's tangent frame: x along
     increasing ``uv`` u, y along increasing v (the atlas is not yet flipped for glTF, whose image rows run down), z along the mesh's smooth normal.  A detail normal that
     points into the mesh (the nearest point is on another layer of a thin part) is replaced by the smooth normal, and one leaning more than ``tilt`` degrees from it is brought to that angle.  The margin round the charts takes the nearest chart texel.
     """
@@ -730,6 +731,10 @@ def normal_atlas(
         axis=1,
     )
     local /= np.maximum(np.linalg.norm(local, axis=1, keepdims=True), 1e-12)
+    if face_strength is not None:
+        # the lean away from the mesh's normal is scaled, so a face of strength 0.5 leans half as far and one of 0 is smooth
+        local[:, :2] *= np.asarray(face_strength, float)[face][:, None]
+        local[:, 2] = np.sqrt(np.maximum(1.0 - (local[:, :2] ** 2).sum(axis=1), 0.0))
     floor = np.cos(np.radians(tilt))
     leaning = local[:, 2] < floor
     across = np.maximum(np.linalg.norm(local[leaning, :2], axis=1, keepdims=True), 1e-12)
