@@ -23,14 +23,14 @@ def _open_edges(faces: np.ndarray) -> int:
 
 
 def _standing_on_a_slab(slab: bool) -> tuple[np.ndarray, np.ndarray]:
-    """A column 1 m tall and 0.2 m across, with its foot sunk in a 0.8 m square sheet 3 cm thick."""
-    column = _upright(trimesh.creation.cylinder(radius=0.1, height=0.98, sections=32))
-    column.apply_translation((0, 0.02 + 0.49, 0))
+    """A column 1 m tall and 0.2 m across, with its foot sunk in a 0.8 m square sheet 1.5 cm thick."""
+    column = _upright(trimesh.creation.cylinder(radius=0.1, height=0.99, sections=32))
+    column.apply_translation((0, 0.01 + 0.495, 0))
     column = column.subdivide_to_size(0.03)
     parts = [column]
     if slab:
-        sheet = trimesh.creation.box(extents=(0.8, 0.03, 0.8))
-        sheet.apply_translation((0, 0.015, 0))
+        sheet = trimesh.creation.box(extents=(0.8, 0.015, 0.8))
+        sheet.apply_translation((0, 0.0075, 0))
         parts.append(sheet.subdivide_to_size(0.03))
     return _mesh(trimesh.util.concatenate(parts))
 
@@ -40,17 +40,34 @@ class TestGround:
         positions, faces = _standing_on_a_slab(slab=False)
         assert cleanup.find_ground(positions, faces) is None
 
+    def test_a_boot_with_a_long_sole_is_not_ground(self):
+        """The sole runs forward of the shaft only, so it is wider than the shaft above it on one side."""
+        sole = trimesh.creation.box(extents=(0.12, 0.03, 0.34)).subdivide_to_size(0.02)
+        sole.apply_translation((0.0, 0.015, 0.07))
+        shaft = _upright(trimesh.creation.cylinder(radius=0.06, height=0.9, sections=32)).subdivide_to_size(0.02)
+        shaft.apply_translation((0.0, 0.03 + 0.45, 0.0))
+        positions, faces = _mesh(trimesh.util.concatenate([sole, shaft]))
+        assert cleanup.find_ground(positions, faces) is None
+
+    def test_a_tall_boot_wider_than_its_shaft_on_every_side_is_not_ground(self):
+        boot = trimesh.creation.box(extents=(0.2, 0.055, 0.3)).subdivide_to_size(0.02)  # 5.5 cm of toe box and sole
+        boot.apply_translation((0.0, 0.0275, 0.06))
+        shaft = _upright(trimesh.creation.cylinder(radius=0.05, height=0.9, sections=32)).subdivide_to_size(0.02)
+        shaft.apply_translation((0.0, 0.055 + 0.45, 0.0))
+        positions, faces = _mesh(trimesh.util.concatenate([boot, shaft]))
+        assert cleanup.find_ground(positions, faces) is None
+
     def test_the_sheet_under_the_foot_is_found_above_its_top(self):
         positions, faces = _standing_on_a_slab(slab=True)
         cut = cleanup.find_ground(positions, faces)
         assert cut is not None
-        assert 0.03 <= cut < 0.06
+        assert 0.015 <= cut < 0.04
 
     def test_the_sheet_is_cut_away_and_the_foot_closed(self):
         positions, faces = _standing_on_a_slab(slab=True)
         kept, triangles = cleanup.remove_ground(positions, faces)
         assert np.ptp(kept[:, 0]) < 0.25
-        assert kept[:, 1].min() >= 0.03
+        assert kept[:, 1].min() >= 0.015
         assert _open_edges(triangles) == 0
 
     def test_the_cap_faces_down(self):

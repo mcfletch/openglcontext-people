@@ -36,15 +36,23 @@ def _hull_area(points: np.ndarray) -> float:
 
 
 def find_ground(
-    positions: np.ndarray, faces: np.ndarray, layer: float = 0.0025, search: float = 0.06, above: float = 0.03
+    positions: np.ndarray,
+    faces: np.ndarray,
+    layer: float = 0.0025,
+    search: float = 0.06,
+    above: float = 0.03,
+    margin: float = 0.025,
+    thickness: float = 0.02,
 ) -> float | None:
     """The height of the ground sheet's upper face, or None where the figure stands on nothing wider than itself.
 
     The mesh is read in horizontal layers ``layer`` of its height thick, up from the lowest point, within the
     lowest ``search`` of its height.  A sheet is where the outline of the vertices (the convex hull seen from
     above) of the layers so far is at least twice that of the next ``above`` of the height: a sole is as wide as the
-    ankle above it, and a sheet is wider than the feet that stand on it.  The answer is the height where
-    the sheet ends.
+    ankle above it, and a sheet is wider than the feet that stand on it.  The layers must also reach past what
+    stands on them by ``margin`` of the height on at least three of the four sides: a boot's sole is wider than its
+    shaft only forward and back, and a sheet surrounds the feet.  A sheet is thin, at most ``thickness`` of the height
+    (a sole and toe box of a boot are several times that).  The answer is the height where the sheet ends.
     """
     low, high = positions[:, 1].min(), positions[:, 1].max()
     height = high - low
@@ -54,12 +62,22 @@ def find_ground(
     flat = positions[used][:, [0, 2]]
     window = max(1, int(above / layer))
     widest = 0.0
-    for i in range(int(search / layer)):
+    reach = margin * height
+    for i in range(int(min(search, thickness) / layer)):
         widest = max(widest, _hull_area(flat[index == i]))
-        beyond = _hull_area(flat[(index >= i + 1) & (index < i + 1 + window)])
-        if widest > 0.0 and beyond * 2.0 <= widest:
+        over = flat[(index >= i + 1) & (index < i + 1 + window)]
+        if widest > 0.0 and _hull_area(over) * 2.0 <= widest and _sides_past(flat[index <= i], over, reach) >= 3:
             return float(low + (i + 1.5) * step)
     return None
+
+
+def _sides_past(below: np.ndarray, over: np.ndarray, reach: float) -> int:
+    """How many of the four sides (min and max of x and z) the points ``below`` extend past those ``over`` them by ``reach``."""
+    if len(over) == 0:
+        return 0
+    return int(
+        (below.min(axis=0) < over.min(axis=0) - reach).sum() + (below.max(axis=0) > over.max(axis=0) + reach).sum()
+    )
 
 
 def _cap(positions: np.ndarray, faces: np.ndarray, height: float) -> tuple[np.ndarray, np.ndarray]:

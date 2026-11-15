@@ -101,18 +101,21 @@ def sheet(name: str, front: Path, snaps: list[Path], destination: Path) -> None:
     canvas.save(destination)
 
 
-def run(name: str, url: str, faces: int) -> dict:
+def run(name: str, url: str, faces: int, reuse: bool = False) -> dict:
     """One character, start to finish; the result is also written to ``result.json``."""
     work = CORPUS / name / 'work' / 'triposg'
     work.mkdir(parents=True, exist_ok=True)
     result: dict = {'name': name}
     try:
-        front_picture(name, work / 'front.png')
-        started = time.time()
-        headers = request_geometry(url, work / 'front.png', work / 'raw.glb', depth=9, steps=20, chunk=100000)
-        result['request_seconds'] = round(time.time() - started, 1)
-        result['timing'] = headers.get('x-timing', '')
-        result['raw_faces'] = int(headers.get('x-faces', 0))
+        if reuse and (work / 'raw.glb').exists():
+            result.update(json.loads((work / 'result.json').read_text()) if (work / 'result.json').exists() else {})
+        else:
+            front_picture(name, work / 'front.png')
+            started = time.time()
+            headers = request_geometry(url, work / 'front.png', work / 'raw.glb', depth=9, steps=20, chunk=100000)
+            result['request_seconds'] = round(time.time() - started, 1)
+            result['timing'] = headers.get('x-timing', '')
+            result['raw_faces'] = int(headers.get('x-faces', 0))
         started = time.time()
         raw = trimesh.load(work / 'raw.glb', force='mesh', process=False)
         positions, triangles, normals = triposg_figure.figure_mesh(np.asarray(raw.vertices, float), np.asarray(raw.faces), faces)
@@ -150,10 +153,11 @@ def main() -> None:
     parser.add_argument('names', nargs='*')
     parser.add_argument('--url', default='http://172.17.0.1:8000')
     parser.add_argument('--faces', type=int, default=12_000)
+    parser.add_argument('--reuse', action='store_true', help='keep an existing raw.glb and skip its request')
     arguments = parser.parse_args()
     names = arguments.names or sorted(p.name for p in CORPUS.iterdir() if (p / 'person.png').exists())
     for name in names:
-        result = run(name, arguments.url, arguments.faces)
+        result = run(name, arguments.url, arguments.faces, arguments.reuse)
         print(json.dumps(result), flush=True)
     contact_sheet(names)
 

@@ -6,9 +6,10 @@ game's triangle budget.
 
     python triposg_figure.py IN.glb OUT.glb [--faces 12000]        (about 10 s for 900 000 faces)
 
-- `cleanup.remove_ground` - the thin sheet TripoSG puts under the feet. Found as the layer where the outline seen
-  from above is at least twice that of the next 3 % of the height, cut with a plane and the soles capped
-  (`opengl_extrusions.tessellate`).
+- `cleanup.remove_ground` - the thin sheet TripoSG puts under the feet. Found within the lowest 2 % of the height as
+  the layer where the outline seen from above is at least twice that of the next 3 % of the height and reaches past
+  it on at least three sides; boots, whose soles are taller than 2 % and wider only forward and back, are left alone.
+  The sheet is cut with a plane and the soles capped (`opengl_extrusions.tessellate`).
 - `cleanup.visible_faces` - drops what no camera outside the figure sees: the second wall of a skirt, the legs under
   it. The surface is voxelised; a face stays when the voxel just outside it has a clear line to infinity along one of
   48 directions between 10 degrees below the horizon and straight up. `cleanup.protected` exempts the head, the feet
@@ -37,7 +38,9 @@ pose, but a skirt is recognised only from its cross-section at a quarter of the 
 
 ## Running the corpus
 
-    python run_corpus.py [NAME ...]        needs the flux-server at http://172.17.0.1:8000 (--url)
+    python run_corpus.py [NAME ...] [--reuse]      needs the flux-server at http://172.17.0.1:8000 (--url)
+
+`--reuse` keeps an existing `raw.glb` and redoes only the cleanup and the snapshots.
 
 One geometry request at a time (about 33 s each), then the cleanup (about 10 s) and four `oglc-view` snapshots. Each
 character gets `corpus/NAME/work/triposg/` with `front.png`, `raw.glb`, `figure.glb`, `result.json` (stage seconds, face
