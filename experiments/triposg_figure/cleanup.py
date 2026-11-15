@@ -237,6 +237,7 @@ def visible_faces(
     facing: float = 0.1,
     protect: np.ndarray | None = None,
     patch: float = 0.04,
+    thin: float = 0.08,
 ) -> np.ndarray:
     """A mask over ``faces``: True where a camera far away along one of ``directions`` can see the face.
 
@@ -245,8 +246,10 @@ def visible_faces(
     to infinity.  A face whose three vertices are ``protect`` (a mask over the vertices) is always kept.
 
     The directions are a sample, so a strip of cloth behind a braid or in a crease can be hidden from all of
-    them while still being surface.  Connected pieces of unseen faces with an area under ``patch`` (in squared
-    units of the mesh) are put back; what stays removed is the large hidden regions, the inside of a garment.
+    them while still being surface, and the walls of a deep pleat are hidden along the whole pleat.  Connected
+    pieces of unseen faces are put back when their area is under ``patch`` (in squared units of the mesh) or
+    when their area is under ``thin`` times their border length, which is to say when they are a strip less
+    than about ``2 * thin`` wide.  What stays removed is the wide hidden regions, the inside of a garment.
     """
     directions = view_directions() if directions is None else directions
     occupied, origin = _voxelize(positions, faces, voxel)
@@ -261,11 +264,13 @@ def visible_faces(
         seen |= (normal @ direction > facing) & free[probe[:, 0], probe[:, 1], probe[:, 2]]
     if protect is not None:
         seen |= protect[faces].all(axis=1)
-    return _restore_small_patches(positions, faces, seen, patch)
+    return _restore_small_patches(positions, faces, seen, patch, thin)
 
 
-def _restore_small_patches(positions: np.ndarray, faces: np.ndarray, seen: np.ndarray, patch: float) -> np.ndarray:
-    """``seen`` with every connected piece of unseen faces under ``patch`` in area set back to True."""
+def _restore_small_patches(
+    positions: np.ndarray, faces: np.ndarray, seen: np.ndarray, patch: float, thin: float
+) -> np.ndarray:
+    """``seen`` with every small or narrow connected piece of unseen faces set back to True."""
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
 
@@ -285,8 +290,14 @@ def _restore_small_patches(positions: np.ndarray, faces: np.ndarray, seen: np.nd
     count = len(hidden)
     _, piece = connected_components(coo_matrix((np.ones(len(left)), (left, right)), shape=(count, count)), directed=False)
     size = np.bincount(piece, weights=area)
+    # the border of a piece: edges with one hidden face on them
+    unique, first, shared = np.unique(edges, axis=0, return_index=True, return_counts=True)
+    single = first[shared == 1]
+    length = np.linalg.norm(positions[edges[single, 0]] - positions[edges[single, 1]], axis=1)
+    border = np.bincount(piece[owner[single]], weights=length, minlength=len(size))
+    restore = (size < patch) | (size < thin * border)
     out = seen.copy()
-    out[hidden[size[piece] < patch]] = True
+    out[hidden[restore[piece]]] = True
     return out
 
 
@@ -575,6 +586,7 @@ def trim_hem(
     corners = positions[faces]
     centre_of_face = corners.mean(axis=1)
     keep = np.ones(len(faces), dtype=bool)
+    joined = _piece_of(faces, len(positions))
     curves = []
     for loop in hems:
         points = positions[loop]
@@ -591,7 +603,8 @@ def trim_hem(
         along = np.linalg.norm(centre_of_face[:, [0, 2]] - middle, axis=1)
         wanted = np.interp(there, theta, level, period=2 * np.pi)
         round_hem = np.interp(there, theta, reach, period=2 * np.pi)
-        keep &= ~((centre_of_face[:, 1] < wanted - margin) & (along > 0.7 * round_hem))
+        belongs = joined[faces[:, 0]] == joined[loop[0]]  # a foot or a leg inside the skirt is another piece
+        keep &= ~((centre_of_face[:, 1] < wanted - margin) & (along > 0.7 * round_hem) & belongs)
     trimmed = faces[keep]
     for loop in _hem_loops(positions, trimmed, minimum):
         points = positions[loop]
@@ -601,6 +614,16 @@ def trim_hem(
             there = np.arctan2(points[:, 2] - middle[1], points[:, 0] - middle[0])
             positions[loop, 1] = np.interp(there, theta, level, period=2 * np.pi)
     return compact(positions, trimmed)
+
+
+def _piece_of(faces: np.ndarray, count: int) -> np.ndarray:
+    """The connected piece (by shared vertices) each of ``count`` vertices is in."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    pairs = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]]])
+    graph = coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(count, count))
+    return connected_components(graph, directed=False)[1]
 
 
 def _hem_loops(positions: np.ndarray, faces: np.ndarray, minimum: float) -> list[list[int]]:

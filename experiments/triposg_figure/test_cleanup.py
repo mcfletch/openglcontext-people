@@ -90,6 +90,22 @@ class TestVisibility:
         assert not seen[first_large:first_small].any()
         assert seen[first_small:].all()
 
+    def test_a_thin_hidden_strip_is_kept_and_a_wide_hidden_sheet_is_not(self):
+        outer = trimesh.creation.icosphere(subdivisions=3, radius=1.5)
+        ribbon = _sheet(rows=6, columns=100)  # 6 cm by 1 m, inside the sphere
+        wide = _sheet(rows=50, columns=100)  # 50 cm by 1 m
+        parts = [(np.asarray(outer.vertices), np.asarray(outer.faces))]
+        for sheet, shift in ((ribbon, (-0.5, -0.5, 0.0)), (wide, (-0.5, 0.2, -0.5))):
+            parts.append((sheet[0] + shift, sheet[1]))
+        offsets = np.cumsum([0] + [len(p) for p, _ in parts])
+        positions = np.vstack([p for p, _ in parts])
+        faces = np.vstack([f + o for (_, f), o in zip(parts, offsets, strict=False)])
+        # every sheet is seen from nowhere: both are inside the sphere; the sphere is not what is asked about
+        seen = cleanup.visible_faces(positions, faces, voxel=0.03, patch=0.01, thin=0.08)
+        first_ribbon, first_wide = len(outer.faces), len(outer.faces) + len(parts[1][1])
+        assert seen[first_ribbon:first_wide].all()
+        assert not seen[first_wide:].any()
+
     def test_protected_vertices_keep_their_faces_however_hidden(self):
         outer = trimesh.creation.icosphere(subdivisions=3, radius=1.0)
         inner = trimesh.creation.icosphere(subdivisions=2, radius=0.5)
@@ -344,14 +360,14 @@ class TestHem:
         original = {tuple(np.round(p, 6)) for p in positions[positions[:, 1] > 0.15]}
         assert {tuple(np.round(p, 6)) for p in trimmed[used][high]} <= original
 
-    def test_a_foot_inside_the_skirt_is_left_alone(self):
+    def test_a_separate_piece_below_the_hem_is_left_alone_wherever_it_is(self):
         positions, faces = _skirt()
         foot = trimesh.creation.box(extents=(0.08, 0.05, 0.2))
-        foot.apply_translation((0.0, -0.02, 0.0))  # below the hem, well inside the skirt's radius
-        feet = np.asarray(foot.faces) + len(positions)
+        foot.apply_translation((0.22, -0.02, 0.0))  # under the hem, nearly at the skirt's own radius
         everything = np.vstack([positions, np.asarray(foot.vertices)])
-        trimmed, kept = cleanup.trim_hem(everything, np.vstack([faces, feet]))
-        assert len(kept) >= len(faces) + len(feet) - 400
+        trimmed, kept = cleanup.trim_hem(everything, np.vstack([faces, np.asarray(foot.faces) + len(positions)]))
+        present = {tuple(np.round(p, 6)) for p in trimmed[np.unique(kept)]}
+        assert {tuple(np.round(p, 6)) for p in np.asarray(foot.vertices)} <= present
 
     def test_a_mesh_with_no_hem_is_returned_unchanged(self):
         ball = trimesh.creation.icosphere(subdivisions=3)

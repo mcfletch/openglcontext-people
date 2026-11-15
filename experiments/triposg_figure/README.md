@@ -13,8 +13,9 @@ game's triangle budget.
   it. The surface is voxelised; a face stays when the voxel just outside it has a clear line to infinity along one of
   48 directions between 10 degrees below the horizon and straight up. `cleanup.protected` exempts the head, the feet
   and the ends of limbs, whose gaps are narrower than a voxel.
-  Hidden pieces under 0.04 m^2 are put back: a strip of cloth behind a braid is hidden from every sampled
-  direction and is still surface; what stays removed is the inside of a garment.
+  Hidden pieces are put back when they are under 0.04 m^2 or a strip less than about 16 cm wide (area under 0.08 times
+  the length of their border): a strip of cloth behind a braid, or the walls of a deep pleat, is hidden from every sampled
+  direction and is still surface. What stays removed is the wide hidden regions, the inside of a garment.
 - `cleanup.split_pinches`, `cleanup.zip_gaps` - culling opens slits where a pleat's walls were removed. A vertex where two strands
   touch is split into one copy per fan so every open edge is on a loop that closes. Each loop is then closed as a
   zipper closes: of three consecutive boundary vertices, the one pair with the shortest closing edge under 5 cm is
