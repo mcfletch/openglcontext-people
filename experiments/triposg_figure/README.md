@@ -56,3 +56,8 @@ counted with vertices at one position taken as one, since the decimator splits v
 
 `segformer_labels.py` writes `labels_front.png`, the class of each pixel of the front photograph; `apply_labels.py` fits the front camera and
 writes `face_labels.npy` and `labels.glb`. `labels.py` holds the camera fit and the transfer; `segment_spike.py` is the MediaPipe comparison.
+
+    python back_view.py                      scratch environment with rembg; writes back.png and the person masks
+    python apply_bake.py NAME ...            workspace environment; writes atlas.png and textured.glb (2048 atlas, about 4 s per figure)
+
+`atlas_bake.py` holds `unwrap` (charts split at label boundaries), `rasterise` and `bake`.

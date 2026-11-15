@@ -138,6 +138,18 @@ The style tag decides the treatment. Pulled-back hair is a smooth sheet with str
 - glTF, one primitive per material, plus `labels.json` listing every region (`class`, `material`, `dye`, `area`, `confidence`).
 - The labels are available downstream: cloth regions can drive secondary motion, hair regions can take the hair simulation, and skin regions weight to the body skeleton.
 
+## First bake (2026-11-15)
+
+`atlas_bake.py` and `apply_bake.py` run the chain on the 12 000 face meshes: xatlas charts that cannot span a label (the vertex is split per label),
+a 2048 atlas, and the front and back photographs projected through their fitted cameras (silhouette overlap 0.78 to 0.95; 4 seconds per figure). A
+view paints only surfaces within about 78 degrees of face-on, only from pixels 4 pixels inside its mask, and only where a depth test says it sees
+the point. All 18 characters come out recognisable from the front and the back, in the correct colours.
+
+Defects seen: the flanks (surfaces side-on to both cameras, about a fifth of the surface) are filled from the nearest painted texel in the atlas, which
+can belong to another part (a dancer's skirt side, the sides of faces); the baked picture carries the photograph's lighting; the textured
+mesh is unlit-looking where the photograph's shadows are baked in. Next: the side photograph (`person-side.png`, present for all 18) as a third camera,
+the fill restricted to the same chart or label, then the fabric replacement for the cloth regions.
+
 ## Rig, instancing and levels of detail
 
 The engine draws N copies of one skinned character as a single instanced draw with a joint palette per instance (`passes/instancing.py`, `_skinning_inc.glsl`). The measured cost is 124 fps for 250 figures of 57 bones and about 4 000 vertices. The output therefore has to load as a `CharacterModel` and batch.
@@ -202,7 +214,7 @@ Geometry is about 57 s on the GPU now (the sweep targets about 25 s). Back and s
 0. Fit the skeleton and pose back to the A pose, then swap the hands (the section above), on dancer, baker and archer first. This comes before texturing, since the atlas is made on the A-pose mesh.
 1. Segmentation: SegFormer labels for the 18 corpus characters (done, `segformer_labels.py`); then a server endpoint, and SAM 2 to split layers.
 2. Label transfer (done for the front view, `labels.py`); the re-projection check and the back view from a generated rear picture remain.
-3. Atlas with baked cloth, base colour and packed roughness and normal maps. Judge in `oglc-view`.
+3. Atlas: photograph bake done for the front and back (`atlas_bake.py`); the side view, the label-aware fill, then baked cloth with packed roughness and normal maps. Judge in `oglc-view`.
 4. Dye matching and printed-region handling.
 5. Hair regions.
 6. Face: mirror fallback first, then generated head turns.
