@@ -48,6 +48,19 @@ Run it as a flux-server endpoint, `POST /v1/images/segments`, so the GPU does th
 
 An alternative with one model is SegFormer trained for clothes (18 fixed classes including dress, skirt, belt, scarf, shoes). It is simpler and cannot name fur or armour. Its training set (ATR) needs a licence check.
 
+### Segmentation spike (2026-11-15)
+
+MediaPipe's multiclass segmenter (`segment_spike.py`, 256 pixels) on the model-cut fronts of the fighter, dancer, baker and redhead:
+
+- Face skin, bare arms and hands, and the whole of the clothes come out well on the dancer.
+- The baker's beige apron is labelled background over most of its length, the apron being close to the wall in colour.
+- Patches of the fighter's chain mail on the chest are labelled skin.
+- The redhead's boots and the fighter's pouches are "others"; hair is under 1 per cent of the fighter's pixels.
+- No class separates a vest from a shirt, a dress from an apron, or leather from cloth.
+
+It seeds the skin and hair regions and cannot name garments. Garment types and materials come from the vision-language list, a
+detector and SAM 2 (or a clothes model), as above; the next step is to install one and run it on the same four figures.
+
 ### 3. Labels onto the mesh
 
 For each face, project its centre into every view with the fitted camera. A view votes for the label at that pixel, weighted by how squarely the face looks at the camera and zero where the z-buffer hides it. The label with the most weight wins and its share is the confidence. Faces no view sees take the label of their neighbours by iterating over the face adjacency graph, and a graph-cut pass over that graph removes single-face islands and straightens boundaries.
