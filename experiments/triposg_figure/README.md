@@ -142,6 +142,13 @@ the retargeted clips play on it. Each vertex takes the four nearest bone segment
 solving the inverse of the linear blend of the bone turns, so skinning the unposed mesh gives the photographed figure back (to 1e-15). `rigged.glb` loads as
 a `CharacterModel` with the 43 clips of the Universal Animation Library: `oglc-view rigged.glb --animation Walk_Loop --anim-time 0.3`.
 
+### Levels of detail
+
+`rig_figure.py` also writes `rigged_lod1.glb` (3 000 triangles) and `rigged_lod2.glb` (1 500), each with the same skeleton and atlas and no clips, which the base
+file carries. `lods.reduce_rigged` reduces the unposed mesh with `opengl_decimate`, the head and limb ends weighted up (`cleanup.importance`), and takes each
+reduced vertex's bones and weights from the nearest vertex of the full mesh. Texture seams are not locked: holding every seam exactly stops a 12 000 triangle
+figure at about 4 000. At 1 500 triangles the face can show smear from a neighbouring chart.
+
 ### Hands
 
 `handswap.py` replaces the generated hand, whose fingers are fused, with the donor's. The skin faces of the hand (label arm or leg, all three vertices

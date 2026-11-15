@@ -14,9 +14,11 @@ import sys
 from pathlib import Path
 
 import atlas_bake
+import cleanup
 import handswap
 import head_graft
 import labels
+import lods
 import numpy as np
 import rigfit
 import trimesh
@@ -33,6 +35,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'clothes_reduce'))
 import glview  # noqa: E402 the path above is needed first
 
+LEVELS = (3000, 1500)  # triangles of the lower levels of detail, each its own file with the skeleton and no clips
 SHOE_LABELS = (9, 10)  # the segmenter's left and right shoe
 SMOOTHING = 6  # iterations of weight diffusion over the surface
 HEAD_BLEND = 0.04  # the length below the neck cut over which the head's weight fades to the neck's
@@ -110,6 +113,14 @@ def rig_figure(name: str, rig: Rig, donor: np.ndarray, library, viewer, hands: d
             work, rig, donor, rest, posed, mesh_arrays, pictures, hands, index
         )
     data = export_rigged_glb(rig, rest, library, mesh_arrays, pictures, name=name)
+    importance = cleanup.importance(mesh_arrays['positions'], mesh_arrays['triangles'])
+    levels = {'faces': [len(mesh_arrays['triangles'])]}
+    for level, target in enumerate(LEVELS, start=1):
+        reduced = lods.reduce_rigged(mesh_arrays, target, importance)
+        staged = work / f'rigged_lod{level}.glb.new'
+        staged.write_bytes(export_rigged_glb(rig, rest, library, reduced, pictures, name=f'{name}_lod{level}', clips=[]))
+        os.replace(staged, work / f'rigged_lod{level}.glb')
+        levels['faces'].append(len(reduced['triangles']))
     staged = work / 'rigged.glb.new'
     staged.write_bytes(data)
     os.replace(staged, work / 'rigged.glb')
@@ -120,6 +131,7 @@ def rig_figure(name: str, rig: Rig, donor: np.ndarray, library, viewer, hands: d
         'a_pose': {rig.names[b]: [round(float(v), 4) for v in rest[b]] for b in body},
         'hand': hand_size,
         'hands': hand_report,
+        'levels': levels,
     }
     staged = work / 'rig.json.new'
     staged.write_text(json.dumps(summary))
