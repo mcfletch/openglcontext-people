@@ -8,7 +8,7 @@ The mesh already matches the photograph's silhouette (overlap 0.88 to 0.91 on da
 
 | Piece | Where | Gives |
 |---|---|---|
-| Cut-out | `flux2_server/reproject.py` (`cut_out`, rembg `u2net`, Apache-2.0) | Person mask per view |
+| Cut-out | `flux2_server/triposg_engine.py` (`matte_with`, rembg `u2net_human_seg`, Apache-2.0) and `reproject.cut_out` (`u2net`) | Person mask per view. The older colour-difference mask `clothes_reduce/photo.foreground` is not used: it counts any pixel that is the backdrop scaled evenly as shadow, which removed the fighter's grey mail sleeves and the innkeeper's white sleeve and kept wall behind the northman's cloak |
 | Camera fit | `reproject.fit_view`, `ViewFitter` | Pose per view by silhouette overlap |
 | Projection | `reproject.project_views` | Z-buffered colour per surface point, optical-flow correction, blending by facing |
 | Multiclass segmenter | `flux2_server/body.py` `_segmenter` (MediaPipe `selfie_multiclass_256x256`) | background, hair, body skin, face skin, clothes, other, at 256 pixels per tile |
