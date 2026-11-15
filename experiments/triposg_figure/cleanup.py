@@ -248,8 +248,9 @@ def visible_faces(
     The directions are a sample, so a strip of cloth behind a braid or in a crease can be hidden from all of
     them while still being surface, and the walls of a deep pleat are hidden along the whole pleat.  Connected
     pieces of unseen faces are put back when their area is under ``patch`` (in squared units of the mesh) or
-    when their area is under ``thin`` times their border length, which is to say when they are a strip less
-    than about ``2 * thin`` wide.  What stays removed is the wide hidden regions, the inside of a garment.
+    when no point of them is deeper than ``thin`` from the visible surface along the piece, which is to say
+    when they are a strip less than about ``2 * thin`` wide.  What stays removed is the wide hidden regions,
+    the inside of a garment.
     """
     directions = view_directions() if directions is None else directions
     occupied, origin = _voxelize(positions, faces, voxel)
@@ -290,15 +291,44 @@ def _restore_small_patches(
     count = len(hidden)
     _, piece = connected_components(coo_matrix((np.ones(len(left)), (left, right)), shape=(count, count)), directed=False)
     size = np.bincount(piece, weights=area)
-    # the border of a piece: edges with one hidden face on them
-    unique, first, shared = np.unique(edges, axis=0, return_index=True, return_counts=True)
-    single = first[shared == 1]
-    length = np.linalg.norm(positions[edges[single, 0]] - positions[edges[single, 1]], axis=1)
-    border = np.bincount(piece[owner[single]], weights=length, minlength=len(size))
-    restore = (size < patch) | (size < thin * border)
+    shallow = _shallow_pieces(positions, faces, hidden, seen, piece, len(size), thin)
+    restore = (size < patch) | shallow
     out = seen.copy()
     out[hidden[restore[piece]]] = True
     return out
+
+
+def _shallow_pieces(
+    positions: np.ndarray,
+    faces: np.ndarray,
+    hidden: np.ndarray,
+    seen: np.ndarray,
+    piece: np.ndarray,
+    count: int,
+    depth: float,
+) -> np.ndarray:
+    """A mask over ``count`` pieces of the ``hidden`` faces (``piece`` gives each one's): True where nowhere is deeper than ``depth``.
+
+    Depth is the distance along the surface from the piece's border, the vertices where it meets a face that is
+    ``seen``.  A ragged border is long and does not make a wide region shallow, as a ratio of area to border
+    length did.  A piece with no border at all (a closed shell that is hidden whole) is infinitely deep.
+    """
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import dijkstra
+
+    n = len(positions)
+    inner = faces[hidden]
+    border = np.intersect1d(np.unique(inner), np.unique(faces[seen]))
+    pairs = np.concatenate([inner[:, [0, 1]], inner[:, [1, 2]], inner[:, [2, 0]]])
+    length = np.linalg.norm(positions[pairs[:, 0]] - positions[pairs[:, 1]], axis=1)
+    graph = coo_matrix((length, (pairs[:, 0], pairs[:, 1])), shape=(n, n)).tocsr()
+    if len(border):
+        reach = dijkstra(graph, directed=False, indices=border, min_only=True)
+    else:
+        reach = np.full(n, np.inf)
+    deepest = np.zeros(count)
+    np.maximum.at(deepest, np.repeat(piece, 3), reach[inner.reshape(-1)])
+    return deepest < depth
 
 
 def protected(positions: np.ndarray, faces: np.ndarray) -> np.ndarray:
@@ -567,14 +597,19 @@ def _zip_loop(
 
 
 def trim_hem(
-    positions: np.ndarray, faces: np.ndarray, window: float = 0.08, minimum: float = 1.0, margin: float = 0.003
+    positions: np.ndarray,
+    faces: np.ndarray,
+    window: float = 0.08,
+    minimum: float = 1.0,
+    margin: float = 0.003,
+    snap: float = 0.08,
 ) -> tuple[np.ndarray, np.ndarray]:
     """The mesh with the ragged lower edge of each garment made level.
 
     A hem is an open boundary at least ``minimum`` long.  Its height is taken against the angle round its
     middle, filtered with a circular median over ``window`` of arc and then a moving average over the
     same, and that smooth curve is the new edge: the strands hanging below it are removed, and the edge
-    is moved onto it.  Only cloth at the radius of the hem is cut, so the legs and feet inside a skirt
+    is moved onto it where it is within ``snap`` of it.  Only cloth at the radius of the hem is cut, so the legs and feet inside a skirt
     are not.  Meshes with no such boundary come back as they are.
     """
     from scipy.ndimage import median_filter, uniform_filter1d
@@ -594,9 +629,12 @@ def trim_hem(
         angle = np.arctan2(points[:, 2] - middle[1], points[:, 0] - middle[0])
         radius = np.linalg.norm(points[:, [0, 2]] - middle, axis=1)
         order = np.argsort(angle)
-        theta, height, reach = angle[order], points[order, 1], radius[order]
-        edge = _perimeter(positions, loop) / len(loop)
-        size = max(3, 2 * int(round(window / 2 / edge)) + 1)
+        perimeter = _perimeter(positions, loop)
+        samples = max(64, int(round(perimeter / 0.01)))  # the window is arc length, so the loop is read at even steps
+        theta = np.linspace(-np.pi, np.pi, samples, endpoint=False)
+        height = np.interp(theta, angle[order], points[order, 1], period=2 * np.pi)
+        reach = np.interp(theta, angle[order], radius[order], period=2 * np.pi)
+        size = max(3, 2 * int(round(window / 2 / (perimeter / samples))) + 1)
         level = uniform_filter1d(median_filter(height, size=size, mode='wrap'), size=size, mode='wrap')
         curves.append((middle, theta, level, reach))
         there = np.arctan2(centre_of_face[:, 2] - middle[1], centre_of_face[:, 0] - middle[0])
@@ -612,7 +650,9 @@ def trim_hem(
             if np.linalg.norm(points[:, [0, 2]].mean(axis=0) - middle) > 0.2 * reach.mean():
                 continue
             there = np.arctan2(points[:, 2] - middle[1], points[:, 0] - middle[0])
-            positions[loop, 1] = np.interp(there, theta, level, period=2 * np.pi)
+            target = np.interp(there, theta, level, period=2 * np.pi)
+            near = np.abs(positions[loop, 1] - target) < snap  # the lips of a deep notch stay where they are
+            positions[np.array(loop)[near], 1] = target[near]
     return compact(positions, trimmed)
 
 

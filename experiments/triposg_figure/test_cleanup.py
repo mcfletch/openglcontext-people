@@ -90,21 +90,27 @@ class TestVisibility:
         assert not seen[first_large:first_small].any()
         assert seen[first_small:].all()
 
-    def test_a_thin_hidden_strip_is_kept_and_a_wide_hidden_sheet_is_not(self):
-        outer = trimesh.creation.icosphere(subdivisions=3, radius=1.5)
-        ribbon = _sheet(rows=6, columns=100)  # 6 cm by 1 m, inside the sphere
-        wide = _sheet(rows=50, columns=100)  # 50 cm by 1 m
-        parts = [(np.asarray(outer.vertices), np.asarray(outer.faces))]
-        for sheet, shift in ((ribbon, (-0.5, -0.5, 0.0)), (wide, (-0.5, 0.2, -0.5))):
-            parts.append((sheet[0] + shift, sheet[1]))
-        offsets = np.cumsum([0] + [len(p) for p, _ in parts])
-        positions = np.vstack([p for p, _ in parts])
-        faces = np.vstack([f + o for (_, f), o in zip(parts, offsets, strict=False)])
-        # every sheet is seen from nowhere: both are inside the sphere; the sphere is not what is asked about
-        seen = cleanup.visible_faces(positions, faces, voxel=0.03, patch=0.01, thin=0.08)
-        first_ribbon, first_wide = len(outer.faces), len(outer.faces) + len(parts[1][1])
-        assert seen[first_ribbon:first_wide].all()
-        assert not seen[first_wide:].any()
+    @pytest.mark.parametrize(('columns', 'restored'), [(6, True), (50, False)])
+    def test_a_hidden_strip_beside_seen_surface_is_put_back_only_when_narrow(self, columns, restored):
+        positions, faces = _sheet(rows=40, columns=100)
+        centre = positions[faces].mean(axis=1)[:, 0]
+        seen = np.abs(centre - 0.5) > columns * 0.005  # a strip of that many columns is hidden
+        mended = cleanup._restore_small_patches(positions, faces, seen, patch=0.001, thin=0.08)
+        assert mended.all() == restored
+
+    def test_a_wide_hidden_region_with_a_ragged_border_is_still_removed(self):
+        """A ragged border is long, which made a region's area look small beside it."""
+        outer = trimesh.creation.icosphere(subdivisions=3, radius=1.0)
+        inner = trimesh.creation.icosphere(subdivisions=3, radius=0.5)
+        rng = np.random.default_rng(5)
+        low = inner.triangles_center[:, 1] < -0.1
+        keep = ~(low & (rng.random(len(inner.faces)) < 0.5))  # a bowl with a torn rim
+        positions = np.vstack([np.asarray(outer.vertices), np.asarray(inner.vertices)])
+        faces = np.vstack([np.asarray(outer.faces), np.asarray(inner.faces)[keep] + len(outer.vertices)])
+        seen = cleanup.visible_faces(positions, faces, voxel=0.03)
+        corners = positions[faces[len(outer.faces) :]]
+        area = 0.5 * np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1)
+        assert area[seen[len(outer.faces) :]].sum() < 0.3 * area.sum()  # torn-off scraps under the patch size come back
 
     def test_protected_vertices_keep_their_faces_however_hidden(self):
         outer = trimesh.creation.icosphere(subdivisions=3, radius=1.0)
@@ -368,6 +374,25 @@ class TestHem:
         trimmed, kept = cleanup.trim_hem(everything, np.vstack([faces, np.asarray(foot.faces) + len(positions)]))
         present = {tuple(np.round(p, 6)) for p in trimmed[np.unique(kept)]}
         assert {tuple(np.round(p, 6)) for p in np.asarray(foot.vertices)} <= present
+
+    def test_a_hem_with_widely_spaced_vertices_is_levelled_over_the_same_arc(self):
+        positions, faces = _skirt(spacing=0.03, ragged=0.06, radius=0.5, height=0.9, seed=4)
+        positions, faces = cleanup.split_pinches(positions, faces)
+        low = min(cleanup._boundary_loops(faces), key=lambda loop: positions[loop][:, 1].mean())
+        trimmed, kept = cleanup.trim_hem(positions, faces)
+        hem = trimmed[min(cleanup._boundary_loops(kept), key=lambda loop: trimmed[loop][:, 1].mean())][:, 1]
+        assert _roughness(hem) < 0.6 * _roughness(positions[low][:, 1])
+
+    def test_the_top_of_a_deep_narrow_notch_is_not_dragged_down_to_the_hem(self):
+        positions, faces = _skirt(ragged=0.0)  # a straight hem
+        around = int(round(2 * np.pi * 0.3 / 0.01))
+        columns = np.round(np.arctan2(positions[faces].mean(axis=1)[:, 2], positions[faces].mean(axis=1)[:, 0]) / (2 * np.pi) * around).astype(int)
+        notch = (columns % around == 5) & (positions[faces].mean(axis=1)[:, 1] < 0.35)  # 25 cm up from the hem, one cell wide
+        top = positions[faces[~notch]][:, :, 1]
+        trimmed, kept = cleanup.trim_hem(positions, faces[~notch])
+        edge = trimmed[np.unique(kept)]
+        assert edge[:, 1].max() > 0.5  # nothing was lowered through the body of the skirt
+        assert top.max() <= 0.6 + 1e-9
 
     def test_a_mesh_with_no_hem_is_returned_unchanged(self):
         ball = trimesh.creation.icosphere(subdivisions=3)

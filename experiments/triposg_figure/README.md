@@ -13,9 +13,11 @@ game's triangle budget.
   it. The surface is voxelised; a face stays when the voxel just outside it has a clear line to infinity along one of
   48 directions between 10 degrees below the horizon and straight up. `cleanup.protected` exempts the head, the feet
   and the ends of limbs, whose gaps are narrower than a voxel.
-  Hidden pieces are put back when they are under 0.04 m^2 or a strip less than about 16 cm wide (area under 0.08 times
-  the length of their border): a strip of cloth behind a braid, or the walls of a deep pleat, is hidden from every sampled
-  direction and is still surface. What stays removed is the wide hidden regions, the inside of a garment.
+  Hidden pieces are put back when they are under 0.04 m^2 or nowhere deeper than 8 cm from the visible surface along
+  the piece (a strip under about 16 cm wide): a strip of cloth behind a braid, or the walls of a deep pleat, is hidden
+  from every sampled direction and is still surface. What stays removed is the wide hidden regions, the inside of a
+  garment. Depth is measured along the surface because a ragged border is long, and a ratio of area to border length
+  put the whole hollow of a skirt back.
 - `cleanup.split_pinches`, `cleanup.zip_gaps` - culling opens slits where a pleat's walls were removed. A vertex where two strands
   touch is split into one copy per fan so every open edge is on a loop that closes. Each loop is then closed as a
   zipper closes: of three consecutive boundary vertices, the one pair with the shortest closing edge under 5 cm is
@@ -32,3 +34,12 @@ game's triangle budget.
 
 Heights are shares of the figure's height, so the figure has to stand with y up. Hands are found by shape, not by
 pose, but a skirt is recognised only from its cross-section at a quarter of the height.
+
+## Running the corpus
+
+    python run_corpus.py [NAME ...]        needs the flux-server at http://172.17.0.1:8000 (--url)
+
+One geometry request at a time (about 33 s each), then the cleanup (about 10 s) and four `oglc-view` snapshots. Each
+character gets `corpus/NAME/work/triposg/` with `front.png`, `raw.glb`, `figure.glb`, `result.json` (stage seconds, face
+counts, open boundary loops and their length) and `sheet.png`; `corpus/triposg_sheet.png` stacks them. Open edges are
+counted with vertices at one position taken as one, since the decimator splits vertices at hard edges.
