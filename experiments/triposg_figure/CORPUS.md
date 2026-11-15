@@ -46,6 +46,17 @@ commit refuses a picture without alpha; until it is restarted, cut the photograp
 `samples/fighter_12k.glb` is the corrected fighter at 12 000 faces, kept in the repository because `corpus/` is gitignored.
 It is the output of `run_corpus.py fighter`; open it with `oglc-view samples/fighter_12k.glb`.
 
+## Textured figures with grafted heads
+
+`graft_head.py` models each head from its restored picture and joins it to the body at the neck (README, "A head modelled from the head's picture").
+17 of 18 characters take a grafted head; the forge's helmeted head does not register to the body (mean distance 0.045 of the figure's height against
+a limit of 0.01) and keeps the body model's head. Front and back photographs against the textured figures (`evaluate_bake.py`): mean CIE Lab
+difference 1.5 to 4.0, under 8 per cent of pixels over 15.
+
+Visible on the face close-ups: hair texture on the face at a loose hairline (ranger, traveller), a seam where the neck meets the body's collar
+(healer, redhead), and notches at the hairline of a shaved head (innkeeper, scholar). The archer's cut passes through the hair, which leaves
+four open loops closed by fans.
+
 ## Known defects
 
 - Hems of skirts and coats keep small ragged bits (dancer, baker, redhead).

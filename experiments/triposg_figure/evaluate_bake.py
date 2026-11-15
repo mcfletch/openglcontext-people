@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import atlas_bake
+import head_graft
 import labels
 import numpy as np
 import trimesh
@@ -87,11 +88,11 @@ def main() -> None:
 
     for name in sys.argv[1:]:
         work = CORPUS / name / 'work' / 'triposg'
-        mesh = trimesh.load(work / 'figure.glb', force='mesh', process=False)
+        mesh = trimesh.load(head_graft.figure_path(work), force='mesh', process=False)
         positions, faces = np.asarray(mesh.vertices, float), np.asarray(mesh.faces)
-        face_labels = np.load(work / 'face_labels.npy')
+        face_labels = np.load(head_graft.labels_path(work))
         atlas = np.asarray(Image.open(work / 'atlas.png').convert('RGB'))
-        new_positions, new_faces, uv = atlas_bake.unwrap(positions, faces, face_labels, resolution=apply_bake.SIZE)
+        new_positions, new_faces, uv = apply_bake.unwrap_figure(positions, faces, face_labels)
         report = {}
         for view in ('front', 'back'):
             photo = np.asarray(Image.open(work / f'{view}.png').convert('RGB'))

@@ -90,3 +90,32 @@ class TestTransfer:
         hidden_piece = np.arange(len(faces)) >= len(big_faces)
         assert not seen[hidden_piece].any()
         assert (found[hidden_piece] > 0).all()
+
+
+class TestUnifySkin:
+    def scene(self):
+        positions, faces = sphere(centre=(0.0, 0.0, 0.0), radius=0.3)
+        far_positions, far_faces = sphere(centre=(3.0, 0.0, 0.0), radius=0.3)
+        return np.vstack([positions, far_positions]), np.vstack([faces, far_faces + len(positions)]), len(faces)
+
+    def test_arm_and_leg_labels_in_the_head_become_the_face(self):
+        positions, faces, near = self.scene()
+        found = np.full(len(faces), 4, np.uint8)  # clothes
+        found[:near] = 11
+        found[0:200] = 14  # arm
+        found[200:400] = 12  # leg
+        found[near:] = 15  # an arm far from the head
+        out = labels.unify_skin(positions, faces, found)
+        assert (out[:near] == 11).all()
+        assert (out[near:] == 15).all()
+
+    def test_a_label_that_is_not_skin_stays(self):
+        positions, faces, near = self.scene()
+        found = np.full(len(faces), 11, np.uint8)
+        found[10:50] = 2  # hair
+        assert (labels.unify_skin(positions, faces, found)[10:50] == 2).all()
+
+    def test_without_a_face_the_labels_are_unchanged(self):
+        positions, faces, _ = self.scene()
+        found = np.full(len(faces), 14, np.uint8)
+        assert (labels.unify_skin(positions, faces, found) == found).all()

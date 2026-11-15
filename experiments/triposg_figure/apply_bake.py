@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import atlas_bake
+import head_graft
 import labels
 import numpy as np
 import trimesh
@@ -22,6 +23,7 @@ import glview  # noqa: E402 the path above is needed first
 
 CORPUS = HERE.parent / 'clothes_reduce' / 'corpus'
 SIZE = 2048
+FACE_DENSITY = 2.0  # the face's charts get four times the texels per unit area
 VIEWS = ('front', 'back', 'side')
 
 
@@ -35,28 +37,25 @@ def face_views(work: Path, size: int) -> tuple[dict, dict, dict, dict]:
         if not isinstance(entry, dict) or not entry.get('usable'):
             continue
         name = f'face_{view}'
-        photos[name] = np.asarray(Image.open(work / f'face_{view}.png').convert('RGB').resize((size, size), Image.LANCZOS))
-        masks[name] = np.asarray(Image.open(work / f'face_mask_{view}.png').resize((size, size))) > 127
+        suffix = '_aligned' if entry.get('aligned') else ''  # warped to the mesh's landmarks by face_cameras.py
+        photos[name] = np.asarray(Image.open(work / f'face_{view}{suffix}.png').convert('RGB').resize((size, size), Image.LANCZOS))
+        masks[name] = np.asarray(Image.open(work / f'face_mask_{view}{suffix}.png').resize((size, size))) > 127
         cameras[name] = labels.FrontCamera(entry['scale'], entry['centre'][0], entry['centre'][1], size)
         rotations[name] = np.array(entry['rotation'])
     return photos, masks, cameras, rotations
 
 
-def head_region(positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray) -> tuple[np.ndarray, float] | None:
-    """(centre, radius) of the head: the face-labelled surface's middle, and 1.7 times the distance within which 95 per cent of it lies."""
-    face = np.unique(faces[face_labels == 11])
-    if len(face) < 20:
-        return None
-    centre = positions[face].mean(axis=0)
-    return centre, 1.7 * float(np.percentile(np.linalg.norm(positions[face] - centre, axis=1), 95))
+def unwrap_figure(positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The atlas layout of a figure, ``atlas_bake.unwrap`` at ``SIZE`` with the face's charts at ``FACE_DENSITY``: what the bake and its evaluation both use."""
+    return atlas_bake.unwrap(positions, faces, face_labels, resolution=SIZE, density={labels.FACE: FACE_DENSITY})
 
 
 def texture_figure(name: str) -> None:
     """Bake ``name``'s photographs into an atlas and write ``atlas.png`` and ``textured.glb``."""
     work = CORPUS / name / 'work' / 'triposg'
-    mesh = trimesh.load(work / 'figure.glb', force='mesh', process=False)
+    mesh = trimesh.load(head_graft.figure_path(work), force='mesh', process=False)
     positions, faces = np.asarray(mesh.vertices, float), np.asarray(mesh.faces)
-    face_labels = np.load(work / 'face_labels.npy')
+    face_labels = np.load(head_graft.labels_path(work))
     photos = {view: np.asarray(Image.open(work / f'{view}.png').convert('RGB')) for view in VIEWS}
     masks = {view: np.asarray(Image.open(work / f'mask_{view}.png')) > 0 for view in VIEWS}
     photos['side2'], masks['side2'] = photos['side'][:, ::-1], masks['side'][:, ::-1]  # the other flank, by symmetry
@@ -65,14 +64,15 @@ def texture_figure(name: str) -> None:
         view: labels.fit_front_camera(positions @ atlas_bake.ROTATIONS[view].T, faces, masks[view], viewer) for view in photos
     }
     extra_photos, extra_masks, extra_cameras, rotations = face_views(work, photos['front'].shape[0])
+    aligned = 'face_restore' in extra_photos and head_graft.figure_path(work).name == 'figure_head.glb'  # the head picture is the one its mesh was modelled from
     photos.update(extra_photos)
     masks.update(extra_masks)
     cameras.update(extra_cameras)
-    new_positions, new_faces, uv = atlas_bake.unwrap(positions, faces, face_labels, resolution=SIZE)
+    new_positions, new_faces, uv = unwrap_figure(positions, faces, face_labels)
     stats: dict[str, int] = {}
     texture = atlas_bake.bake(
         new_positions, new_faces, uv, photos, cameras, viewer, SIZE, masks=masks, face_labels=face_labels, stats=stats,
-        rotations=rotations, head=head_region(positions, faces, face_labels),
+        rotations=rotations, head=labels.head_region(positions, faces, face_labels), aligned=aligned,
     )  # fmt: skip
     Image.fromarray(texture).save(work / 'atlas.png')
     surface = atlas_bake.roughness_atlas(new_faces, uv, face_labels, SIZE)
@@ -86,7 +86,9 @@ def texture_figure(name: str) -> None:
         roughnessFactor=1.0,
     )
     visual = trimesh.visual.TextureVisuals(uv=gltf_uv, material=material)
-    trimesh.Trimesh(new_positions, new_faces, visual=visual, process=False).export(work / 'textured.glb')
+    trimesh.Trimesh(
+        new_positions, new_faces, vertex_normals=atlas_bake.smooth_normals(new_positions, new_faces), visual=visual, process=False
+    ).export(work / 'textured.glb')  # without normals a viewer shades each face flat
     overlaps = ' '.join(f'{cameras[view].overlap:.3f}' for view in photos)
     print(name, f'cameras {overlaps}', f'texels {stats}')
 

@@ -67,3 +67,94 @@ class TestPlausible:
     )  # fmt: skip
     def test_a_view_must_be_turned_the_way_it_was_asked_for(self, view, yaw, expected):
         assert face_cameras.plausible(view, yaw) is expected
+
+
+class TestSilhouettePairs:
+    def discs(self, picture_radius):
+        rows, columns = np.mgrid[:200, :200]
+        return (columns - 100) ** 2 + (rows - 100) ** 2 <= picture_radius**2
+
+    def test_a_mesh_outline_is_paired_with_the_picture_outline_beside_it(self):
+        placed, found = face_cameras.silhouette_pairs(self.discs(50), self.discs(56), limit=200)
+        assert len(placed) > 20
+        assert np.allclose(np.hypot(*(placed - 100).T), 50, atol=2)
+        assert np.allclose(np.hypot(*(found - 100).T), 56, atol=2)
+
+    def test_an_outline_beyond_reach_is_not_paired(self):
+        placed, _ = face_cameras.silhouette_pairs(self.discs(30), self.discs(70), limit=200)
+        assert len(placed) == 0
+
+    def test_points_below_the_limit_row_are_left_out(self):
+        placed, found = face_cameras.silhouette_pairs(self.discs(50), self.discs(56), limit=100)
+        assert placed[:, 1].max() < 100
+
+
+class TestYawCamera:
+    def scene(self, yaw, pitch_error=0.0):
+        rng = np.random.default_rng(3)
+        points = rng.normal(size=(200, 3)) * [0.1, 0.12, 0.08]
+        c, s = np.cos(yaw), np.sin(yaw)
+        rotation = np.array([[c, 0.0, -s], [0.0, 1.0, 0.0], [s, 0.0, c]])
+        pixels = 416 + 1900 * (points @ rotation.T)[:, :2] * [1, -1] + [5.0, 3.0]
+        return points, pixels, rotation
+
+    def test_the_turn_of_the_view_is_found_from_a_head_that_is_turned_alone(self):
+        points, pixels, rotation = self.scene(np.radians(40))
+        found, scale, centre = face_cameras.yaw_camera(points, pixels, 832, np.eye(3))
+        assert np.allclose(found, rotation, atol=1e-3)
+        assert scale == pytest.approx(1900, rel=1e-3)
+        assert face_cameras.residual(points, pixels, found, scale, centre, 832) < 0.1
+
+    def test_the_base_rotation_is_kept_apart_from_the_yaw(self):
+        points, pixels, rotation = self.scene(np.radians(-35))
+        tilt = np.array([[1.0, 0.0, 0.0], [0.0, np.cos(0.1), -np.sin(0.1)], [0.0, np.sin(0.1), np.cos(0.1)]])
+        pixels = 416 + 1900 * (points @ (rotation @ tilt).T)[:, :2] * [1, -1] + [5.0, 3.0]
+        found, scale, centre = face_cameras.yaw_camera(points, pixels, 832, tilt)
+        assert np.allclose(found, rotation @ tilt, atol=1e-3)
+
+    def test_the_search_stays_within_the_limits_given(self):
+        points, pixels, _ = self.scene(np.radians(40))
+        found, _, _ = face_cameras.yaw_camera(points, pixels, 832, np.eye(3), limits=(-70.0, -25.0))
+        assert -70.5 <= np.degrees(np.arctan2(found[2][0], found[2][2])) <= -24.5
+
+
+class TestWarp:
+    def pairs(self):
+        rng = np.random.default_rng(5)
+        placed = rng.uniform(100, 900, size=(60, 2))
+        return placed, placed + [12.0, -7.0]
+
+    def test_a_picture_shifted_by_the_pairs_is_read_shifted(self):
+        placed, found = self.pairs()
+        read, smoothing = face_cameras.warp_field(placed, found, (1024, 1024))
+        middle = read[32, 32]
+        assert middle == pytest.approx(np.array([32 * 1023 / 63, 32 * 1023 / 63]) + [12.0, -7.0], abs=1.0)
+        assert smoothing == 0.0
+
+    def test_a_landmark_far_from_the_others_is_dropped(self):
+        placed, found = self.pairs()
+        found = found.copy()
+        found[0] += [150.0, 150.0]
+        read, _ = face_cameras.warp_field(placed, found, (1024, 1024))
+        column, row = int(round(placed[0][0] / 1023 * 63)), int(round(placed[0][1] / 1023 * 63))
+        lattice = np.array([column, row]) * 1023 / 63
+        assert read[row, column] - lattice == pytest.approx([12.0, -7.0], abs=15.0)  # the lattice point nearest it, not carried 150 px off
+
+    def test_a_mapping_that_would_fold_is_smoothed_until_it_does_not(self):
+        placed = np.array([[300.0, 300.0], [320.0, 300.0], [700.0, 700.0], [100, 900], [900, 100], [900, 900], [100, 100]])
+        found = placed.copy()
+        found[1] = [280.0, 300.0]  # a neighbour that crosses its partner
+        read, smoothing = face_cameras.warp_field(placed, found, (1024, 1024))
+        step = 1023 / 63
+        d_column, d_row = np.gradient(read, axis=1) / step, np.gradient(read, axis=0) / step
+        area = d_column[..., 0] * d_row[..., 1] - d_column[..., 1] * d_row[..., 0]
+        assert area.min() > 0.3
+
+    def test_the_picture_is_resampled_through_the_mapping(self):
+        placed, found = self.pairs()
+        picture = np.zeros((1024, 1024), np.uint8)
+        picture[500:600, 512:612] = 255
+        out = face_cameras.warp_picture(picture, placed, found)
+        # a point of the mesh at (c, r) takes the picture at (c + 12, r - 7): the block appears 12 px left and 7 px lower
+        assert out[550 + 7, 562 - 12] == 255
+        assert out[550 + 7, 562 + 80] == 0

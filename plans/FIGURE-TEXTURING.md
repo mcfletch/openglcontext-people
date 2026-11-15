@@ -150,6 +150,29 @@ can belong to another part (a dancer's skirt side, the sides of faces); the bake
 mesh is unlit-looking where the photograph's shadows are baked in. Next: the side photograph (`person-side.png`, present for all 18) as a third camera,
 the fill restricted to the same chart or label, then the fabric replacement for the cloth regions.
 
+## Head modelled from its own picture (2026-11-15)
+
+The face views on the body's 12 000 face mesh came out blotchy because the body model's face is a lump: eyes and lips of a picture have no
+place on it. The generator given only the restored head picture models a face. `graft_head.py` requests that head, `head_graft.py` registers it to
+the body (similarity ICP, 0.2 per cent of the figure's height), cuts both at the neck, reduces the head to 4 000 triangles and bridges the loops.
+
+Findings:
+
+- The generator's frame relates to its input picture by the silhouette: the camera that lays the mesh's silhouette over the picture's mask is the
+  picture's camera to within about 12 px of 832, and a plain projection through it puts eyes and lips on the mesh.
+- That leaves 1 to 2 per cent of the picture between landmark positions, so a thin-plate warp driven by landmarks found on a grey render of the
+  mesh and on the picture (the same detector on both) aligns the picture to the mesh, and silhouette pairs (mesh outline to mask outline above the
+  chin) place the ears and hairline.
+- A turned picture's pitch and roll fitted from face landmarks are loose, and the error moves the ears by it times their depth; a yaw-only camera
+  about the restored picture's, searched in a plausible range, replaces it.
+- What had hidden the alignment: the palette and photograph gates in the bake (they refuse eyes, brows and lips), the side photographs added over
+  the head pictures, the front and back photographs averaged with a sharper picture a few pixels off, nearest-pixel sampling, and a textured mesh
+  exported without normals so a viewer shaded it flat. With those fixed the dancer's head reads as the photograph.
+
+Open: ears are placed from the silhouette and yaw alone; the photograph's lighting, including the shadow under the chin, is baked in (de-lighting is
+still to do); the neck seam is a flat plane cut across the shoulders of an off-shoulder dress; characters whose restore view is unusable keep the body
+model's head.
+
 ## Rig, instancing and levels of detail
 
 The engine draws N copies of one skinned character as a single instanced draw with a joint palette per instance (`passes/instancing.py`, `_skinning_inc.glsl`). The measured cost is 124 fps for 250 figures of 57 bones and about 4 000 vertices. The output therefore has to load as a `CharacterModel` and batch.

@@ -13,7 +13,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
-__all__ = ['FrontCamera', 'fit_front_camera', 'transfer_labels']
+__all__ = ['FACE', 'FrontCamera', 'SKIN_LABELS', 'fit_front_camera', 'head_region', 'transfer_labels', 'unify_skin']
+
+FACE = 11  # ``segformer_labels.CLASSES`` number of the face
+SKIN_LABELS = (11, 12, 13, 14, 15)  # face, legs and arms: the classes that carry bare skin
 
 
 @dataclass(frozen=True)
@@ -143,3 +146,31 @@ def transfer_labels(
     found = counts.argmax(axis=1).astype(np.int64)
     spread = _spread(faces, found, seen, classes)
     return _nearest(positions, faces, spread).astype(np.uint8), seen
+
+
+def head_region(positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray) -> tuple[np.ndarray, float] | None:
+    """(centre, radius) of the head: the face-labelled surface's middle, and 1.7 times the distance within which 95 per cent of it lies.
+
+    None where fewer than twenty vertices carry the face label.
+    """
+    face = np.unique(faces[face_labels == FACE])
+    if len(face) < 20:
+        return None
+    centre = positions[face].mean(axis=0)
+    return centre, 1.7 * float(np.percentile(np.linalg.norm(positions[face] - centre, axis=1), 95))
+
+
+def unify_skin(positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray) -> np.ndarray:
+    """``face_labels`` with every skin class (``SKIN_LABELS``) inside the head region made the face.
+
+    The segmenter calls parts of a face an arm or a leg; a baked texture is matched in exposure per label, so
+    those parts would come out in a different tone from the rest of the face.
+    """
+    region = head_region(positions, faces, face_labels)
+    if region is None:
+        return face_labels
+    centre, radius = region
+    inside = np.linalg.norm(positions[faces].mean(axis=1) - centre, axis=1) < radius
+    out = face_labels.copy()
+    out[inside & np.isin(face_labels, SKIN_LABELS)] = FACE
+    return out

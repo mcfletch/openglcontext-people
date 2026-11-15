@@ -40,21 +40,31 @@ SIDE_FADE = 0.3  # a side view paints fully where the front and back weigh nothi
 
 
 def unwrap(
-    positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray, resolution: int = 2048, padding: int = 4
+    positions: np.ndarray,
+    faces: np.ndarray,
+    face_labels: np.ndarray,
+    resolution: int = 2048,
+    padding: int = 4,
+    density: dict[int, float] | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(positions, faces, uv) of the mesh with every vertex split where the labels of its faces differ, and an atlas for it.
 
     A vertex is one vertex per label that uses it, so no chart can join two labels.  The result has the same faces in the same order; ``uv`` is
     (V, 2) in [0, 1].  ``resolution`` and ``padding`` are xatlas's atlas size and the texels kept clear round a chart.
+    ``density`` maps a label to a factor by which its charts get more texels per unit length than the rest (their area grows
+    with its square): the face is looked at from close and a picture of it has more detail than the body's share of an atlas holds.
     """
     import xatlas
 
     key = (faces.astype(np.int64) * 256 + face_labels[:, None]).reshape(-1)
     unique, inverse = np.unique(key, return_inverse=True)
     split_positions = positions[unique // 256]
+    packed = split_positions.copy()  # what xatlas measures: a label's charts are laid out as if it were this much larger
+    for label, factor in (density or {}).items():
+        packed[unique % 256 == label] *= factor
     split_faces = inverse.reshape(-1, 3)
     atlas = xatlas.Atlas()
-    atlas.add_mesh(split_positions.astype(np.float32), split_faces.astype(np.uint32))
+    atlas.add_mesh(packed.astype(np.float32), split_faces.astype(np.uint32))
     options = xatlas.PackOptions()
     options.resolution = resolution
     options.padding = padding
@@ -182,7 +192,12 @@ def _seen_colours(
     if mask is not None:
         visible &= mask[rows, columns]
     weight = np.where(visible, np.clip(normals[:, 2] - FACING, 0.0, None) ** 2, 0.0)
-    return photo[rows, columns].astype(np.float64), weight
+    # bilinear: a head picture is sampled finer than a pixel where a chart is magnified
+    from scipy.ndimage import map_coordinates
+
+    where = [(pixel[:, 1] - 0.5).clip(0, camera.size - 1), (pixel[:, 0] - 0.5).clip(0, camera.size - 1)]
+    colour = np.stack([map_coordinates(photo[..., c].astype(np.float64), where, order=1) for c in range(3)], axis=1)
+    return colour, weight
 
 
 def _fill_by_label(
@@ -238,6 +253,7 @@ def bake(
     sources: np.ndarray | None = None,
     rotations: dict[str, np.ndarray] | None = None,
     head: tuple[np.ndarray, float] | None = None,
+    aligned: bool = False,
 ) -> np.ndarray:
     """The atlas picture, (size, size, 3) uint8, of the mesh painted from the ``photos`` of its ``cameras`` ('front', 'back' and 'side').
 
@@ -248,7 +264,8 @@ def bake(
     A texel still bare takes the colour of the nearest painted texel of its label in 3D, and the margin round the charts that of the nearest in the atlas.
     Views named ``face_...`` (a sharper picture of the head, and turned ones) take their rotation from ``rotations`` and paint every label but
     clothes (``NOT_HEAD``) within ``head``, a centre and a radius: full weight inside the radius and none beyond one and four tenths of it, at ``FACE_GAIN`` times the weight a primary view
-    has, so they take the head over from the front and back photographs where they see it.  They are matched to the primary views in exposure first.
+    has, so they take the head over from the front and back photographs where they see it.  They are matched to the primary views in exposure first, and a face colour is refused where it is far from the palette of its label or from the front and back photographs'
+    colour, unless ``aligned``: a head picture the head's mesh was modelled from has its eyes, lips and brows where the mesh has them, and those differ from the skin around them.
     ``stats``, if given, receives the number of texels each stage painted (``primary``, ``side``, ``filled``); ``sources``, a (size, size) uint8
     array, receives 0 outside the charts and 1, 2 or 3 for a texel the front or back, the side view or the fill gave its colour.
     """
@@ -284,30 +301,39 @@ def bake(
     origin = np.where(painted, 1, 3).astype(np.uint8)
     primary_mass = mass.copy()
     primary_colour = total / np.maximum(mass, 1e-12)[:, None]
+    face_mass = np.zeros_like(mass)
     if head is not None:
         distance = np.linalg.norm(points - head[0], axis=1)
         region = np.clip(1.0 - (distance - head[1]) / (0.4 * head[1]), 0.0, 1.0) * ~np.isin(groups, NOT_HEAD)
-        for name in photos:
-            if not name.startswith('face_'):
-                continue
+        face_total = np.zeros_like(total)
+        anchor, anchored = primary_colour, painted  # what a head picture's exposure is matched to: the restored picture first, once it has painted
+        for name in sorted((n for n in photos if n.startswith('face_')), key=lambda n: n != 'face_restore'):
             colour, weight = seen_from(name)
             sees = weight > 0
             # one exposure offset for the whole head: SegFormer calls parts of a face an arm or a leg, and an offset per label would step at their borders
-            colour = _matched(colour, np.zeros_like(groups), primary_colour, painted & sees, sees)
-            weight = weight * region * FACE_GAIN
-            if painted.any():  # a strand of hair across a cheek, or skin on hair, is a misalignment and not a colour of that part
+            colour = _matched(colour, np.zeros_like(groups), anchor, anchored & sees, sees)
+            weight = weight**2 * region * FACE_GAIN  # squared again: the view facing the surface squarely gives way to a turned one only at the edges
+            if painted.any() and not aligned:  # a strand of hair across a cheek, or skin on hair, is a misalignment and not a colour of that part
                 weight[weight > 0] *= _consistent(colour[weight > 0], groups[weight > 0], primary_colour[painted], groups[painted], PALETTE_FACE)
                 both = painted & (weight > 0)
                 far = np.linalg.norm(_lab(colour[both]) - _lab(primary_colour[both]), axis=1) > PRIMARY_GATE
                 weight[np.nonzero(both)[0][far]] = 0.0
-            total += colour * weight[:, None]
-            mass += weight
+            face_total += colour * weight[:, None]
+            face_mass += weight
+            if name == 'face_restore':
+                gave = weight > MIN_MASS
+                anchor, anchored = np.where(gave[:, None], colour, anchor), anchored | gave
             origin[weight > MIN_MASS] = 4
+        # where a head picture sees, the front and back photographs give way in proportion to the head region: their head is a few dozen pixels
+        # across, and averaged with a sharper picture that is a few pixels off, it smears the eyes
+        keep = 1.0 - region * (face_mass > MIN_MASS)
+        total = total * keep[:, None] + face_total
+        mass = mass * keep + face_mass
         painted = mass > MIN_MASS
     by_primary = primary_mass > MIN_MASS
     if by_primary.any():
         known = primary_colour[by_primary]
-        fade = np.clip(1.0 - primary_mass / SIDE_FADE, 0.0, 1.0)  # a side view gives way to the front and back where they see squarely
+        fade = np.clip(1.0 - (primary_mass + face_mass) / SIDE_FADE, 0.0, 1.0)  # a side view gives way to the front and back, and to a head picture, where they see squarely
         for name in SIDES:
             if name not in photos:
                 continue

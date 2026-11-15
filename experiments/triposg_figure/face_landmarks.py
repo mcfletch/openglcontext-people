@@ -48,6 +48,15 @@ def main() -> None:
                 found[view] = None
             mask = (np.asarray(rembg.remove(picture, session=session))[..., 3] > 127).astype(np.uint8) * 255
             Image.fromarray(mask, 'L').save(work / f'face_mask_{view}.png')
+        render = work / 'head_render.png'
+        if render.exists():  # a grey render of the grafted head (``graft_head.py``): its landmarks sit on the mesh
+            shown = Image.open(render).convert('RGB')
+            result = detector.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(np.asarray(shown))))
+            found['render'] = (
+                [[p.x * shown.width, p.y * shown.height, p.z * shown.width] for p in result.face_landmarks[0]]
+                if result.face_landmarks
+                else None
+            )
         staged = work / 'face_landmarks.json.new'
         staged.write_text(json.dumps(found))
         os.replace(staged, work / 'face_landmarks.json')

@@ -57,6 +57,29 @@ class TestUnwrap:
         assert np.allclose(new_positions[new_faces], positions[faces])
 
 
+    def test_a_denser_label_gets_more_texels_per_unit_area_and_keeps_its_positions(self):
+        positions, faces = ball()
+        centre = positions[faces].mean(axis=1)
+        face_labels = np.where(centre[:, 1] > 0, 1, 2).astype(np.uint8)
+
+        def share_of_texels_per_area(density):
+            """The upper label's atlas area per unit of surface, over the lower label's."""
+            new_positions, new_faces, uv = bake.unwrap(positions, faces, face_labels, resolution=512, density=density)
+            assert np.allclose(new_positions[new_faces], positions[faces])
+            flat, solid = [], []
+            for corners, dimensions in ((uv[new_faces], 2), (new_positions[new_faces], 3)):
+                edges = corners[:, 1:] - corners[:, :1]
+                if dimensions == 2:
+                    flat = np.abs(edges[:, 0, 0] * edges[:, 1, 1] - edges[:, 0, 1] * edges[:, 1, 0]) / 2
+                else:
+                    solid = np.linalg.norm(np.cross(edges[:, 0], edges[:, 1]), axis=1) / 2
+            ratio = [flat[face_labels == k].sum() / solid[face_labels == k].sum() for k in (1, 2)]
+            return ratio[0] / ratio[1]
+
+        assert share_of_texels_per_area(None) == pytest.approx(1.0, rel=0.5)
+        assert share_of_texels_per_area({1: 2.0}) > 2.5 * share_of_texels_per_area(None)
+
+
 class TestRaster:
     def test_a_triangle_covers_the_texels_inside_it(self):
         uv = np.array([[0.1, 0.1], [0.9, 0.1], [0.1, 0.9]])

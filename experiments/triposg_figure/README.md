@@ -58,6 +58,7 @@ counted with vertices at one position taken as one, since the decimator splits v
 writes `face_labels.npy` and `labels.glb`. `labels.py` holds the camera fit and the transfer; `segment_spike.py` is the MediaPipe comparison.
 
     python back_view.py                      scratch environment with rembg; writes back.png and the person masks
+    python graft_head.py NAME ...            workspace environment, image service; writes head.glb, head_render.png, figure_head.glb
     python apply_bake.py NAME ...            workspace environment; writes atlas.png and textured.glb (2048 atlas, about 4 s per figure)
 
 `atlas_bake.py` holds `unwrap` (charts split at label boundaries), `rasterise` and `bake`.
@@ -69,10 +70,40 @@ paints the other flank (`side2`); each is matched to the front and back in Lab p
 deviations of the colours those gave the label, and fades out where the front or back see the surface squarely. What nothing sees takes the
 blend of the nearest painted texels of its label in 3D.
 
-The head has its own pictures. `face_views.py` crops the head and asks the image service for a sharper picture and two 45 degree turns; `face_landmarks.py`
-(scratch environment) finds MediaPipe face landmarks and head masks in them; `face_cameras.py` lifts the original crop's landmarks onto the
-mesh (MediaPipe's own face shape for depth, put on the surface) and fits an orthographic camera to each generated picture (residual 1 to 5 px
-of 832 on the sample). `apply_bake.py` then bakes them over the head labels at six times the weight of the photographs.
+The head has its own pictures. `face_views.py` crops the head and asks the image service for a sharper picture and two 45 degree turns, and
+`face_landmarks.py` (scratch environment) finds MediaPipe face landmarks and head masks in them. `face_cameras.py` fits an orthographic camera to each
+picture and `apply_bake.py` bakes them over the head labels at six times the weight of the photographs.
+
+### A head modelled from the head's picture
+
+The body model sees a head a few dozen pixels across and makes a lump. The same model given the restored head picture alone
+(`graft_head.py`, `/v1/3d/geometry`) makes a head with eyes, nose, lips and ears. `head_graft.py` registers that head to the body's head with a trimmed
+similarity ICP (mean distance about 0.2 per cent of the figure's height), cuts both meshes at a plane below the chin, reduces the head to 4 000
+triangles and bridges the two boundary loops with a strip of triangles. The result is `figure_head.glb`; `apply_labels.py` labels it into
+`face_labels_head.npy`, and `apply_bake.py`, `evaluate_bake.py` and `face_cameras.py` take `figure_head.glb` and its labels where they exist.
+
+Because the head was modelled from the restored picture, the picture is registered to it:
+
+- `graft_head.py` renders the head mesh in grey from the picture's side (`head_render.png`, `head_render.npz`).
+- `face_landmarks.py` finds landmarks on that render as it does on the pictures.
+- A landmark on the render lies on the mesh surface; its depth is the render's depth image. The restored picture's camera is the one that lays the
+  mesh's silhouette over the picture's mask. A turned picture's camera is the restored one turned about the vertical axis by the yaw that fits the
+  landmarks, searched within 25 to 70 degrees.
+- A thin-plate spline carries each landmark of the mesh to where the picture has it, and carries the points of the mesh's silhouette to the nearest
+  points of the picture's mask outline above the chin (ears and hairline). The warped picture is `face_<view>_aligned.png`, and the bake reads it.
+
+`delight.py` takes the shadows off the skin of each head picture before the warp: the skin is the landmarks' face outline less the eyes, brows and lips, its tone
+is the skin's lightness with dark features narrower than 9 per cent of the picture filled in by a grey closing, and a skin pixel below that tone is
+lifted by 60 per cent of the shortfall, at most 14 of CIE lightness, feathered at the outline. Under-eye shadow, dimples and the chin's shadow go;
+the broad turn of a cheek into shade stays.
+
+In the bake, a head picture replaces the front and back photographs over the head region, the turned pictures are matched in exposure to the restored
+one, the side photographs give way to the head pictures, and the palette and photograph gates that guard a misaligned picture are off. The face's
+charts are laid out as if the face were twice as long in each direction, which gives it four times the texels per unit area, and the exported
+mesh carries smooth normals (without them a viewer shades each triangle flat).
+
+Limits: the ear is placed from the silhouette and the yaw alone, and the turned pictures are generated, so the ear and the area behind it can sit a
+few millimetres off. The photograph's lighting, including the shadow under the chin, is baked in.
 
 ## Measuring and materials
 
