@@ -179,3 +179,47 @@ class TestOutliers:
 
     def test_a_figure_far_below_the_rest_is_not_an_outlier(self):
         assert figure_check.outliers(self.reports([0.5, 0.52, 0.49, 0.51, 0.5, 0.48, 0.0])) == {}
+
+
+class TestTexture:
+    def sheet(self):
+        """A grid of garment faces over a 64 pixel atlas, with a few skin faces: positions, triangles, uv, labels."""
+        positions, triangles, uv, labels = [], [], [], []
+        for row in range(20):
+            for column in range(20):
+                base = len(positions)
+                x, y = column * 0.02, row * 0.02
+                positions += [[x, y, 0], [x + 0.02, y, 0], [x, y + 0.02, 0]]
+                triangles.append([base, base + 1, base + 2])
+                point = [(column + 0.3) / 20, (row + 0.3) / 20]
+                uv += [point, point, point]
+                labels.append(4)
+        return np.array(positions), np.array(triangles), np.array(uv), np.array(labels)
+
+    def atlas(self, patch=None):
+        picture = np.full((64, 64, 3), (60, 90, 160), np.uint8)  # a blue shirt
+        if patch is not None:
+            picture[patch] = (200, 150, 120)  # skin
+        return picture
+
+    def test_a_clean_shirt_has_neither_patchiness_nor_skin(self):
+        positions, triangles, uv, labels = self.sheet()
+        labels = labels.copy()
+        labels[:20] = 14  # the skin faces, coloured as the arm
+        atlas = self.atlas(np.s_[:3, :])
+        report = figure_check.check_texture(positions, triangles, uv, atlas, labels, 1.7)
+        assert report['measures']['patchiness'] == 0.0 and report['measures']['skin_on_garment'] == 0.0
+
+    def test_skin_coloured_garment_faces_among_blue_ones_are_flagged(self):
+        positions, triangles, uv, labels = self.sheet()
+        labels = labels.copy()
+        labels[:20] = 14
+        atlas = self.atlas(np.s_[:3, :])
+        atlas[32:44, 32:44] = (200, 150, 120)  # a patch of garment faces whose texels are skin
+        report = figure_check.check_texture(positions, triangles, uv, atlas, labels, 1.7)
+        assert report['measures']['skin_on_garment'] > 0.03
+        assert [flag for flag in report['flags'] if flag['code'] == 'skin_on_garment']
+
+    def test_a_figure_with_no_skin_faces_is_not_judged(self):
+        positions, triangles, uv, labels = self.sheet()
+        assert figure_check.check_texture(positions, triangles, uv, self.atlas(), labels, 1.7) == {'measures': {}, 'flags': []}

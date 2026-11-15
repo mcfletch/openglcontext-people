@@ -50,6 +50,14 @@ def label_mesh(name: str) -> tuple[np.ndarray, float]:
         camera = labels.fit_front_camera(positions, faces, picture > 0, viewer)
         found, seen = labels.transfer_labels(positions, faces, picture, camera, viewer)
         found = labels.unify_skin(positions, faces, found)
+        if (work / 'pose_landmarks.json').exists():
+            import rig_figure  # the joints are lifted onto the mesh as the rig lifts them
+
+            joints = rig_figure.joints_of(work, positions, faces, viewer)
+            found = labels.relabel_trunk(
+                positions, faces, found, joints['left_shoulder'], joints['right_shoulder'], joints['left_hip'], joints['right_hip']
+            )
+        found = labels.absorb_small_regions(positions, faces, found)  # an island of skin on a coat is the segmenter's, not the figure's
         np.save(work / labels_file, found)
         flat = trimesh.Trimesh(positions[faces].reshape(-1, 3), np.arange(len(faces) * 3).reshape(-1, 3), process=False)
         flat.visual.vertex_colors = np.repeat(np.column_stack([COLOURS[found], np.full(len(found), 255, np.uint8)]), 3, axis=0)

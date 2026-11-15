@@ -12,6 +12,8 @@ glview = pytest.importorskip('glview', reason='needs an EGL context')
 
 import labels  # noqa: E402 the path above is needed first
 
+labels_module = labels
+
 SIZE = 256
 
 
@@ -77,12 +79,16 @@ class TestTransfer:
     def test_the_face_count_of_the_answer_is_the_mesh(self, viewer):
         positions, faces = sphere()
         camera = labels.fit_front_camera(positions, faces, disc((140, 100), 50), viewer)
-        found, seen = labels.transfer_labels(positions, faces, disc((140, 100), 50).astype(np.uint8), camera, viewer)
+        found, seen = labels.transfer_labels(
+            positions, faces, disc((140, 100), 50).astype(np.uint8), camera, viewer
+        )
         assert len(found) == len(faces) == len(seen)
 
     def test_a_separate_hidden_piece_takes_the_label_of_the_nearest_labelled_surface(self, viewer):
         big_positions, big_faces = sphere(centre=(0.0, 0.0, 0.0), radius=0.6)
-        small_positions, small_faces = sphere(centre=(-0.2, 0.0, -0.9), radius=0.1)  # behind the big sphere, joined to nothing
+        small_positions, small_faces = sphere(
+            centre=(-0.2, 0.0, -0.9), radius=0.1
+        )  # behind the big sphere, joined to nothing
         positions = np.vstack([big_positions, small_positions])
         faces = np.vstack([big_faces, small_faces + len(big_positions)])
         camera = labels.fit_front_camera(positions, faces, self.picture() > 0, viewer)
@@ -96,7 +102,11 @@ class TestUnifySkin:
     def scene(self):
         positions, faces = sphere(centre=(0.0, 0.0, 0.0), radius=0.3)
         far_positions, far_faces = sphere(centre=(3.0, 0.0, 0.0), radius=0.3)
-        return np.vstack([positions, far_positions]), np.vstack([faces, far_faces + len(positions)]), len(faces)
+        return (
+            np.vstack([positions, far_positions]),
+            np.vstack([faces, far_faces + len(positions)]),
+            len(faces),
+        )
 
     def test_arm_and_leg_labels_in_the_head_become_the_face(self):
         positions, faces, near = self.scene()
@@ -132,3 +142,93 @@ class TestRegionTable:
         assert table[0]['share'] == pytest.approx(0.8)
         assert table[0]['roughness'] == 0.85
         assert sum(entry['faces'] for entry in table) == 2
+
+
+class TestRelabelTrunk:
+    """A flat torso of faces in a column, with an arm label on the flank faces and a shirt label elsewhere."""
+
+    def scene(self):
+        positions, faces, labels = [], [], []
+        for row in range(6):
+            for column in range(5):
+                x, y = -0.4 + 0.2 * column, 0.2 * row
+                base = len(positions)
+                positions += [[x, y, 0], [x + 0.2, y, 0], [x, y + 0.2, 0], [x + 0.2, y + 0.2, 0]]
+                faces += [[base, base + 1, base + 2], [base + 1, base + 3, base + 2]]
+                labels += [4, 4]
+        return np.array(positions, float), np.array(faces), np.array(labels, np.uint8)
+
+    def joints(self):
+        return {
+            'left_shoulder': np.array([0.4, 1.0, 0.0]),
+            'right_shoulder': np.array([-0.4, 1.0, 0.0]),
+            'left_hip': np.array([0.2, 0.2, 0.0]),
+            'right_hip': np.array([-0.2, 0.2, 0.0]),
+        }
+
+    def test_a_trunk_face_labelled_arm_takes_the_garment_beside_it(self):
+        positions, faces, labels = self.scene()
+        centre = positions[faces].mean(axis=1)
+        flank = (centre[:, 0] > 0.2) & (centre[:, 0] < 0.38) & (centre[:, 1] > 0.3) & (centre[:, 1] < 0.9)
+        labels = labels.copy()
+        labels[flank] = 14
+        out = labels_module.relabel_trunk(positions, faces, labels, **self.joints())
+        assert flank.sum() > 3
+        assert (out[flank] == 4).all()
+
+    def test_an_arm_beyond_the_shoulders_keeps_its_label(self):
+        positions, faces, labels = self.scene()
+        centre = positions[faces].mean(axis=1)
+        outside = centre[:, 0] > 0.38
+        labels = labels.copy()
+        labels[outside] = 14
+        out = labels_module.relabel_trunk(positions, faces, labels, **self.joints())
+        assert (out[outside] == 14).all()
+
+    def test_a_region_with_no_garment_near_keeps_its_label(self):
+        positions, faces, labels = self.scene()
+        labels = np.full(len(faces), 14, np.uint8)
+        out = labels_module.relabel_trunk(positions, faces, labels, **self.joints())
+        assert (out == 14).all()
+
+
+class TestSmallRegions:
+    def strip(self, columns=100):
+        """A strip of 2 * columns triangles, two rows of quads wide, all labelled 4; returns positions, faces and the faces' labels."""
+        top = np.column_stack([np.arange(columns + 1), np.zeros(columns + 1), np.zeros(columns + 1)])
+        bottom = np.column_stack([np.arange(columns + 1), np.ones(columns + 1), np.zeros(columns + 1)])
+        positions = np.vstack([top, bottom])
+        upper = np.arange(columns)
+        faces = np.vstack(
+            [
+                np.column_stack([upper, upper + 1, upper + columns + 1]),
+                np.column_stack([upper + 1, upper + columns + 2, upper + columns + 1]),
+            ]
+        )
+        return positions, faces, np.full(len(faces), 4, np.uint8)
+
+    def test_a_few_faces_of_another_label_take_the_label_round_them(self):
+        positions, faces, face_labels = self.strip()
+        face_labels[[*range(40, 45), *range(140, 145)]] = (
+            12  # skin on a coat: the two triangles of five neighbouring quads
+        )
+        out = labels_module.absorb_small_regions(positions, faces, face_labels, minimum=30)
+        assert (out == 4).all()
+
+    def test_a_region_of_the_minimum_size_stays(self):
+        positions, faces, face_labels = self.strip()
+        island = [
+            *range(40, 55),
+            *range(140, 155),
+        ]  # thirty faces: the two triangles of fifteen neighbouring quads
+        face_labels[island] = 12
+        out = labels_module.absorb_small_regions(positions, faces, face_labels, minimum=30)
+        assert (out[island] == 12).all() and (np.delete(out, island) == 4).all()
+
+    def test_a_piece_with_no_neighbour_keeps_its_label(self):
+        positions, faces, face_labels = self.strip()
+        lonely = np.array([[0, 5, 0], [1, 5, 0], [0, 6, 0]], float)
+        positions = np.vstack([positions, lonely])
+        faces = np.vstack([faces, [len(positions) - 3, len(positions) - 2, len(positions) - 1]])
+        face_labels = np.append(face_labels, 12).astype(np.uint8)
+        assert labels_module.absorb_small_regions(positions, faces, face_labels, minimum=30)[-1] == 12

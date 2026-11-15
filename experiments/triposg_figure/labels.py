@@ -13,12 +13,25 @@ from dataclasses import dataclass
 
 import numpy as np
 
-__all__ = ['CLASS_NAMES', 'FACE', 'FrontCamera', 'SKIN_LABELS', 'fit_front_camera', 'head_region', 'region_table', 'transfer_labels', 'unify_skin']
+__all__ = [
+    'CLASS_NAMES',
+    'FACE',
+    'FrontCamera',
+    'SKIN_LABELS',
+    'fit_front_camera',
+    'head_region',
+    'region_table',
+    'relabel_trunk',
+    'transfer_labels',
+    'unify_skin',
+]
 
 CLASS_NAMES = [
     'background', 'hat', 'hair', 'sunglasses', 'upper-clothes', 'skirt', 'pants', 'dress', 'belt',
     'left-shoe', 'right-shoe', 'face', 'left-leg', 'right-leg', 'left-arm', 'right-arm', 'bag', 'scarf',
 ]  # fmt: skip
+LIMB_SKIN = (12, 13, 14, 15)  # the legs and arms
+GARMENTS = (4, 5, 6, 7, 8, 16, 17)
 FACE = 11  # ``segformer_labels.CLASSES`` number of the face
 SKIN_LABELS = (11, 12, 13, 14, 15)  # face, legs and arms: the classes that carry bare skin
 
@@ -76,7 +89,14 @@ def fit_front_camera(positions: np.ndarray, faces: np.ndarray, mask: np.ndarray,
     step = 0.04  # a share of the picture's side
     while step > 0.0005:
         improved = False
-        for ds, dx, dy in ((1 + step, 0, 0), (1 / (1 + step), 0, 0), (1, 1, 0), (1, -1, 0), (1, 0, 1), (1, 0, -1)):
+        for ds, dx, dy in (
+            (1 + step, 0, 0),
+            (1 / (1 + step), 0, 0),
+            (1, 1, 0),
+            (1, -1, 0),
+            (1, 0, 1),
+            (1, 0, -1),
+        ):
             shift = step * size / scale
             trial = FrontCamera(scale * ds, cx + dx * shift, cy + dy * shift, size)
             value = _overlap(viewer, trial, mask)
@@ -99,7 +119,9 @@ def _spread(faces: np.ndarray, found: np.ndarray, seen: np.ndarray, classes: int
     order = np.argsort(inverse.reshape(-1), kind='stable')
     same = inverse.reshape(-1)[order][1:] == inverse.reshape(-1)[order][:-1]
     left, right = owner[order][:-1][same], owner[order][1:][same]
-    adjacency = coo_matrix((np.ones(2 * len(left)), (np.r_[left, right], np.r_[right, left])), shape=(count, count)).tocsr()
+    adjacency = coo_matrix(
+        (np.ones(2 * len(left)), (np.r_[left, right], np.r_[right, left])), shape=(count, count)
+    ).tocsr()
     out = found.copy()
     known = seen.copy()
     while not known.all():
@@ -145,14 +167,18 @@ def transfer_labels(
         identity[rows, columns].astype(np.int64) * classes + picture[rows, columns].astype(np.int64),
         minlength=len(faces) * classes,
     ).reshape(len(faces), classes)
-    counts[:, 0] = 0  # a background pixel says nothing about the surface: edge faces take their neighbours' label instead
+    counts[:, 0] = (
+        0  # a background pixel says nothing about the surface: edge faces take their neighbours' label instead
+    )
     seen = counts.sum(axis=1) > 0
     found = counts.argmax(axis=1).astype(np.int64)
     spread = _spread(faces, found, seen, classes)
     return _nearest(positions, faces, spread).astype(np.uint8), seen
 
 
-def head_region(positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray) -> tuple[np.ndarray, float] | None:
+def head_region(
+    positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray
+) -> tuple[np.ndarray, float] | None:
     """(centre, radius) of the head: the face-labelled surface's middle, and 1.7 times the distance within which 95 per cent of it lies.
 
     None where fewer than twenty vertices carry the face label.
@@ -180,14 +206,18 @@ def unify_skin(positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray
     return out
 
 
-def region_table(positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray, roughness: dict[int, float]) -> list[dict]:
+def region_table(
+    positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray, roughness: dict[int, float]
+) -> list[dict]:
     """One entry per class present in ``face_labels``: its name, number, faces, surface area, share of the figure's area and roughness.
 
     Areas are in the mesh's units squared.  The list is ordered by area, largest first; ``roughness`` maps a class number to the value its
     material has in the metallic-roughness picture.
     """
     triangle = positions[faces]
-    area = 0.5 * np.linalg.norm(np.cross(triangle[:, 1] - triangle[:, 0], triangle[:, 2] - triangle[:, 0]), axis=1)
+    area = 0.5 * np.linalg.norm(
+        np.cross(triangle[:, 1] - triangle[:, 0], triangle[:, 2] - triangle[:, 0]), axis=1
+    )
     total = float(area.sum()) or 1.0
     table = [
         {
@@ -201,3 +231,100 @@ def region_table(positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarr
         for k in np.unique(face_labels)
     ]
     return sorted(table, key=lambda entry: -entry['area'])
+
+
+def _face_adjacency(positions: np.ndarray, faces: np.ndarray):
+    """A sparse (F, F) matrix with a 1 where two faces share an edge, found on the mesh welded by position (the atlas mesh is split along its seams)."""
+    from scipy.sparse import coo_matrix
+
+    _, welded = np.unique(np.round(positions, 6), axis=0, return_inverse=True)
+    welded = welded.reshape(-1)
+    count = len(faces)
+    edges = np.concatenate([welded[faces[:, [0, 1]]], welded[faces[:, [1, 2]]], welded[faces[:, [2, 0]]]])
+    owner = np.tile(np.arange(count), 3)
+    key = np.sort(edges, axis=1)
+    _, inverse = np.unique(key, axis=0, return_inverse=True)
+    order = np.argsort(inverse.reshape(-1), kind='stable')
+    same = inverse.reshape(-1)[order][1:] == inverse.reshape(-1)[order][:-1]
+    left, right = owner[order][:-1][same], owner[order][1:][same]
+    return coo_matrix(
+        (np.ones(2 * len(left)), (np.r_[left, right], np.r_[right, left])), shape=(count, count)
+    ).tocsr()
+
+
+def absorb_small_regions(
+    positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray, minimum: int = 30
+) -> np.ndarray:
+    """``face_labels`` with every connected region of fewer than ``minimum`` faces of one label given the label that borders it on most edges.
+
+    The segmenter leaves islands of skin on a coat and of cloth on a face; baked, an island is a patch of the wrong material.  A region with no neighbour keeps its label.
+    """
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    adjacency = _face_adjacency(positions, faces)
+    classes = int(face_labels.max()) + 1
+    out = face_labels.copy()
+    for _ in range(6):
+        sources, targets = adjacency.nonzero()
+        joined = out[sources] == out[targets]
+        graph = coo_matrix(
+            (np.ones(int(joined.sum())), (sources[joined], targets[joined])), shape=adjacency.shape
+        )
+        _, region = connected_components(graph, directed=False)
+        small = np.bincount(region)[region] < minimum
+        if not small.any():
+            break
+        onehot = np.zeros((len(out), classes))
+        onehot[np.arange(len(out)), out] = 1.0
+        votes = np.zeros_like(onehot)
+        edges = (small[sources] & ~small[targets]) | (small[sources] & small[targets] & ~joined)
+        np.add.at(votes, sources[edges], onehot[targets[edges]])
+        for number in np.unique(region[small]):
+            members = region == number
+            total = votes[members].sum(axis=0)
+            if total.sum() > 0:
+                out[members] = int(np.argmax(total))
+    return out
+
+
+def relabel_trunk(
+    positions: np.ndarray,
+    faces: np.ndarray,
+    face_labels: np.ndarray,
+    left_shoulder: np.ndarray,
+    right_shoulder: np.ndarray,
+    left_hip: np.ndarray,
+    right_hip: np.ndarray,
+) -> np.ndarray:
+    """``face_labels`` with the faces on the trunk that carry an arm or leg label given the garment of the faces round them.
+
+    An arm hanging against the body hides the flank behind it from every camera, and the segmenter labels that flank with the arm; baked, it is skin, and when
+    the arm is lifted the skin shows through the shirt.  A face is on the trunk when it lies between the shoulders' sideways extent and between the hips' and shoulders'
+    heights.  Such a face takes the commonest garment label among its neighbours', repeatedly, so a flank reached only through other flank faces takes it too; a face with
+    no garment near it keeps its label.
+    """
+    middle = 0.5 * (left_shoulder[0] + right_shoulder[0])
+    half = 0.5 * abs(left_shoulder[0] - right_shoulder[0])
+    low = 0.5 * (left_hip[1] + right_hip[1]) - 0.05
+    high = 0.5 * (left_shoulder[1] + right_shoulder[1]) + 0.05
+    centre = positions[faces].mean(axis=1)
+    on_trunk = (np.abs(centre[:, 0] - middle) < 0.95 * half) & (centre[:, 1] > low) & (centre[:, 1] < high)
+    out = face_labels.copy()
+    wrong = on_trunk & np.isin(face_labels, LIMB_SKIN)
+    if not wrong.any():
+        return out
+    count = len(faces)
+    adjacency = _face_adjacency(positions, faces)
+    classes = int(face_labels.max()) + 1
+    for _ in range(30):
+        known = np.isin(out, GARMENTS)
+        onehot = np.zeros((count, classes))
+        onehot[np.nonzero(known)[0], out[known]] = 1.0
+        votes = adjacency @ onehot
+        fresh = wrong & (votes.sum(axis=1) > 0)
+        if not fresh.any():
+            break
+        out[fresh] = votes[fresh].argmax(axis=1)
+        wrong = wrong & ~fresh
+    return out

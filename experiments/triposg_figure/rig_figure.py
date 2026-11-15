@@ -232,6 +232,20 @@ def rig_figure(
     if len(face_labels) == len(bare['triangles']):
         on_skin[bare['triangles'][np.isin(face_labels, SKIN_FACES)].ravel()] = True
     report = figure_check.check_figure(rig, rest, bare, library, under_mesh, donor, on_skin)
+    if len(face_labels) == len(bare['triangles']):
+        texture = figure_check.check_texture(
+            bare['positions'],
+            bare['triangles'],
+            bare['uv'],
+            np.asarray(pictures['base_color']),
+            face_labels,
+            float(np.ptp(bare['positions'][:, 1])),
+        )
+        report['measures'].update(texture['measures'])
+        report['flags'] += texture['flags']
+        report['errors'] = sum(flag['severity'] == 'error' for flag in report['flags'])
+        report['warnings'] = sum(flag['severity'] == 'warning' for flag in report['flags'])
+        report['ok'] = report['errors'] == 0
     staged = work / 'check.json.new'
     staged.write_text(json.dumps(report))
     os.replace(staged, work / 'check.json')
