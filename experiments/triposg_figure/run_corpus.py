@@ -5,7 +5,7 @@
 For each character (all of ``clothes_reduce/corpus`` by default) one request goes to the flux-server
 ``/v1/3d/geometry`` endpoint at a time, the answer goes through ``triposg_figure.figure_mesh``, and
 ``oglc-view`` takes four snapshots.  Everything lands in ``corpus/NAME/work/triposg/``:
-``front.png`` (the RGBA picture sent), ``raw.glb``, ``figure.glb``, ``result.json`` (seconds per
+``front.png`` (the photograph sent, which the server cuts out), ``raw.glb``, ``figure.glb``, ``result.json`` (seconds per
 stage, face counts, open edges), ``snap_*.png`` and ``sheet.png``; ``corpus/triposg_sheet.png`` stacks the sheets.
 """
 
@@ -32,13 +32,16 @@ SNAP = (640, 960)
 
 
 def front_picture(name: str, destination: Path) -> None:
-    """Write the RGBA front view of ``name`` (its photograph cut by the person mask) to ``destination``."""
+    """Write the front view of ``name``'s photograph to ``destination`` as it is: the server cuts the figure out.
+
+    The mask ``photo.foreground`` makes drops any pixel that is the backdrop colour scaled evenly (a shadow, to
+    it), which takes grey chain mail and a white sleeve off a grey or white backdrop.
+    """
     sys.path[:0] = [str(HERE.parent / 'photo_figure'), str(CLOTHES)]
     import photo_figure
 
-    masks, photos, _ = photo_figure.sheet_views(str(CORPUS / name / 'person.png'))
-    rgba = np.dstack([photos['front'], masks['front'] * 255]).astype(np.uint8)
-    Image.fromarray(rgba, 'RGBA').save(destination)
+    _, photos, _ = photo_figure.sheet_views(str(CORPUS / name / 'person.png'))
+    Image.fromarray(np.asarray(photos['front'], np.uint8), 'RGB').save(destination)
 
 
 def request_geometry(url: str, picture: Path, destination: Path, **options) -> dict[str, str]:
