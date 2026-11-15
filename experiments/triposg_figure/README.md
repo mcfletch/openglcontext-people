@@ -79,7 +79,9 @@ The head's normal map keeps `HEAD_RELIEF` (0.3) of its relief: the generated hea
 they shade into a different expression. The edge refinement leaves the face oval alone (`edge_register.outside`): the landmarks have placed the picture there, and the edges of
 a shaded render and of a photograph disagree about the eyes and lips; it moves the ears and the hair, where the landmarks say nothing.
 
-Seen through the camera of the restored picture, the atlas reproduces the picture: sampling `atlas.png` at the uv of each pixel's face is a check that needs no viewer.
+Seen through the camera of the restored picture, the atlas reproduces the picture. `texture_fidelity.py NAME ...` samples `atlas.png` at the uv of each pixel's face
+(`through_camera`), compares the result with `face_restore_aligned.png` inside the landmarks' face oval and writes `fidelity.json`: `colour`, the mean CIE Lab distance, and
+`edges`, the correlation of the two edge maps. On the redhead they are 7.6 and 0.91.
 `oglc-view` turns the model by default; its `--yaw 0 --no-rotate` give a front view.
 
 The normal map is written in the frame a renderer reads it in: tangents summed per vertex from the triangles' uv derivatives and interpolated across each triangle
