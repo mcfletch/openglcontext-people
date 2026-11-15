@@ -1,6 +1,6 @@
 # Texturing figures from TripoSG geometry (plan, 2026-11-15)
 
-The input is the cleaned, decimated TripoSG mesh (`experiments/triposg_figure`): 12 000 faces, one welded surface, no UVs, no colour, no skeleton. The reference is the character's photograph plus the back and side views the image service generates (`photo_figure/more_views.py`). The output is a glTF whose faces carry a material label, whose regions use a small set of tiling textures, and whose face and skin carry a texture made from the photograph.
+The input is the cleaned, decimated TripoSG mesh (`experiments/triposg_figure`): 12 000 faces, one welded surface, no UVs, no colour, no skeleton. The reference is the character's photograph plus the back and side views the image service generates (`photo_figure/more_views.py`). The output is a glTF whose faces carry a material label and whose one atlas holds the photograph's texture for face and skin and baked fabric for the clothes.
 
 The mesh already matches the photograph's silhouette (overlap 0.88 to 0.91 on dancer and baker), so the photograph can be projected onto it with the cameras fitted to those silhouettes.
 
@@ -54,14 +54,27 @@ For each face, project its centre into every view with the fitted camera. A view
 
 Check: project the labels back to each photograph and report the overlap per class. A class under 0.7 overlap is flagged for review.
 
-### 4. Atlas split by material
+### 4. One atlas with every material baked into it
 
-xatlas runs on the labelled mesh with a chart break at every label boundary, so a region never shares a chart with another material. Two kinds of region:
+xatlas runs on the labelled mesh with a chart break at every label boundary, so a chart never mixes two materials. All charts pack into one atlas, and the figure is one primitive with one material and one draw call. A figure has about 3 m² of surface (dancer 2.9, baker 3.4), so a 2048 atlas at 70 per cent packing gives about 1 mm per texel and a 4096 atlas about 0.5 mm. The photograph is about 1.7 mm per pixel, so unique texels lose nothing.
 
-- Photo regions (face, hands, feet, bare skin, hair): charts packed into one 2048 atlas, texels filled from the photograph.
-- Tiled regions (cloth, leather, fur, metal): charts get UVs at a fixed density in metres, so a weave is the same size on every garment of every figure.
+The material parameters are texels in the standard glTF maps, which every viewer reads:
 
-glTF carries this as one primitive per material. Each tiled primitive has its own material (`baseColorTexture` from `cloth_texture(fabric, dye)`, roughness, sheen and metallic from `FABRICS`) and a `KHR_texture_transform` scale. The photo primitive has the atlas. A figure draws in 4 to 8 calls.
+| Map | Holds |
+|---|---|
+| `baseColorTexture` | photo colour for skin, hair and prints; dye colour with the weave baked in for cloth |
+| `metallicRoughnessTexture` | roughness and metallic per texel from `FABRICS` (leather 0.65, silk 0.55, steel 0.36 and metallic 1) |
+| `normalTexture` | the weave, grain or brush pattern, baked at the atlas density |
+| `occlusionTexture` | optional fold darkening |
+| `KHR_materials_sheen` textures | sheen for silk, fleece and hair |
+
+Each chart is filled by sampling the region's tiling texture at a fixed density in metres, so a weave is the same size on every garment. Nothing tiles inside the atlas, because a repeat would wrap into the neighbouring chart, and mip levels bleed across chart edges without a gutter. Charts get a gutter of 4 texels and the baker dilates colour into it.
+
+A weave finer than 1 mm cannot show at this density. Linen and cotton read as fine grain, and canvas, knit and leather show their pattern. Camera distances in a game are usually over 0.5 m, where the finer weave is under a pixel.
+
+Memory is the cost. Three maps at 2048 are about 50 MB uncompressed with mips and about 6 MB as KTX 2 with Basis Universal (`opengl_basisu` reads these). A crowd of 100 distinct figures holds 600 MB compressed. The alternative that shares memory is one primitive per material, each with a small shared tiling texture and `KHR_texture_transform` for scale. It costs 4 to 8 draw calls per figure, and the shared textures stay resident once for the whole crowd. A render pass that takes a tile index per vertex and tiles inside an atlas with `textureGrad` avoids both costs, but it is an engine extension that other glTF viewers would not read.
+
+Default: the single atlas. The per-material option stays available for crowds.
 
 ### 5. Cloth and leather
 
@@ -108,7 +121,7 @@ The engine rule applies, so reusable parts live in the libraries and the experim
 | Segmentation endpoint, face view generation | `flux-server/flux2_server/segments.py`, `faces.py` |
 | Label transfer, graph cut, atlas split, material assignment | `opengl_people/experiments/triposg_figure/` first, then `opengl_people/src/opengl_people/` |
 | Fabric table, dye matching | `opengl_people/materials.py` |
-| Per-region primitives with `KHR_texture_transform` | `opengl_people/export.py` |
+| Atlas baking, packed parameter maps | `opengl_people/export.py` |
 
 Each stage gets a test on a synthetic case first (a labelled sphere with two cameras for the transfer, a two-colour sheet for the dye match, a known cylinder for the face map).
 
@@ -120,7 +133,7 @@ Geometry is about 57 s on the GPU now (the sweep targets about 25 s). Back and s
 
 1. Segmentation endpoint with MediaPipe plus the vision-language list, SAM 2 masks. Output: label images for the 18 corpus characters, checked by eye on contact sheets.
 2. Label transfer and the re-projection check on dancer and baker.
-3. Atlas split and per-material export, tiled cloth only. Judge in `oglc-view`.
+3. Atlas with baked cloth, base colour and packed roughness and normal maps. Judge in `oglc-view`.
 4. Dye matching and printed-region handling.
 5. Hair regions.
 6. Face: mirror fallback first, then generated head turns.
@@ -130,4 +143,4 @@ Geometry is about 57 s on the GPU now (the sweep targets about 25 s). Back and s
 - Segmentation stack: SAM 2 with a detector and the vision-language names (general, three models), or SegFormer clothes (one model, fixed classes).
 - Face: generate head turns (identity may drift) or mirror the front view (cheaper, symmetric).
 - Cloth colour: flat dye tint on the weave (consistent, no baked shading) or photo colour (keeps prints and shading).
-- Output: one primitive per material (tiled textures at fixed density) or a single atlas (one draw call, blurrier cloth).
+- Output: a single baked atlas (default, one draw call, 50 MB uncompressed per figure) or one primitive per material (shared tiling textures, 4 to 8 draw calls).
