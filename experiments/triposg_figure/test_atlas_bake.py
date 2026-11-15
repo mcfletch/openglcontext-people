@@ -245,13 +245,21 @@ class TestFaceViews:
 class TestGraftedHead:
     def test_above_the_neck_is_the_head_whatever_the_label_and_below_it_is_not(self, viewer):
         centre, _, painted_by = TestFaceViews().scene(
-            viewer, lambda c: np.full(len(c), 4, np.uint8), (220, 30, 30), (np.array([0.0, 0.0, 0.6]), 0.05), aligned=True, neck=(0.1, 0.1)
-        )  # all clothes labels, a head region too small to reach anything: only the neck's height says what is head
+            viewer, lambda c: np.full(len(c), 4, np.uint8), (220, 30, 30), (np.array([0.0, 0.3, 0.6]), 2.0), aligned=True, neck=(0.1, 0.1)
+        )  # all clothes labels, the face's core wide enough to hold the sphere: the neck's height says what is head
         above = (centre[:, 2] > 0.3) & (centre[:, 1] > 0.15)
         below = (centre[:, 2] > 0.3) & (centre[:, 1] < -0.05)
         assert above.sum() > 5 and below.sum() > 5
         assert (painted_by[above] == 4).mean() > 0.9
         assert (painted_by[below] == 4).sum() == 0
+
+    def test_clothes_beyond_the_faces_core_are_not_painted_by_the_head_pictures(self, viewer):
+        centre, _, painted_by = TestFaceViews().scene(
+            viewer, lambda c: np.full(len(c), 4, np.uint8), (220, 30, 30), (np.array([0.0, 0.5, 0.0]), 0.1), aligned=True, neck=(0.1, 0.1)
+        )  # the sphere that counts every label is small and well away from the surface in front
+        above = (centre[:, 2] > 0.3) & (centre[:, 1] > 0.15)
+        assert above.sum() > 5
+        assert (painted_by[above] == 4).sum() == 0
 
     def test_a_turned_picture_that_disagrees_with_the_restored_one_loses_to_it(self, viewer):
         positions, faces = ball()

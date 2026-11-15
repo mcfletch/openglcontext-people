@@ -59,6 +59,59 @@ class TestRotation:
         assert half @ [0, 1, 0] == pytest.approx([0, -1, 0], abs=1e-9)
 
 
+class TestLevelRotation:
+    def test_the_direction_is_taken_to_the_target_without_rolling_the_foot(self):
+        source = np.array([0.062, -0.107, 0.11])
+        target = np.array([0.007, -0.076, 0.147])
+        turn = rigfit.rotation_level(source, target)
+        assert turn @ (source / np.linalg.norm(source)) == pytest.approx(target / np.linalg.norm(target), abs=1e-9)
+        assert turn @ turn.T == pytest.approx(np.eye(3), abs=1e-9)
+        heading = np.arctan2(source[0], source[2])
+        across = np.array([np.cos(heading), 0.0, -np.sin(heading)])  # level and across the foot
+        assert (turn @ across)[1] == pytest.approx(0.0, abs=1e-9)
+
+    def test_the_least_turn_rolls_the_same_foot(self):
+        source = np.array([0.062, -0.107, 0.11])
+        target = np.array([0.007, -0.076, 0.147])
+        heading = np.arctan2(source[0], source[2])
+        across = np.array([np.cos(heading), 0.0, -np.sin(heading)])
+        assert abs((rigfit.rotation_between(source, target) @ across)[1]) > 0.05  # the roll a level turn does not have
+
+    def test_a_bone_listed_as_level_is_turned_level_in_bone_turns(self):
+        names = ['root', 'foot']
+        posed = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
+        tails = np.array([[0.0, 0.0, 0.0], [0.062, -0.107, 0.11]])
+        rest = posed.copy()
+        rest_tails = np.array([[0.0, 0.0, 0.0], [0.007, -0.076, 0.147]])
+        turns = rigfit.bone_turns(names, posed, tails, rest, rest_tails, [1], np.array([-1, 0]), level=(1,))
+        heading = np.arctan2(0.062, 0.11)
+        across = np.array([np.cos(heading), 0.0, -np.sin(heading)])
+        assert (turns[1] @ across)[1] == pytest.approx(0.0, abs=1e-9)
+
+
+class TestBoneRadii:
+    def test_the_median_distance_to_the_segment_is_each_bones_thickness(self):
+        rng = np.random.default_rng(2)
+        wide = np.column_stack([rng.uniform(0, 1, 200), rng.normal(0, 0.3, 200), rng.normal(0, 0.0, 200)])
+        thin = np.column_stack([rng.uniform(0, 1, 200), rng.normal(0, 0.04, 200), rng.normal(0, 0.0, 200)])
+        positions = np.vstack([wide, thin])
+        bones = np.array([[0, 0, 0, 0]] * 200 + [[1, 0, 0, 0]] * 200)
+        weights = np.array([[1.0, 0, 0, 0]] * 400)
+        heads = np.array([[0.0, 0, 0], [0.0, 0, 0]])
+        tails = np.array([[1.0, 0, 0], [1.0, 0, 0]])
+        radii = rigfit.bone_radii(positions, heads, tails, bones, weights, 3)
+        assert radii[0] == pytest.approx(0.2, abs=0.04) and radii[1] == pytest.approx(0.027, abs=0.01)
+        assert radii[2] == 0.08  # no vertex leans on it
+
+    def test_a_wide_trunk_keeps_its_flank_against_an_arm_hanging_beside_it(self):
+        posed = np.array([[0.0, 0, 0], [0.0, 0, 0], [0.25, 0, 0]])
+        tails = np.array([[0.0, 0, 0], [0.0, 1.0, 0], [0.25, 1.0, 0]])  # a trunk axis at x = 0 and an arm axis at x = 0.25
+        flank = np.array([[0.17, 0.5, 0.0]])  # 17 cm from the trunk's axis and 8 cm from the arm's
+        plain, _ = rigfit.bone_weights(flank, posed, tails, [1, 2], influences=1)
+        thick, _ = rigfit.bone_weights(flank, posed, tails, [1, 2], influences=1, radii=np.array([0.1, 0.3, 0.05]))
+        assert plain[0, 0] == 2 and thick[0, 0] == 1
+
+
 class TestBodyFrame:
     def test_a_coordinate_in_the_frame_carries_to_a_body_of_other_proportions(self):
         origin, axes = rigfit.body_frame(np.array([0.0, 1, 0]), np.array([0.0, 2, 0]), np.array([0.2, 2, 0]), np.array([-0.2, 2, 0]))
@@ -139,6 +192,40 @@ class TestSmoothWeights:
         assert (out_bones[10:14] == out_bones[24:28]).all() and out[10:14] == pytest.approx(out[24:28])
 
 
+class TestShareWeights:
+    def layers(self):
+        """Two parallel sheets 2 cm apart, one weighted to bone 1 and the other to bone 2, over a strip so that they lie in the same places."""
+        rng = np.random.default_rng(3)
+        count = 1500
+        under = np.column_stack([rng.uniform(0, 1, count), rng.uniform(0, 1, count), np.zeros(count)])
+        over = np.column_stack([rng.uniform(0, 1, count), rng.uniform(0, 1, count), np.full(count, 0.02)])
+        positions = np.vstack([under, over])
+        bones = np.array([[1, 0, 0, 0]] * count + [[2, 0, 0, 0]] * count)
+        weights = np.array([[1.0, 0, 0, 0]] * (2 * count))
+        return positions, bones, weights
+
+    def share(self, bones, weights, row, bone):
+        return weights[row][list(bones[row]).index(bone)] if bone in bones[row] else 0.0
+
+    def test_two_layers_a_little_apart_come_to_the_same_weights(self):
+        positions, bones, weights = self.layers()
+        out_bones, out = rigfit.share_weights(positions, bones, weights, 4, radius=0.06, iterations=3, neighbours=60)
+        mixed = [self.share(out_bones, out, row, 1) for row in range(0, 1500, 25)] + [self.share(out_bones, out, 1500 + row, 1) for row in range(0, 1500, 25)]
+        assert all(0.25 < value < 0.75 for value in mixed)  # both sheets lean on both bones, about equally
+
+    def test_layers_far_apart_keep_their_own_weights(self):
+        positions, bones, weights = self.layers()
+        positions[1500:, 2] = 1.0  # a metre of air between them
+        out_bones, out = rigfit.share_weights(positions, bones, weights, 4, radius=0.05)
+        assert self.share(out_bones, out, 0, 1) == pytest.approx(1.0)
+        assert self.share(out_bones, out, 1500, 2) == pytest.approx(1.0)
+
+    def test_the_weights_stay_a_distribution_over_at_most_four_bones(self):
+        positions, bones, weights = self.layers()
+        out_bones, out = rigfit.share_weights(positions, bones, weights, 4, radius=0.05)
+        assert out.sum(axis=1) == pytest.approx(1.0) and out_bones.shape == (3000, 4)
+
+
 class TestRigidHead:
     def test_everything_above_the_height_is_the_head_and_a_band_below_it_is_shared(self):
         positions = np.array([[0, 1.5, 0], [0, 1.02, 0], [0, 0.9, 0], [0, 0.5, 0]], float)
@@ -151,6 +238,23 @@ class TestRigidHead:
         assert 0.3 < part < 0.7
         assert 5 not in joints[3] or share[3][list(joints[3]).index(5)] == 0.0
         assert share.sum(axis=1) == pytest.approx(1.0)
+
+
+class TestWeightRestrictions:
+    def test_an_excluded_bone_carries_no_skin(self):
+        arm = Arm()
+        positions = arm.vertices()
+        bones, weights = rigfit.bone_weights(positions, arm.posed, arm.tails, [0, 1, 2], influences=2, exclude=(0,))
+        assert not (bones[weights > 0] == 0).any()
+
+    def test_a_restricted_vertex_uses_only_the_bones_it_may(self):
+        arm = Arm()
+        positions = np.array([[1.0, 0.5, 0.0], [0.5, 0.0, 0.0]])  # the first is nearest the lower bone, the second the upper
+        rows = np.array([True, False])
+        bones, weights = rigfit.bone_weights(positions, arm.posed, arm.tails, [1, 2], influences=2, restrictions=((rows, (1,)),))
+        assert bones[0][weights[0] > 0].tolist() == [1]
+        assert weights[0].sum() == pytest.approx(1.0)
+        assert bones[1, 0] == 1
 
 
 class TestUnpose:
@@ -197,6 +301,16 @@ class TestLegsUnderTheHips:
         assert out['left_knee'][2] == pytest.approx(0.03, abs=1e-6)  # the donor's knee is 3 cm in front of its hips
         assert out['left_foot_index'][2] == pytest.approx(0.14, abs=1e-6)
         assert out['left_knee'][:2] == pytest.approx(joints['left_knee'][:2])
+
+    def test_a_given_depth_replaces_the_hips_chord_and_the_legs_hang_from_it(self):
+        fit = TestFit()
+        names, _, donor = fit.donor()
+        joints = fit.joints(1.0)
+        for key in ('left_hip', 'right_hip'):
+            joints[key] = joints[key] + [0.0, 0.0, 0.2]  # the pelvis chord came out well in front
+        out = rigfit._legs_under_the_hips(names, donor, joints, depth=-0.04)
+        assert out['left_hip'][2] == pytest.approx(-0.04) and out['right_hip'][2] == pytest.approx(-0.04)
+        assert out["left_knee"][2] == pytest.approx(-0.04 + 0.03, abs=0.004)  # the donor offset of the knee from its hips, scaled by the trunk
 
     def test_a_longer_trunk_scales_the_offsets(self):
         fit = TestFit()

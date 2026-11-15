@@ -170,6 +170,25 @@ class TestSkinColour:
         assert handswap.skin_colour(picture, uv, faces, np.full(6, 4)).shape == (3,)
 
 
+class TestRemnants:
+    def test_a_skin_sliver_beyond_the_wrist_whose_bone_is_the_forearms_is_removed_too(self):
+        mesh, labels = arm()
+        centre = mesh['positions'][mesh['triangles']].mean(axis=1)[:, 0]
+        mesh['joints'][:, 0] = 4  # every vertex leans on the forearm: nothing is the hand's by bone
+        merged, _, report = handswap.swap_hand(
+            mesh, labels, 5, np.array([0.75, 0, 0]), np.array([1.0, 0, 0]), donor(), np.zeros(3), 1.0, reach=1.0
+        )
+        assert report['removed'] >= int(((centre > 0.75) & (labels == 14)).sum())
+        assert report['removed'] > 0 and report['joined']
+        assert merged['positions'][:, 0].max() <= 0.75 + 0.6 + 1e-6  # nothing of the generated hand is left beyond the donor's
+
+    def test_clothes_beyond_the_wrist_are_not_removed(self):
+        mesh, labels = arm()
+        labels[:] = 4  # a sleeve over the hand and the arm
+        merged, _, report = handswap.swap_hand(mesh, labels, 5, np.array([0.75, 0, 0]), np.array([1.0, 0, 0]), donor(), np.zeros(3), 1.0)
+        assert merged is mesh and report['removed'] == 0
+
+
 class TestSeams:
     def test_an_arm_split_along_a_texture_seam_still_gets_its_hand(self):
         mesh, labels = arm()
@@ -184,3 +203,21 @@ class TestSeams:
         merged, _, report = handswap.swap_hand(split, labels, 5, np.array([0.75, 0, 0]), np.array([1.0, 0, 0]), donor(), np.zeros(3), 1.0)
         assert report['joined'] and report['strip'] > 0
         assert len(merged['triangles']) > len(triangles) - report['removed']
+
+
+class TestPalette:
+    def test_the_cells_are_the_left_middle_and_right_thirds_of_the_square(self):
+        cells = [handswap.cell_uv(100, 200, cell, 1000) for cell in range(3)]
+        assert [c[0] for c in cells] == pytest.approx([0.2027, 0.208, 0.2133], abs=1e-4)
+        five = [handswap.cell_uv(100, 200, cell, 1000, cells=5) for cell in range(5)]
+        assert [c[0] for c in five] == pytest.approx([0.2016, 0.2048, 0.208, 0.2112, 0.2144], abs=1e-4)
+        assert cells[0][1] == pytest.approx(0.108)
+
+    def test_a_label_group_gives_its_median_and_a_missing_one_the_default(self):
+        picture = np.zeros((32, 32, 3), np.uint8)
+        picture[:, :16] = (10, 20, 30)
+        uv = np.vstack([[[0.1, 0.1], [0.2, 0.1], [0.15, 0.3]]] * 6)
+        faces = np.arange(18).reshape(6, 3)
+        labels = np.full(6, 4)
+        assert handswap.median_colour(picture, uv, faces, labels, ((4,),), np.array([1, 2, 3.0])) == pytest.approx([10, 20, 30])
+        assert handswap.median_colour(picture, uv, faces, labels, ((6,),), np.array([1, 2, 3.0])) == pytest.approx([1, 2, 3])

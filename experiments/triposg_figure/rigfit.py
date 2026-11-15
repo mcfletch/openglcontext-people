@@ -23,11 +23,14 @@ __all__ = [
     'merge_bone',
     'rigid_above',
     'smooth_weights',
+    'share_weights',
     'body_frame',
+    'bone_radii',
     'chord_point',
     'fit_posed_heads',
     'lift_landmarks',
     'rotation_between',
+    'rotation_level',
     'skin',
     'unpose',
     'z_hits',
@@ -118,6 +121,19 @@ def rotation_between(source: np.ndarray, target: np.ndarray) -> np.ndarray:
     return np.eye(3) + sine * skew + (1.0 - cosine) * (skew @ skew)
 
 
+def rotation_level(source: np.ndarray, target: np.ndarray) -> np.ndarray:
+    """The 3x3 rotation taking the direction ``source`` onto ``target`` by a turn about the vertical (the heading) and then one about the horizontal across it, with no roll.
+
+    A foot is turned to point where the donor's points; the rotation of least turn between the two directions rolls it as well, and a sole that is rolled is tilted off the floor.
+    """
+    a = source / np.linalg.norm(source)
+    b = target / np.linalg.norm(target)
+    turn = np.arctan2(b[0], b[2]) - np.arctan2(a[0], a[2])
+    c, s = np.cos(turn), np.sin(turn)
+    heading = np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
+    return rotation_between(heading @ a, b) @ heading
+
+
 def body_frame(hips_middle: np.ndarray, shoulders_middle: np.ndarray, left: np.ndarray, right: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """(origin, 3x3 matrix with columns up, right, forward) of a body from its hips, shoulders and the joints of its left and right shoulders.
 
@@ -143,19 +159,25 @@ class Fitted:
     tails: np.ndarray  # (bones, 3) the posed end of each body bone: the segment skin weights measure to
 
 
-def _legs_under_the_hips(names: list[str], donor: np.ndarray, joints: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+def _legs_under_the_hips(names: list[str], donor: np.ndarray, joints: dict[str, np.ndarray], depth: float | None = None) -> dict[str, np.ndarray]:
     """``joints`` with the depth of the knees, ankles and toes set to the hips' depth plus the donor's forward offsets, scaled by the body's size.
 
     A line through a skirt or a coat meets the legs it hides at the middle of the cloth's depth, which is not where the leg is, and a leg's sideways
     and vertical places are seen at the silhouette.  The donor's knee, ankle and toe sit 3, 2 and 13 cm in front of its hips; a body whose trunk
-    is longer or shorter than the donor's has them scaled by the ratio.
+    is longer or shorter than the donor's has them scaled by the ratio.  The hips are the ``depth`` given (the middle of the soles' depth, from the mesh: a line through the
+    pelvis meets a belly or a skirt's front and back, not the hip joint), and both hip joints take it.
     """
     index = {name: i for i, name in enumerate(names)}
     donor_hips = 0.5 * (donor[index['leftUpperLeg']] + donor[index['rightUpperLeg']])
     donor_trunk = np.linalg.norm(0.5 * (donor[index['leftUpperArm']] + donor[index['rightUpperArm']]) - donor_hips)
     hips = 0.5 * (joints['left_hip'] + joints['right_hip'])
-    trunk = np.linalg.norm(0.5 * (joints['left_shoulder'] + joints['right_shoulder']) - hips)
     out = dict(joints)
+    if depth is not None:
+        hips = hips.copy()
+        hips[2] = depth
+        for side in ('left', 'right'):
+            out[f'{side}_hip'] = np.array([joints[f'{side}_hip'][0], joints[f'{side}_hip'][1], depth])
+    trunk = np.linalg.norm(0.5 * (joints['left_shoulder'] + joints['right_shoulder']) - hips)
     for side in ('left', 'right'):
         for landmark, bone in (('knee', 'LowerLeg'), ('ankle', 'Foot'), ('foot_index', 'Toes')):
             point = joints[f'{side}_{landmark}'].copy()
@@ -164,15 +186,15 @@ def _legs_under_the_hips(names: list[str], donor: np.ndarray, joints: dict[str, 
     return out
 
 
-def fit_posed_heads(names: list[str], donor: np.ndarray, joints: dict[str, np.ndarray], floor: float) -> tuple[np.ndarray, np.ndarray, list[int]]:
+def fit_posed_heads(names: list[str], donor: np.ndarray, joints: dict[str, np.ndarray], floor: float, depth: float | None = None) -> tuple[np.ndarray, np.ndarray, list[int]]:
     """(heads (bones, 3), tails (bones, 3), body bones) of the donor's skeleton fitted to ``joints`` in the photographed pose.
 
     ``joints`` has MediaPipe's names (``LANDMARKS``) lifted onto the mesh; ``donor`` is the (bones, 3) heads of the donor rig in its A pose, ``floor``
-    the height of the soles.  The limbs take the joints; the bones in ``FRAME_BONES`` take the donor's coordinates in the body frame; the root sits on the
+    the height of the soles and ``depth`` the soles' depth, if known (``_legs_under_the_hips``).  The limbs take the joints; the bones in ``FRAME_BONES`` take the donor's coordinates in the body frame; the root sits on the
     floor under the hips.  Bones of the hands' fingers get no place: they come from the donor hand after the unposing.
     """
     index = {name: i for i, name in enumerate(names)}
-    joints = _legs_under_the_hips(names, donor, joints)
+    joints = _legs_under_the_hips(names, donor, joints, depth)
     heads = np.full((len(names), 3), np.nan)
     tails = np.full((len(names), 3), np.nan)
     for side, mp_side in (('left', 'left'), ('right', 'right')):
@@ -265,24 +287,62 @@ def _segments(heads: np.ndarray, tails: np.ndarray, body: list[int]) -> tuple[np
 
 
 def bone_weights(
-    positions: np.ndarray, heads: np.ndarray, tails: np.ndarray, body: list[int], influences: int = 4, falloff: float = 0.04
+    positions: np.ndarray,
+    heads: np.ndarray,
+    tails: np.ndarray,
+    body: list[int],
+    influences: int = 4,
+    falloff: float = 0.04,
+    exclude: tuple[int, ...] = (),
+    restrictions: tuple[tuple[np.ndarray, tuple[int, ...]], ...] = (),
+    radii: np.ndarray | None = None,
+    reference: float = 0.08,
+    exponent: float = 0.5,
 ) -> tuple[np.ndarray, np.ndarray]:
     """((V, influences) bone numbers, (V, influences) weights): each vertex takes the nearest few bone segments, sharing by how much farther each is.
 
-    The distance is to the segment from a bone's head to its tail.  A bone ``falloff`` farther than the nearest weighs a third of it.
+    The distance is to the segment from a bone's head to its tail.  A bone ``falloff`` farther than the nearest weighs a third of it.  ``exclude`` bones carry no skin
+    (the root, which never moves).  Each of ``restrictions`` is a boolean row mask and the bones those rows may use: a pouch on a belt leans on the trunk and thighs
+    even when the arm hangs beside it.  ``radii`` (per bone) are how thick each bone's body is: a distance is scaled by ``reference`` over the bone's radius to the power ``exponent`` (a half: a muscular arm is thicker than the donor's, and a full ratio gives it to the trunk), so a flank
+    of a wide trunk, nearer an arm hanging at its side than the spine, still leans on the trunk.
     """
-    bones, starts, ends = _segments(heads, tails, body)
+    usable = [b for b in body if b not in exclude]
+    bones, starts, ends = _segments(heads, tails, usable)
     along = ends - starts
     length_squared = np.maximum((along * along).sum(1), 1e-12)
     distance = np.empty((len(positions), len(bones)))
     for k in range(len(bones)):
         t = np.clip(((positions - starts[k]) @ along[k]) / length_squared[k], 0.0, 1.0)
         distance[:, k] = np.linalg.norm(positions - (starts[k] + t[:, None] * along[k]), axis=1)
+    if radii is not None:
+        distance *= (reference / np.maximum(radii[bones], 1e-6))[None, :] ** exponent
+    for rows, allowed in restrictions:
+        distance[np.ix_(rows, ~np.isin(bones, allowed))] = np.inf
     pick = np.argsort(distance, axis=1)[:, :influences]
     nearest = np.take_along_axis(distance, pick, axis=1)
     weight = np.exp(-((nearest - nearest[:, :1]) / falloff))
+    weight[~np.isfinite(nearest)] = 0.0
     weight /= weight.sum(axis=1, keepdims=True)
     return bones[pick], weight
+
+
+def bone_radii(
+    positions: np.ndarray, heads: np.ndarray, tails: np.ndarray, skin_bones: np.ndarray, skin_weights: np.ndarray, count: int, default: float = 0.08
+) -> np.ndarray:
+    """(count,) how thick the body is round each bone: the median distance of the vertices that lean most on it to its segment from ``heads`` to ``tails``.
+
+    ``positions`` are the vertices of a body in the pose ``heads`` and ``tails`` are in, with (V, k) ``skin_bones`` and ``skin_weights``.  A bone no vertex leans on, or with no tail, gets ``default``.
+    """
+    radii = np.full(count, default)
+    dominant = skin_bones[np.arange(len(skin_bones)), np.argmax(skin_weights, axis=1)]
+    for bone in range(count):
+        rows = dominant == bone
+        if rows.sum() < 8 or not np.isfinite(tails[bone]).all():
+            continue
+        along = tails[bone] - heads[bone]
+        t = np.clip(((positions[rows] - heads[bone]) @ along) / max(float(along @ along), 1e-12), 0.0, 1.0)
+        radii[bone] = float(np.median(np.linalg.norm(positions[rows] - (heads[bone] + t[:, None] * along), axis=1)))
+    return radii
 
 
 def merge_bone(bones: np.ndarray, weights: np.ndarray, rows: np.ndarray, source: int, target: int, count: int, influences: int = 4) -> tuple[np.ndarray, np.ndarray]:
@@ -331,6 +391,33 @@ def smooth_weights(
     return pick, kept / np.maximum(kept.sum(axis=1, keepdims=True), 1e-12)
 
 
+def share_weights(
+    positions: np.ndarray, bones: np.ndarray, weights: np.ndarray, count: int, radius: float, iterations: int = 2, neighbours: int = 24, influences: int = 4
+) -> tuple[np.ndarray, np.ndarray]:
+    """(bones, weights) with each vertex's weights averaged with those of the vertices within ``radius``, whether or not the surface joins them.
+
+    Clothes lie a few centimetres over the skin they cover, and each layer takes its weights from the bones nearest it; when an arm is raised the layers would part and
+    the skin show through the sleeve.  Averaging over a ball of vertices gives a shirt and the arm under it the same weights.  At most ``neighbours`` vertices are used
+    and the vertex itself counts; the strongest ``influences`` bones are kept.
+    """
+    from scipy.spatial import cKDTree
+
+    dense = np.zeros((len(positions), count))
+    np.put_along_axis(dense, bones, weights, axis=1)
+    tree = cKDTree(positions)
+    distance, near = tree.query(positions, k=min(neighbours, len(positions)), distance_upper_bound=radius)
+    inside = np.isfinite(distance)
+    near = np.where(inside, near, np.arange(len(positions))[:, None])  # a missing neighbour is the vertex itself
+    share = inside.astype(float)
+    share[:, 0] = 1.0
+    share = share / share.sum(axis=1, keepdims=True)
+    for _ in range(iterations):
+        dense = (dense[near] * share[:, :, None]).sum(axis=1)
+    pick = np.argsort(-dense, axis=1)[:, :influences]
+    kept = np.take_along_axis(dense, pick, axis=1)
+    return pick, kept / np.maximum(kept.sum(axis=1, keepdims=True), 1e-12)
+
+
 def rigid_above(
     positions: np.ndarray, bones: np.ndarray, weights: np.ndarray, bone: int, height: float, fade: float, count: int, influences: int = 4
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -348,13 +435,28 @@ def rigid_above(
     return pick, kept / np.maximum(kept.sum(axis=1, keepdims=True), 1e-12)
 
 
-def bone_turns(names: list[str], posed: np.ndarray, tails: np.ndarray, rest: np.ndarray, rest_tails: np.ndarray, body: list[int], parent: np.ndarray) -> dict[int, np.ndarray]:
-    """For each body bone, the rotation taking its photographed direction to its A-pose direction; a bone with no tail takes its parent's turn."""
+def bone_turns(
+    names: list[str],
+    posed: np.ndarray,
+    tails: np.ndarray,
+    rest: np.ndarray,
+    rest_tails: np.ndarray,
+    body: list[int],
+    parent: np.ndarray,
+    level: tuple[int, ...] = (),
+) -> dict[int, np.ndarray]:
+    """For each body bone, the rotation taking its photographed direction to its A-pose direction; a bone with no tail takes its parent's turn.
+
+    The ``level`` bones (the feet) are turned without roll, so a sole stays flat.
+    """
     turns: dict[int, np.ndarray] = {}
     for bone in body:
         if np.isfinite(tails[bone]).all() and np.isfinite(rest_tails[bone]).all():
             before, after = tails[bone] - posed[bone], rest_tails[bone] - rest[bone]
-            turns[bone] = rotation_between(before, after) if np.linalg.norm(before) > 1e-9 and np.linalg.norm(after) > 1e-9 else np.eye(3)
+            if np.linalg.norm(before) > 1e-9 and np.linalg.norm(after) > 1e-9:
+                turns[bone] = rotation_level(before, after) if bone in level else rotation_between(before, after)
+            else:
+                turns[bone] = np.eye(3)
         elif int(parent[bone]) in turns:
             turns[bone] = turns[int(parent[bone])]
         else:

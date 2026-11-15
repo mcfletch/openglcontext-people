@@ -166,3 +166,29 @@ def test_a_rigged_export_poses_the_same_in_a_crowd_as_alone(shaper, rig, clips):
         crowd.update(1 / 30)
     turned = lambda model: np.asarray([list(t.rotation) for t in model.mixer.rig.transforms])  # noqa: E731 a short reader of the pose
     assert np.allclose(turned(alone), turned(together), atol=1e-9)
+
+
+def test_parts_are_separate_nodes_on_the_same_skeleton_that_can_be_told_apart(shaper, rig, clips):
+    from OpenGLContext.character.model import CharacterModel
+    from PIL import Image
+
+    from opengl_people.bodyshape import Macros
+    from opengl_people.export import export_rigged_glb
+
+    heads = rig.heads(shaper.shape(Macros()))
+    hips = rig.names.index('hips')
+
+    def triangle(shift):
+        return {
+            'positions': np.array([[0.0 + shift, 0.9, 0.0], [0.1 + shift, 0.9, 0.0], [0.0 + shift, 1.0, 0.0]], np.float32),
+            'normals': np.tile([0.0, 0.0, 1.0], (3, 1)).astype(np.float32),
+            'uv': np.zeros((3, 2), np.float32),
+            'triangles': np.array([[0, 1, 2]]),
+            'joints': np.array([[hips, 0, 0, 0]] * 3),
+            'weights': np.array([[1.0, 0.0, 0.0, 0.0]] * 3, np.float32),
+        }
+
+    data = export_rigged_glb(rig, heads, clips, triangle(0.0), {'base_color': Image.new('RGB', (4, 4))}, parts={'underbody': triangle(1.0)}, clips=['Walk_Loop'])
+    model = CharacterModel.load(data)
+    assert len(meshes_of(model)) == 2
+    assert b'"role":"underbody"' in data and b'_underbody' in data

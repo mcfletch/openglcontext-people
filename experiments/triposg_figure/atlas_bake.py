@@ -37,6 +37,7 @@ ROUGHNESS = {
 }  # fmt: skip
 LIFT_GROUPS = (4, 5, 6, 7, 12, 13, 14, 15)  # the labels whose baked shadows ``delight_surface`` lifts: clothes and the skin of arms and legs
 SAME_HUE = 8.0  # the CIE a-b distance from the surrounding colour at which a dark texel's lift has fallen to a third: past it, it is a pattern and not a shadow
+FACE_CORE = 0.5  # the share of the head region's radius within which every label is the head
 HEAD_GROUP = 255  # the group every texel of the head region is filled as, whatever its label
 NOT_HEAD = (4, 5, 6, 7, 8, 16)  # clothes, a belt and a bag: the head pictures show shoulders too, and they are not aligned to them
 PRIMARY_GATE = 30.0  # the Lab difference from the front and back photographs' colour at a texel beyond which a face view's colour is refused
@@ -276,7 +277,7 @@ def bake(
     colour, unless ``aligned``: a head picture the head's mesh was modelled from has its eyes, lips and brows where the mesh has them, and those differ from the skin around them.
     ``delight`` lifts the baked shadows of clothes and limbs (``delight_surface``).  ``mirrors`` names views whose picture is of the head's other side: it maps the view to the x of the head's midline, and the view is seen through its camera by the head reflected in that plane.
     With ``aligned`` a turned picture's weight also falls where its colour is far from the restored picture's.  ``neck``, a height and a fade length below it, makes the head region
-    everything above the height whatever its label (a grafted head ends at its neck) and fades it out over the fade.  The texels of the head region that no view sees are
+    everything above the height except what is labelled as clothes beyond ``FACE_CORE`` of the head's radius from its centre (a grafted head ends at its neck; a collar is not the head) and fades it out over the fade.  The texels of the head region that no view sees are
     filled from the painted ones of the whole region, not those of their own label.
     ``stats``, if given, receives the number of texels each stage painted (``primary``, ``side``, ``filled``); ``sources``, a (size, size) uint8
     array, receives 0 outside the charts and 1, 2 or 3 for a texel the front or back, the side view or the fill gave its colour.
@@ -329,7 +330,8 @@ def bake(
         distance = np.linalg.norm(points - head[0], axis=1)
         region = np.clip(1.0 - (distance - head[1]) / (0.4 * head[1]), 0.0, 1.0) * ~np.isin(groups, NOT_HEAD)
         if neck is not None:  # a grafted head: everything above the neck is the head's, whatever the label, and nothing below it
-            region = np.clip((points[:, 1] - (neck[0] - neck[1])) / neck[1], 0.0, 1.0)
+            ramp = np.clip((points[:, 1] - (neck[0] - neck[1])) / neck[1], 0.0, 1.0)
+            region = ramp * (~np.isin(groups, NOT_HEAD) | (distance < FACE_CORE * head[1]))  # a collar or a hood is clothes, but a face labelled so is still the face
         face_total = np.zeros_like(total)
         restore_colour = restore_weight = None
         anchor, anchored = primary_colour, painted  # what a head picture's exposure is matched to: the restored picture first, once it has painted

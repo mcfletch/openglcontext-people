@@ -228,13 +228,16 @@ def export_rigged_glb(
     name: str = 'figure',
     clips: list[str] | None = None,
     in_place: bool = True,
+    parts: dict[str, dict[str, np.ndarray]] | None = None,
 ) -> bytes:
     """A skinned mesh on a rig's skeleton as a ``.glb`` the engine loads as a ``CharacterModel``, with the retargeted clips.
 
     ``heads`` are the (bones, 3) joint positions of the skeleton in its rest pose, which has identity rotations at every bone as ``Rig`` has; ``library`` is
     the ``Clips`` to attach (all of them by default).  ``mesh`` has ``positions``, ``normals``, ``uv`` (already in glTF's convention, v down), ``triangles``, ``joints`` and ``weights`` (V, 4);
     ``pictures`` has ``base_color``, and optionally ``metallic_roughness`` and ``normal``, each a PIL image.  The material is metallic 1 and roughness 1 where
-    ``metallic_roughness`` is given, so the picture's values are the ones used.
+    ``metallic_roughness`` is given, so the picture's values are the ones used.  ``parts`` are further meshes of the same figure, named: each is a node of its own
+    (``<name>_<part>``, with ``extras = {'role': part}``) skinned to the same skeleton and sharing the material, so an application can hide the body under the
+    clothes, or take a skirt out to simulate it, without touching the rest.
     """
     build = _Builder()
     count = len(rig.names)
@@ -259,22 +262,29 @@ def export_rigged_glb(
         )
     if 'normal' in pictures:
         material['normalTexture'] = texture(pictures['normal'])
-    attributes = {
-        'POSITION': build.accessor(mesh['positions'], FLOAT, 'VEC3', ARRAY_BUFFER, bounds=True),
-        'NORMAL': build.accessor(mesh['normals'], FLOAT, 'VEC3', ARRAY_BUFFER),
-        'TEXCOORD_0': build.accessor(mesh['uv'], FLOAT, 'VEC2', ARRAY_BUFFER),
-        'JOINTS_0': build.accessor(mesh['joints'], UNSIGNED_SHORT, 'VEC4', ARRAY_BUFFER),
-        'WEIGHTS_0': build.accessor(mesh['weights'], FLOAT, 'VEC4', ARRAY_BUFFER),
-    }
-    indices = build.accessor(np.asarray(mesh['triangles']).ravel(), UNSIGNED_INT, 'SCALAR', ELEMENT_ARRAY_BUFFER)
+    def primitive(part: dict[str, np.ndarray]) -> dict:
+        attributes = {
+            'POSITION': build.accessor(part['positions'], FLOAT, 'VEC3', ARRAY_BUFFER, bounds=True),
+            'NORMAL': build.accessor(part['normals'], FLOAT, 'VEC3', ARRAY_BUFFER),
+            'TEXCOORD_0': build.accessor(part['uv'], FLOAT, 'VEC2', ARRAY_BUFFER),
+            'JOINTS_0': build.accessor(part['joints'], UNSIGNED_SHORT, 'VEC4', ARRAY_BUFFER),
+            'WEIGHTS_0': build.accessor(part['weights'], FLOAT, 'VEC4', ARRAY_BUFFER),
+        }
+        indices = build.accessor(np.asarray(part['triangles']).ravel(), UNSIGNED_INT, 'SCALAR', ELEMENT_ARRAY_BUFFER)
+        return {'attributes': attributes, 'indices': indices, 'material': 0}
+
+    meshes = [{'name': name, 'primitives': [primitive(mesh)]}]
     nodes.append({'name': name, 'mesh': 0, 'skin': 0})
+    for part, part_mesh in (parts or {}).items():
+        meshes.append({'name': f'{name}_{part}', 'primitives': [primitive(part_mesh)]})
+        nodes.append({'name': f'{name}_{part}', 'mesh': len(meshes) - 1, 'skin': 0, 'extras': {'role': part}})
     gltf = {
         'asset': {'version': '2.0', 'generator': 'opengl_people'},
         'scene': 0,
-        'scenes': [{'nodes': [0, count]}],
+        'scenes': [{'nodes': [0, *range(count, len(nodes))]}],
         'nodes': nodes,
         'skins': [{'joints': list(range(count)), 'inverseBindMatrices': skin_index, 'skeleton': 0}],
-        'meshes': [{'name': name, 'primitives': [{'attributes': attributes, 'indices': indices, 'material': 0}]}],
+        'meshes': meshes,
         'materials': [material],
         'textures': textures,
         'images': images,

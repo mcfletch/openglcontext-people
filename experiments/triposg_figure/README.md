@@ -142,6 +142,30 @@ the retargeted clips play on it. Each vertex takes the four nearest bone segment
 solving the inverse of the linear blend of the bone turns, so skinning the unposed mesh gives the photographed figure back (to 1e-15). `rigged.glb` loads as
 a `CharacterModel` with the 43 clips of the Universal Animation Library: `oglc-view rigged.glb --animation Walk_Loop --anim-time 0.3`.
 
+### Automatic checks
+
+No figure is judged by eye. `rig_figure.py` runs `figure_check.check_figure` on every figure and writes `check.json`; `check_corpus.py` triages a batch.
+The figure is skinned on the CPU in 13 synthetic poses (arms up, forward and behind, bent over, leaning back, a twist, either leg lifted, a leg out, a squat,
+kneeling, head down and up) and 8 frames of the animation library (walk, sprint, crouch, sitting, sword, spell, dance, roll), and measured against its rest pose:
+
+- stretch: the share of edges that grow past two and a half times their length, the mark of a vertex left behind by its bone;
+- collapse and inversion: triangles whose area falls under a tenth of its rest area, or whose normal turns against its rest normal;
+- spikes: vertices whose distance from the mean of their neighbours changes by more than 5 per cent of the height (rotation-free, so a rigid turn is not a spike);
+- exposure: the body under the clothes found outside them, at rest and its growth in each pose.
+
+The rest pose is checked for lean over the feet, sole tilt, bones off the middle of the vertices they move (judged on bare skin for limbs, since a skirt hangs where it likes),
+left and right limb lengths, and the head's angle above the neck against the donor's. Each finding is a flag with a severity; limits come from the distribution
+over the corpus, so most figures pass and the checks that matter are the errors. `figure_check.outliers` ranks the figures that stand out from the batch in
+each measure (median absolute deviations above the median), which is how a hundred figures are sorted without a limit chosen for each, and `check_corpus.py` prints it.
+The checks are tested on tube figures built round the donor skeleton, with a vertex left to the wrong bone, a body outside its clothes, a leaning figure and a
+misplaced bone each caught.
+
+### Parts
+
+`rigged.glb` has the figure as separate nodes on one skeleton and material: the main node (skin, hair, shoes), `<name>_garments` (the faces labelled upper clothes, skirt, pants,
+dress, belt, bag and scarf) and `<name>_underbody` (the body kept under the clothes, `extras = {"role": "underbody"}`). An application can hide the underbody, or take the
+garments out to simulate them against the underbody as a collider and bake the result back as an animation; the lower levels of detail are one merged mesh.
+
 ### Levels of detail
 
 `rig_figure.py` also writes `rigged_lod1.glb` (3 000 triangles) and `rigged_lod2.glb` (1 500), each with the same skeleton and atlas and no clips, which the base

@@ -1,0 +1,21 @@
+{
+ "_note": "Standing height in metres of each corpus character, read from the description it was generated from: a very young child (the generated boy has the head proportions of a five or six year old, not the ten of his description), a very tall lean northman, a short stocky smith. The generator normalises every mesh to the same height, so the real one is applied when the figure is rigged.",
+ "archer": 1.62,
+ "baker": 1.58,
+ "boy": 1.12,
+ "dancer": 1.62,
+ "farmer": 1.75,
+ "fighter": 1.85,
+ "forge": 1.76,
+ "guard": 1.82,
+ "healer": 1.55,
+ "innkeeper": 1.65,
+ "merchant": 1.58,
+ "northman": 1.98,
+ "ranger": 1.78,
+ "redhead": 1.7,
+ "runner": 1.8,
+ "scholar": 1.65,
+ "smith": 1.52,
+ "traveller": 1.6
+}
