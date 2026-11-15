@@ -40,6 +40,8 @@ def figure_mesh(positions: np.ndarray, faces: np.ndarray, target: int = 12_000, 
     positions, faces = cleanup.remove_ground(positions, faces)
     seen = cleanup.visible_faces(positions, faces, protect=cleanup.protected(positions, faces))
     positions, faces = cleanup.compact(positions, faces[seen])
+    positions, faces = cleanup.zip_gaps(positions, faces)
+    positions, faces = cleanup.trim_hem(positions, faces)
     parts = trimesh.Trimesh(positions, faces, process=False).split(only_watertight=False)
     kept = [p for p in parts if len(p.faces) >= piece * len(faces)]
     whole = trimesh.util.concatenate(kept)

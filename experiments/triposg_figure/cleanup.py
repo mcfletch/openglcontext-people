@@ -14,7 +14,7 @@ from __future__ import annotations
 import numpy as np
 from opengl_extrusions.tessellate import tessellate
 
-__all__ = ['find_ground', 'remove_ground', 'view_directions', 'visible_faces', 'compact']
+__all__ = ['find_ground', 'remove_ground', 'view_directions', 'visible_faces', 'compact', 'zip_gaps', 'split_pinches', 'trim_hem']
 
 
 def compact(positions: np.ndarray, faces: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -155,7 +155,7 @@ def _weld(positions: np.ndarray, faces: np.ndarray, digits: int = 7) -> tuple[np
     return positions[first], faces[keep]
 
 
-def view_directions(azimuths: int = 12, elevations: tuple[float, ...] = (-10.0, 10.0, 35.0, 65.0)) -> np.ndarray:
+def view_directions(azimuths: int = 36, elevations: tuple[float, ...] = (-10.0, 10.0, 35.0, 65.0)) -> np.ndarray:
     """Unit vectors from the figure out to the cameras that count: rings of ``azimuths`` at each elevation (degrees), and straight up.
 
     Elevations start just below the horizon: a camera lower than that looks up into a skirt, which a game
@@ -236,12 +236,17 @@ def visible_faces(
     voxel: float = 0.005,
     facing: float = 0.1,
     protect: np.ndarray | None = None,
+    patch: float = 0.04,
 ) -> np.ndarray:
     """A mask over ``faces``: True where a camera far away along one of ``directions`` can see the face.
 
     The surface is voxelised at ``voxel``.  A face is seen along a direction when it faces that way (the dot
     product of its normal and the direction exceeds ``facing``) and the voxel just outside it has a clear line
     to infinity.  A face whose three vertices are ``protect`` (a mask over the vertices) is always kept.
+
+    The directions are a sample, so a strip of cloth behind a braid or in a crease can be hidden from all of
+    them while still being surface.  Connected pieces of unseen faces with an area under ``patch`` (in squared
+    units of the mesh) are put back; what stays removed is the large hidden regions, the inside of a garment.
     """
     directions = view_directions() if directions is None else directions
     occupied, origin = _voxelize(positions, faces, voxel)
@@ -256,7 +261,33 @@ def visible_faces(
         seen |= (normal @ direction > facing) & free[probe[:, 0], probe[:, 1], probe[:, 2]]
     if protect is not None:
         seen |= protect[faces].all(axis=1)
-    return seen
+    return _restore_small_patches(positions, faces, seen, patch)
+
+
+def _restore_small_patches(positions: np.ndarray, faces: np.ndarray, seen: np.ndarray, patch: float) -> np.ndarray:
+    """``seen`` with every connected piece of unseen faces under ``patch`` in area set back to True."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    hidden = np.nonzero(~seen)[0]
+    if not len(hidden):
+        return seen
+    corners = positions[faces[hidden]]
+    area = 0.5 * np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1)
+    edges = np.sort(
+        np.concatenate([faces[hidden][:, [0, 1]], faces[hidden][:, [1, 2]], faces[hidden][:, [2, 0]]]), axis=1
+    )
+    owner = np.tile(np.arange(len(hidden)), 3)
+    _, edge = np.unique(edges, axis=0, return_inverse=True)
+    order = np.argsort(edge, kind='stable')
+    same = edge[order][1:] == edge[order][:-1]  # two hidden faces on one edge
+    left, right = owner[order][:-1][same], owner[order][1:][same]
+    count = len(hidden)
+    _, piece = connected_components(coo_matrix((np.ones(len(left)), (left, right)), shape=(count, count)), directed=False)
+    size = np.bincount(piece, weights=area)
+    out = seen.copy()
+    out[hidden[size[piece] < patch]] = True
+    return out
 
 
 def protected(positions: np.ndarray, faces: np.ndarray) -> np.ndarray:
@@ -383,3 +414,209 @@ def _one_piece(points: np.ndarray, gap: float = 0.06) -> bool:
     graph = coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(n, n))
     count, _ = connected_components(graph, directed=False)
     return count == 1
+
+
+def split_pinches(positions: np.ndarray, faces: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The mesh with every vertex whose faces form more than one fan split into one vertex per fan.
+
+    Two strands of cloth that touch at a point share a vertex that no boundary loop can pass through twice.
+    After the split each fan has its own copy at the same position, so every open edge belongs to a loop that
+    closes.  Vertices inside a surface, and on its plain edge, are unchanged.
+    """
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    count = len(faces)
+    corner = np.arange(3 * count).reshape(count, 3)
+    start = faces.reshape(-1)
+    end = faces[:, [1, 2, 0]].reshape(-1)
+    at_end = corner[:, [1, 2, 0]].reshape(-1)  # the corner of the same face where each edge ends
+    key = np.sort(np.stack([start, end], axis=1), axis=1)
+    _, edge, edge_count = np.unique(key, axis=0, return_inverse=True, return_counts=True)
+    order = np.argsort(edge.reshape(-1), kind='stable')
+    pair = np.nonzero(edge_count[edge.reshape(-1)[order]] == 2)[0]
+    first = order[pair[::2]]
+    second = order[pair[1::2]]  # the other face on the same edge; its edge runs the opposite way
+    ties = np.concatenate([
+        np.stack([first, at_end[second]], axis=1),  # the start of the first edge is the end of the second
+        np.stack([at_end[first], second], axis=1),
+    ])
+    size = 3 * count
+    graph = coo_matrix((np.ones(len(ties)), (ties[:, 0], ties[:, 1])), shape=(size, size))
+    _, fan = connected_components(graph, directed=False)
+    _, copy = np.unique(np.stack([faces.reshape(-1), fan], axis=1), axis=0, return_inverse=True)
+    original = np.empty(copy.max() + 1, dtype=int)
+    original[copy.reshape(-1)] = faces.reshape(-1)
+    return positions[original], copy.reshape(-1).reshape(count, 3)
+
+
+def _boundary_loops(faces: np.ndarray) -> list[list[int]]:
+    """The open edges of a triangle list as closed vertex cycles, each running the way its faces' edges do.
+
+    A vertex where two loops touch has two ways on; the loop through it takes one and a loop that cannot
+    be closed that way is left out.
+    """
+    both = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+    _, inverse, counts = np.unique(np.sort(both, axis=1), axis=0, return_inverse=True, return_counts=True)
+    open_edges = both[counts[inverse.reshape(-1)] == 1]
+    following = {int(a): int(b) for a, b in open_edges}
+    seen: set[int] = set()
+    loops = []
+    for start in following:
+        if start in seen:
+            continue
+        loop, v = [], start
+        while v in following and v not in seen:
+            seen.add(v)
+            loop.append(v)
+            v = following[v]
+        if v == start and len(loop) >= 3:
+            loops.append(loop)
+    return loops
+
+
+def zip_gaps(
+    positions: np.ndarray, faces: np.ndarray, reach: float = 0.05, agree: float = -0.5
+) -> tuple[np.ndarray, np.ndarray]:
+    """``faces`` with the narrow gaps between open edges closed by triangles, as a zipper closes.
+
+    Round each open boundary, three consecutive boundary vertices form an ear whose closing edge runs from
+    the first to the third.  The ear with the shortest closing edge is cut off as a triangle, and the next
+    is found from the new boundary, until the shortest is ``reach`` long or more.  Slits, notches and the
+    gaps between the strands of a ragged hem are narrower than that and close; a boundary that is a
+    hem or an opening is wider, and keeps its shape.  An ear is cut only where its normal and the surface's
+    at the middle vertex have a dot product of at least ``agree``: a lip bent into a pleat faces differently
+    from the bridge across it, so the default only refuses an ear that folds back on the surface.
+    The result is the positions and faces of the mesh after ``split_pinches``, with the new triangles last.
+    """
+    positions, faces = split_pinches(positions, faces)
+
+    corners = positions[faces]
+    normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
+    along: dict[tuple[int, int], int] = {}
+    for f, (a, b, c) in enumerate(faces):
+        along[(int(a), int(b))] = f
+        along[(int(b), int(c))] = f
+        along[(int(c), int(a))] = f
+    added: list[tuple[int, int, int]] = []
+    for loop in _boundary_loops(faces):
+        added.extend(_zip_loop(positions, loop, normal, along, reach, agree))
+    if not added:
+        return positions, faces
+    return positions, np.vstack([faces, np.array(added, dtype=faces.dtype)])
+
+
+def _zip_loop(
+    positions: np.ndarray,
+    loop: list[int],
+    normal: np.ndarray,
+    along: dict[tuple[int, int], int],
+    reach: float,
+    agree: float,
+) -> list[tuple[int, int, int]]:
+    """The triangles ``zip_gaps`` cuts from one boundary ``loop``; ``along`` maps a face's directed edge to the face."""
+    import heapq
+
+    count = len(loop)
+    vertex = np.array(loop)
+    before, after = np.roll(np.arange(count), 1), np.roll(np.arange(count), -1)
+    behind = np.array([normal[along[(loop[i - 1], loop[i])]] for i in range(count)])  # the face behind each vertex
+    ahead = np.array([normal[along[(loop[i], loop[(i + 1) % count])]] for i in range(count)])
+    surface = behind + ahead
+    surface /= np.maximum(np.linalg.norm(surface, axis=1, keepdims=True), 1e-12)
+    alive = np.ones(count, dtype=bool)
+    stamp = np.zeros(count, dtype=int)
+    heap: list[tuple[float, int, int]] = []
+    for i in range(count):
+        heapq.heappush(heap, (float(np.linalg.norm(positions[vertex[before[i]]] - positions[vertex[after[i]]])), i, 0))
+    cut: list[tuple[int, int, int]] = []
+    left = count
+    while heap and left > 2:
+        length, i, version = heapq.heappop(heap)
+        if length >= reach:
+            break
+        if not alive[i] or version != stamp[i]:
+            continue
+        a, b, c = vertex[before[i]], vertex[i], vertex[after[i]]
+        ear = np.cross(positions[b] - positions[c], positions[a] - positions[c])  # the triangle (c, b, a)
+        size = np.linalg.norm(ear)
+        if size < 1e-14 or (ear / size) @ surface[i] < agree:
+            continue
+        cut.append((int(c), int(b), int(a)))
+        alive[i] = False
+        left -= 1
+        p, n = before[i], after[i]
+        after[p], before[n] = n, p
+        for k in (p, n):
+            stamp[k] += 1
+            span = float(np.linalg.norm(positions[vertex[before[k]]] - positions[vertex[after[k]]]))
+            heapq.heappush(heap, (span, k, stamp[k]))
+    return cut
+
+
+def trim_hem(
+    positions: np.ndarray, faces: np.ndarray, window: float = 0.08, minimum: float = 1.0, margin: float = 0.003
+) -> tuple[np.ndarray, np.ndarray]:
+    """The mesh with the ragged lower edge of each garment made level.
+
+    A hem is an open boundary at least ``minimum`` long.  Its height is taken against the angle round its
+    middle, filtered with a circular median over ``window`` of arc and then a moving average over the
+    same, and that smooth curve is the new edge: the strands hanging below it are removed, and the edge
+    is moved onto it.  Only cloth at the radius of the hem is cut, so the legs and feet inside a skirt
+    are not.  Meshes with no such boundary come back as they are.
+    """
+    from scipy.ndimage import median_filter, uniform_filter1d
+
+    positions, faces = split_pinches(positions, faces)
+    hems = _hem_loops(positions, faces, minimum)
+    if not hems:
+        return positions, faces
+    corners = positions[faces]
+    centre_of_face = corners.mean(axis=1)
+    keep = np.ones(len(faces), dtype=bool)
+    curves = []
+    for loop in hems:
+        points = positions[loop]
+        middle = points[:, [0, 2]].mean(axis=0)
+        angle = np.arctan2(points[:, 2] - middle[1], points[:, 0] - middle[0])
+        radius = np.linalg.norm(points[:, [0, 2]] - middle, axis=1)
+        order = np.argsort(angle)
+        theta, height, reach = angle[order], points[order, 1], radius[order]
+        edge = _perimeter(positions, loop) / len(loop)
+        size = max(3, 2 * int(round(window / 2 / edge)) + 1)
+        level = uniform_filter1d(median_filter(height, size=size, mode='wrap'), size=size, mode='wrap')
+        curves.append((middle, theta, level, reach))
+        there = np.arctan2(centre_of_face[:, 2] - middle[1], centre_of_face[:, 0] - middle[0])
+        along = np.linalg.norm(centre_of_face[:, [0, 2]] - middle, axis=1)
+        wanted = np.interp(there, theta, level, period=2 * np.pi)
+        round_hem = np.interp(there, theta, reach, period=2 * np.pi)
+        keep &= ~((centre_of_face[:, 1] < wanted - margin) & (along > 0.7 * round_hem))
+    trimmed = faces[keep]
+    for loop in _hem_loops(positions, trimmed, minimum):
+        points = positions[loop]
+        for middle, theta, level, reach in curves:
+            if np.linalg.norm(points[:, [0, 2]].mean(axis=0) - middle) > 0.2 * reach.mean():
+                continue
+            there = np.arctan2(points[:, 2] - middle[1], points[:, 0] - middle[0])
+            positions[loop, 1] = np.interp(there, theta, level, period=2 * np.pi)
+    return compact(positions, trimmed)
+
+
+def _hem_loops(positions: np.ndarray, faces: np.ndarray, minimum: float) -> list[list[int]]:
+    """The boundary loops at least ``minimum`` long with the cloth above them: lower edges, not a waist or a neckline."""
+    below = np.zeros(len(positions))
+    count = np.zeros(len(positions))
+    rise = positions[faces][:, :, 1].mean(axis=1)[:, None] - positions[faces][:, :, 1]
+    np.add.at(below, faces.reshape(-1), rise.reshape(-1))
+    np.add.at(count, faces.reshape(-1), 1.0)
+    out = []
+    for loop in _boundary_loops(faces):
+        if _perimeter(positions, loop) >= minimum and (below[loop] / count[loop]).mean() > 0.0:
+            out.append(loop)
+    return out
+
+
+def _perimeter(positions: np.ndarray, loop: list[int]) -> float:
+    ring = positions[loop]
+    return float(np.linalg.norm(ring - np.roll(ring, -1, axis=0), axis=1).sum())

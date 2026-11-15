@@ -79,6 +79,17 @@ class TestVisibility:
         assert seen[outside & upper].all()
         assert not seen[~outside].any()
 
+    def test_a_small_hidden_patch_is_kept_and_a_large_one_is_not(self):
+        outer = trimesh.creation.icosphere(subdivisions=3, radius=1.0)
+        large = trimesh.creation.icosphere(subdivisions=2, radius=0.5)  # area 3.1
+        small = trimesh.creation.icosphere(subdivisions=1, radius=0.05)  # area 0.03
+        small.apply_translation((0.0, 0.0, -0.6))
+        positions, faces = _mesh(trimesh.util.concatenate([outer, large, small]))
+        seen = cleanup.visible_faces(positions, faces, voxel=0.03, patch=0.1)
+        first_large, first_small = len(outer.faces), len(outer.faces) + len(large.faces)
+        assert not seen[first_large:first_small].any()
+        assert seen[first_small:].all()
+
     def test_protected_vertices_keep_their_faces_however_hidden(self):
         outer = trimesh.creation.icosphere(subdivisions=3, radius=1.0)
         inner = trimesh.creation.icosphere(subdivisions=2, radius=0.5)
@@ -199,3 +210,151 @@ class TestImportance:
         share = (positions[:, 1] - positions[:, 1].min()) / np.ptp(positions[:, 1])
         middle = (share > 0.1) & (share < 0.4)
         assert np.isclose(weight[middle].mean(), 0.2 if skirt else 0.6, atol=0.05)
+
+
+def _sheet(rows: int = 40, columns: int = 60, spacing: float = 0.01, cut=None) -> tuple[np.ndarray, np.ndarray]:
+    """A flat sheet in the xz plane, facing +y, of ``rows`` by ``columns`` cells, without the cells ``cut(row, column)`` names."""
+    index = np.arange((rows + 1) * (columns + 1)).reshape(rows + 1, columns + 1)
+    gz, gx = np.meshgrid(np.arange(rows + 1), np.arange(columns + 1), indexing='ij')
+    positions = np.stack([gx * spacing, np.zeros_like(gx, float), gz * spacing], axis=-1).reshape(-1, 3)
+    triangles = []
+    for r in range(rows):
+        for c in range(columns):
+            if cut is not None and cut(r, c):
+                continue
+            a, b, d, e = index[r, c], index[r, c + 1], index[r + 1, c], index[r + 1, c + 1]
+            triangles += [(a, d, b), (b, d, e)]
+    return positions, np.array(triangles)
+
+
+def _border_length(positions: np.ndarray, faces: np.ndarray) -> float:
+    both = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+    unique, counts = np.unique(np.sort(both, axis=1), axis=0, return_counts=True)
+    edge = unique[counts == 1]
+    return float(np.linalg.norm(positions[edge[:, 0]] - positions[edge[:, 1]], axis=1).sum())
+
+
+class TestZip:
+    def test_a_narrow_slit_inside_a_sheet_is_closed(self):
+        positions, faces = _sheet(cut=lambda r, c: 10 <= r < 30 and c == 30)  # 1 cm wide, 20 cm long
+        outline = 2 * (0.6 + 0.4)
+        assert _border_length(positions, faces) > outline + 0.3
+        positions, zipped = cleanup.zip_gaps(positions, faces, reach=0.03)
+        assert abs(_border_length(positions, zipped) - outline) < 1e-6
+
+    def test_a_notch_open_to_the_edge_is_closed(self):
+        positions, faces = _sheet(cut=lambda r, c: r < 25 and c == 30)  # a 1 cm cut from the edge
+        positions, zipped = cleanup.zip_gaps(positions, faces, reach=0.03)
+        assert _border_length(positions, zipped) < 2 * (0.6 + 0.4) + 0.05
+
+    def test_a_gap_wider_than_the_reach_is_left_alone(self):
+        positions, faces = _sheet(cut=lambda r, c: 10 <= r < 30 and 28 <= c < 33)  # 5 cm wide
+        positions, zipped = cleanup.zip_gaps(positions, faces, reach=0.03)
+        assert _border_length(positions, zipped) > 2 * (0.6 + 0.4) + 0.3
+
+    def test_the_new_faces_face_the_way_the_sheet_does(self):
+        positions, faces = _sheet(cut=lambda r, c: 10 <= r < 30 and c == 30)
+        positions, zipped = cleanup.zip_gaps(positions, faces, reach=0.03)
+        corners = positions[zipped]
+        normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+        assert (normals[:, 1] > 0).all()
+        assert len(zipped) > len(faces)
+
+    def test_no_edge_gains_a_third_face(self):
+        positions, faces = _sheet(cut=lambda r, c: 10 <= r < 30 and c == 30)
+        positions, zipped = cleanup.zip_gaps(positions, faces, reach=0.03)
+        both = np.concatenate([zipped[:, [0, 1]], zipped[:, [1, 2]], zipped[:, [2, 0]]])
+        _, counts = np.unique(np.sort(both, axis=1), axis=0, return_counts=True)
+        assert counts.max() <= 2
+
+
+class TestPinches:
+    def test_a_vertex_where_two_strands_touch_becomes_two(self):
+        positions = np.array([[0, 0, 0], [1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1]], float)
+        faces = np.array([[0, 2, 1], [0, 3, 4]])  # two triangles meeting at vertex 0 only
+        split, new = cleanup.split_pinches(positions, faces)
+        assert len(split) == len(positions) + 1
+        assert len(set(new[0]) & set(new[1])) == 0
+
+    def test_a_vertex_inside_a_sheet_stays_one(self):
+        positions, faces = _sheet(rows=4, columns=4)
+        split, new = cleanup.split_pinches(positions, faces)
+        assert len(np.unique(new)) == len(np.unique(faces))
+
+    def test_a_loop_through_a_pinch_is_found_only_after_splitting(self):
+        """Two squares touching at one corner: the open edge round them passes through the pinch twice."""
+        positions = np.array([[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1], [-1, 0, 0], [-1, 0, -1], [0, 0, -1]], float)
+        faces = np.array([[0, 3, 1], [1, 3, 2], [0, 6, 4], [4, 6, 5]])
+        assert len(cleanup._boundary_loops(faces)) == 1  # the pinch loses one
+        split, new = cleanup.split_pinches(positions, faces)
+        assert len(cleanup._boundary_loops(new)) == 2
+
+
+def _skirt(radius: float = 0.3, height: float = 0.6, spacing: float = 0.01, ragged: float = 0.04, seed: int = 3):
+    """An open tube standing on y = 0 with strands of up to ``ragged`` m hanging or missing along its lower edge."""
+    around = int(round(2 * np.pi * radius / spacing))
+    rows = int(round(height / spacing))
+    rng = np.random.default_rng(seed)
+    cut = np.round(rng.uniform(-ragged, ragged, around) / spacing).astype(int)  # cells removed (+) or added (-)
+    angle = 2 * np.pi * np.arange(around) / around
+    index = np.arange((rows + 1) * around).reshape(rows + 1, around)
+    positions = np.stack(
+        [
+            np.tile(radius * np.cos(angle), rows + 1),
+            np.repeat(height - np.arange(rows + 1) * spacing, around),
+            np.tile(radius * np.sin(angle), rows + 1),
+        ],
+        axis=1,
+    )
+    triangles = []
+    for r in range(rows):
+        for c in range(around):
+            if r >= rows - max(cut[c], 0):  # the bottom of this column is missing
+                continue
+            d = (c + 1) % around
+            a, b, e, f = index[r, c], index[r, d], index[r + 1, c], index[r + 1, d]
+            triangles += [(a, e, b), (b, e, f)]
+    return positions, np.array(triangles)
+
+
+def _roughness(heights: np.ndarray) -> float:
+    """The mean height change between neighbouring vertices of a closed loop."""
+    return float(np.abs(np.diff(np.append(heights, heights[0]))).mean())
+
+
+class TestHem:
+    def test_the_edge_of_a_ragged_hem_is_made_level(self):
+        positions, faces = _skirt()
+        positions, faces = cleanup.split_pinches(positions, faces)
+        before = cleanup._boundary_loops(faces)
+        low = min(before, key=lambda loop: positions[loop][:, 1].mean())  # the lower edge, not the waist
+        heights = positions[low][:, 1]
+        trimmed, kept = cleanup.trim_hem(positions, faces)
+        loops = cleanup._boundary_loops(kept)
+        hem = trimmed[min(loops, key=lambda loop: trimmed[loop][:, 1].mean())][:, 1]
+        assert hem.std() < 0.6 * heights.std()
+        assert _roughness(hem) < 0.3 * _roughness(heights)
+        assert abs(np.median(hem) - np.median(heights)) < 0.03
+
+    def test_nothing_above_the_ragged_zone_moves(self):
+        positions, faces = _skirt()
+        trimmed, kept = cleanup.trim_hem(positions, faces)
+        used = np.unique(kept)
+        high = trimmed[used][:, 1] > 0.15
+        original = {tuple(np.round(p, 6)) for p in positions[positions[:, 1] > 0.15]}
+        assert {tuple(np.round(p, 6)) for p in trimmed[used][high]} <= original
+
+    def test_a_foot_inside_the_skirt_is_left_alone(self):
+        positions, faces = _skirt()
+        foot = trimesh.creation.box(extents=(0.08, 0.05, 0.2))
+        foot.apply_translation((0.0, -0.02, 0.0))  # below the hem, well inside the skirt's radius
+        feet = np.asarray(foot.faces) + len(positions)
+        everything = np.vstack([positions, np.asarray(foot.vertices)])
+        trimmed, kept = cleanup.trim_hem(everything, np.vstack([faces, feet]))
+        assert len(kept) >= len(faces) + len(feet) - 400
+
+    def test_a_mesh_with_no_hem_is_returned_unchanged(self):
+        ball = trimesh.creation.icosphere(subdivisions=3)
+        positions, faces = _mesh(ball)
+        trimmed, kept = cleanup.trim_hem(positions, faces)
+        assert len(kept) == len(faces)
