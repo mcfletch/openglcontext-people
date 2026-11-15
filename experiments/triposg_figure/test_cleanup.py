@@ -413,6 +413,14 @@ class TestHem:
         present = {tuple(np.round(p, 6)) for p in trimmed[np.unique(kept)]}
         assert {tuple(np.round(p, 6)) for p in foot_vertices} <= present
 
+    def test_the_hem_of_an_open_garment_is_left_alone(self):
+        """A cloak's hem is an arc: it has no height at the angles where the cloak is open, so it is not levelled."""
+        positions, faces = _skirt()
+        angle = np.arctan2(positions[faces].mean(axis=1)[:, 2], positions[faces].mean(axis=1)[:, 0])
+        open_cloak = faces[angle < 0.0]  # the half of the tube on one side
+        trimmed, kept = cleanup.trim_hem(positions, open_cloak)
+        assert len(kept) == len(open_cloak)
+
     def test_a_hem_with_widely_spaced_vertices_is_levelled_over_the_same_arc(self):
         positions, faces = _skirt(spacing=0.03, ragged=0.06, radius=0.5, height=0.9, seed=4)
         positions, faces = cleanup.split_pinches(positions, faces)

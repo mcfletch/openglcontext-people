@@ -624,14 +624,17 @@ def trim_hem(
     margin: float = 0.003,
     snap: float = 0.08,
     strand: float = 0.15,
+    open_arc: float = 0.7,
 ) -> tuple[np.ndarray, np.ndarray]:
     """The mesh with the ragged lower edge of each garment made level.
 
     A hem is an open boundary at least ``minimum`` long.  Its height is taken against the angle round its
     middle, filtered with a circular median over ``window`` of arc and then a moving average over the
     same, and that smooth curve is the new edge: the strands hanging below it are removed, and the edge
-    is moved onto it where it is within ``snap`` of it.  Only cloth at the radius of the hem is cut, so the legs and feet inside a skirt
-    are not.  Meshes with no such boundary come back as they are.
+    is moved onto it where it is within ``snap`` of it.  Only cloth at the radius of the hem and within ``strand``
+    of it along the surface is cut, so the legs and feet inside a skirt are not.  A hem that leaves a gap of more
+    than ``open_arc`` radians round its middle (the arc of a cloak) has no height at those angles and is left as it is,
+    as are meshes with no such boundary.
     """
     from scipy.ndimage import median_filter, uniform_filter1d
 
@@ -649,6 +652,9 @@ def trim_hem(
         angle = np.arctan2(points[:, 2] - middle[1], points[:, 0] - middle[0])
         radius = np.linalg.norm(points[:, [0, 2]] - middle, axis=1)
         order = np.argsort(angle)
+        sorted_angle = angle[order]
+        if np.diff(np.append(sorted_angle, sorted_angle[0] + 2 * np.pi)).max() > open_arc:
+            continue  # an arc such as a cloak's hem has no height at the angles where the garment is open
         perimeter = _perimeter(positions, loop)
         samples = max(64, int(round(perimeter / 0.01)))  # the window is arc length, so the loop is read at even steps
         theta = np.linspace(-np.pi, np.pi, samples, endpoint=False)
