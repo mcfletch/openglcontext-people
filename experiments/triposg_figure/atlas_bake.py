@@ -12,6 +12,8 @@ import numpy as np
 
 __all__ = ['ROTATIONS', 'ROUGHNESS', 'bake', 'rasterise', 'roughness_atlas', 'smooth_normals', 'unwrap']
 
+GUTTER = 4  # texels round a sheet that take its edge colour, so a filter never reads the flat colour of the empty atlas
+BACKGROUND = 128.0  # the grey of an atlas texel no sheet covers
 FACING = 0.2  # a surface turned more than about 78 degrees from the view, seen nearly edge on, is left to another view
 MARGIN = 4  # pixels inside the person's mask that a view does not paint from, where the photograph blends with its backdrop
 # the mesh turned so that a view becomes a front view (looking down -z, +x to the right): ``p @ ROTATIONS[view].T``.  The side picture faces right, so its
@@ -28,18 +30,42 @@ PRIMARY = ('front', 'back')
 MIN_MASS = 0.01  # the weight below which a texel counts as bare
 PALETTE_FACE = 3.0
 AGREE = 18.0  # the Lab difference from the restored head picture at which a turned picture's weight has fallen to a third
-  # standard deviations of the label's colours a face view's colour may lie from their mean
-PALETTE_SIDE = 2.2  # the same for a side view, which is generated and adds hair and detail the photograph does not have
+# standard deviations of the label's colours a face view's colour may lie from their mean
+PALETTE_SIDE = (
+    2.2  # the same for a side view, which is generated and adds hair and detail the photograph does not have
+)
 # perceptual roughness by SegFormer class: skin and hair are smoother than cloth, leather and shoes between them
 ROUGHNESS = {
     0: 0.8, 1: 0.8, 2: 0.55, 3: 0.2, 4: 0.85, 5: 0.85, 6: 0.85, 7: 0.85, 8: 0.6, 9: 0.6, 10: 0.6, 11: 0.5,
     12: 0.55, 13: 0.55, 14: 0.55, 15: 0.55, 16: 0.7, 17: 0.9,
 }  # fmt: skip
-LIFT_GROUPS = (4, 5, 6, 7, 12, 13, 14, 15)  # the labels whose baked shadows ``delight_surface`` lifts: clothes and the skin of arms and legs
+SKIN_LABELS = (11, 12, 13, 14, 15)  # face, legs and arms: the classes that carry bare skin
+SKIN_HUE = (
+    12.0  # the CIE a-b distance from the median of its band at which a texel is no longer taken to be skin
+)
+LIFT_GROUPS = (
+    4,
+    5,
+    6,
+    7,
+    12,
+    13,
+    14,
+    15,
+)  # the labels whose baked shadows ``delight_surface`` lifts: clothes and the skin of arms and legs
 SAME_HUE = 8.0  # the CIE a-b distance from the surrounding colour at which a dark texel's lift has fallen to a third: past it, it is a pattern and not a shadow
 FACE_CORE = 0.5  # the share of the head region's radius within which every label is the head
+FACE_FEATURES = 0.45  # the share of the head region's radius within which the eyes, lips and brows lie: skin-labelled texels there keep their label whatever their colour
+NECK_BAND = 1.2  # head radii below the neck cut that the skin of the neck and chest is evened out
 HEAD_GROUP = 255  # the group every texel of the head region is filled as, whatever its label
-NOT_HEAD = (4, 5, 6, 7, 8, 16)  # clothes, a belt and a bag: the head pictures show shoulders too, and they are not aligned to them
+NOT_HEAD = (
+    4,
+    5,
+    6,
+    7,
+    8,
+    16,
+)  # clothes, a belt and a bag: the head pictures show shoulders too, and they are not aligned to them
 PRIMARY_GATE = 30.0  # the Lab difference from the front and back photographs' colour at a texel beyond which a face view's colour is refused
 FACE_GAIN = 6.0  # how much more a face view weighs than a primary one: it is sharper, and the head is what is looked at
 SIDE_FADE = 0.3  # a side view paints fully where the front and back weigh nothing, and not at all where they weigh this much
@@ -65,7 +91,9 @@ def unwrap(
     key = (faces.astype(np.int64) * 256 + face_labels[:, None]).reshape(-1)
     unique, inverse = np.unique(key, return_inverse=True)
     split_positions = positions[unique // 256]
-    packed = split_positions.copy()  # what xatlas measures: a label's charts are laid out as if it were this much larger
+    packed = (
+        split_positions.copy()
+    )  # what xatlas measures: a label's charts are laid out as if it were this much larger
     for label, factor in (density or {}).items():
         packed[unique % 256 == label] *= factor
     split_faces = inverse.reshape(-1, 3)
@@ -77,6 +105,19 @@ def unwrap(
     atlas.generate(pack_options=options)
     mapping, indices, uv = atlas[0]
     return split_positions[mapping], indices.astype(np.int64), uv.astype(np.float64)
+
+
+def _spread(image: np.ndarray, covered: np.ndarray, background: np.ndarray | float) -> np.ndarray:
+    """``image`` with every texel within ``GUTTER`` texels of a ``covered`` one given the value of the nearest, and the rest of the texels not covered ``background``.
+
+    The gutter keeps a texture filter from reading the empty atlas at a sheet's edge; the empty atlas is flat, so a person painting it can see where the sheets are.
+    """
+    from scipy import ndimage
+
+    distance, (rows, columns) = ndimage.distance_transform_edt(~covered, return_indices=True)
+    out = image[rows, columns]
+    out[distance > GUTTER] = background
+    return out
 
 
 def rasterise(uv: np.ndarray, faces: np.ndarray, size: int) -> tuple[np.ndarray, np.ndarray]:
@@ -126,7 +167,9 @@ def _lab(rgb: np.ndarray) -> np.ndarray:
     xyz = linear @ np.array([[0.4124, 0.2126, 0.0193], [0.3576, 0.7152, 0.1192], [0.1805, 0.0722, 0.9505]])
     xyz = xyz / np.array([0.95047, 1.0, 1.08883])
     f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16.0 / 116.0)
-    return np.stack([116.0 * f[:, 1] - 16.0, 500.0 * (f[:, 0] - f[:, 1]), 200.0 * (f[:, 1] - f[:, 2])], axis=1)
+    return np.stack(
+        [116.0 * f[:, 1] - 16.0, 500.0 * (f[:, 0] - f[:, 1]), 200.0 * (f[:, 1] - f[:, 2])], axis=1
+    )
 
 
 def _rgb(lab: np.ndarray) -> np.ndarray:
@@ -135,12 +178,16 @@ def _rgb(lab: np.ndarray) -> np.ndarray:
     fx, fz = fy + lab[:, 1] / 500.0, fy - lab[:, 2] / 200.0
     f = np.stack([fx, fy, fz], axis=1)
     xyz = np.where(f**3 > 0.008856, f**3, (f - 16.0 / 116.0) / 7.787) * np.array([0.95047, 1.0, 1.08883])
-    linear = xyz @ np.linalg.inv(np.array([[0.4124, 0.2126, 0.0193], [0.3576, 0.7152, 0.1192], [0.1805, 0.0722, 0.9505]]))
+    linear = xyz @ np.linalg.inv(
+        np.array([[0.4124, 0.2126, 0.0193], [0.3576, 0.7152, 0.1192], [0.1805, 0.0722, 0.9505]])
+    )
     linear = np.clip(linear, 0.0, 1.0)
     return 255.0 * np.where(linear > 0.0031308, 1.055 * linear ** (1.0 / 2.4) - 0.055, 12.92 * linear)
 
 
-def _matched(colours: np.ndarray, groups: np.ndarray, reference: np.ndarray, overlap: np.ndarray, own: np.ndarray) -> np.ndarray:
+def _matched(
+    colours: np.ndarray, groups: np.ndarray, reference: np.ndarray, overlap: np.ndarray, own: np.ndarray
+) -> np.ndarray:
     """``colours`` (a view's, one per texel) shifted in Lab by what separates it from ``reference`` (the other views') over the texels ``overlap``.
 
     The shift is the median difference per group over at least 100 overlapping texels, at most 30 in lightness and 20 in each of a and b; a group with
@@ -162,7 +209,9 @@ def _matched(colours: np.ndarray, groups: np.ndarray, reference: np.ndarray, ove
     return out
 
 
-def _consistent(colours: np.ndarray, groups: np.ndarray, known: np.ndarray, known_groups: np.ndarray, limit: float = 3.0) -> np.ndarray:
+def _consistent(
+    colours: np.ndarray, groups: np.ndarray, known: np.ndarray, known_groups: np.ndarray, limit: float = 3.0
+) -> np.ndarray:
     """A mask over ``colours``: True where one lies within ``limit`` standard deviations of the colours of ``known`` that share its group.
 
     The distance is Mahalanobis in Lab space; a group with fewer than 50 known colours has no palette to judge by and accepts everything.
@@ -185,7 +234,13 @@ def _consistent(colours: np.ndarray, groups: np.ndarray, known: np.ndarray, know
 
 
 def _seen_colours(
-    points: np.ndarray, normals: np.ndarray, photo: np.ndarray, camera, viewer, tolerance: float, mask: np.ndarray | None
+    points: np.ndarray,
+    normals: np.ndarray,
+    photo: np.ndarray,
+    camera,
+    viewer,
+    tolerance: float,
+    mask: np.ndarray | None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """(colour, weight) of each of ``points`` as the front view ``camera`` of the mesh uploaded to ``viewer`` sees it; weight 0 where it does not."""
     depth = viewer.render((0.0, 0.0, 1.0), (camera.cx, camera.cy, 0.0), camera.extent)[0]
@@ -202,8 +257,101 @@ def _seen_colours(
     from scipy.ndimage import map_coordinates
 
     where = [(pixel[:, 1] - 0.5).clip(0, camera.size - 1), (pixel[:, 0] - 0.5).clip(0, camera.size - 1)]
-    colour = np.stack([map_coordinates(photo[..., c].astype(np.float64), where, order=1) for c in range(3)], axis=1)
+    colour = np.stack(
+        [map_coordinates(photo[..., c].astype(np.float64), where, order=1) for c in range(3)], axis=1
+    )
     return colour, weight
+
+
+def _reclaim_skin(
+    points: np.ndarray,
+    groups: np.ndarray,
+    colours: np.ndarray,
+    painted: np.ndarray,
+    exempt: np.ndarray,
+    limit: float = 10.0,
+    neighbours: int = 16,
+) -> np.ndarray:
+    """``groups`` with the skin-labelled texels that are not skin given the label of the surface round them.
+
+    The segmenter calls fur, a collar or a flank skin.  A painted texel of a skin label (``SKIN_LABELS``) whose CIE a-b colour lies ``limit`` or more from the median of the
+    painted skin takes the label most common among its ``neighbours`` nearest painted texels that carry no skin label.  An unpainted skin texel takes the commonest label of
+    its nearest painted texels, those just reclaimed included, when that is not a skin label, so the underside of a collar does not fill with the skin of the neck.  ``exempt`` texels (the
+    face, whose eyes and lips are not the colour of its skin) keep their label.
+    """
+    skin = np.isin(groups, SKIN_LABELS) & ~exempt
+    known = skin & painted
+    if known.sum() < 50:
+        return groups
+    lab = _lab(colours[known])
+    median = np.median(lab[:, 1:], axis=0)
+    odd = np.zeros(len(groups), bool)
+    odd[np.nonzero(known)[0][np.linalg.norm(lab[:, 1:] - median, axis=1) >= limit]] = True
+    out = groups.copy()
+    out[odd] = _commonest_nearby(
+        points, groups, odd, painted & ~np.isin(groups, SKIN_LABELS), neighbours, out
+    )[odd]
+    hidden = skin & ~painted
+    if hidden.any():
+        winner = _commonest_nearby(points, out, hidden, painted, neighbours, out)
+        take = hidden & ~np.isin(winner, SKIN_LABELS)
+        out[take] = winner[take]
+    return out
+
+
+def _commonest_nearby(
+    points: np.ndarray,
+    groups: np.ndarray,
+    asking: np.ndarray,
+    among: np.ndarray,
+    neighbours: int,
+    default: np.ndarray,
+) -> np.ndarray:
+    """For each texel ``asking``, the commonest of ``groups`` over its ``neighbours`` nearest texels in ``among``; every other texel, and any with none to ask, takes ``default``."""
+    from scipy.spatial import cKDTree
+
+    out = default.copy()
+    index, asked = np.nonzero(among)[0], np.nonzero(asking)[0]
+    if not len(index) or not len(asked):
+        return out
+    count = min(neighbours, len(index))
+    _, near = cKDTree(points[index]).query(points[asked], k=count)
+    votes = np.zeros((len(asked), int(groups.max()) + 1))
+    np.add.at(
+        votes,
+        (np.repeat(np.arange(len(asked)), count), groups[index][near.reshape(len(asked), count)].ravel()),
+        1.0,
+    )
+    out[asked] = votes.argmax(axis=1)
+    return out
+
+
+def _even_skin(
+    points: np.ndarray,
+    groups: np.ndarray,
+    colours: np.ndarray,
+    low: float,
+    high: float,
+    strength: float = 0.8,
+) -> np.ndarray:
+    """``colours`` with the shadows on the skin between heights ``low`` and ``high`` lifted toward the lightness of that skin: the neck and the chest.
+
+    A texel of a skin label whose CIE a-b colour is within ``SKIN_HUE`` of the band's median and whose lightness is below the median is raised by ``strength`` of the
+    shortfall.  Hue and chroma are kept.
+    """
+    band = np.isin(groups, SKIN_LABELS) & (points[:, 1] >= low) & (points[:, 1] <= high)
+    if band.sum() < 50:
+        return colours
+    lab = _lab(colours[band])
+    median = np.median(lab, axis=0)
+    skin = np.linalg.norm(lab[:, 1:] - median[1:], axis=1) < SKIN_HUE
+    lift = np.where(skin & (lab[:, 0] < median[0]), strength * (median[0] - lab[:, 0]), 0.0)
+    out = colours.copy()
+    scale = (lab[:, 0] + lift + 16.0) / np.maximum(
+        lab[:, 0] + 16.0, 1e-6
+    )  # lightness scales the colour: a gain, hue and chroma kept
+    out[band] = np.clip(colours[band] * scale[:, None], 0, 255)
+    return out
 
 
 def _fill_by_label(
@@ -291,7 +439,9 @@ def bake(
     vertex_normals = smooth_normals(positions, faces)
     normals = np.einsum('nk,nkc->nc', bary[covered], vertex_normals[faces[face]])
     normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
-    groups = np.zeros(len(points), dtype=np.int64) if face_labels is None else face_labels[face].astype(np.int64)
+    groups = (
+        np.zeros(len(points), dtype=np.int64) if face_labels is None else face_labels[face].astype(np.int64)
+    )
     tolerance = 0.01 * float(np.ptp(positions[:, 1]))
     total = np.zeros((len(points), 3))
     mass = np.zeros(len(points))
@@ -308,11 +458,23 @@ def bake(
                 out[:, 0] = 2.0 * mirrors[name] - out[:, 0]
                 return out
 
-            viewer.upload((reflect(positions) @ rotation.T).astype(np.float32), faces[:, ::-1].astype(np.uint32))
+            viewer.upload(
+                (reflect(positions) @ rotation.T).astype(np.float32), faces[:, ::-1].astype(np.uint32)
+            )
             flipped = normals * [-1.0, 1.0, 1.0]
-            return _seen_colours(reflect(points) @ rotation.T, flipped @ rotation.T, photos[name], cameras[name], viewer, tolerance, inner)
+            return _seen_colours(
+                reflect(points) @ rotation.T,
+                flipped @ rotation.T,
+                photos[name],
+                cameras[name],
+                viewer,
+                tolerance,
+                inner,
+            )
         viewer.upload((positions @ rotation.T).astype(np.float32), faces.astype(np.uint32))
-        return _seen_colours(points @ rotation.T, normals @ rotation.T, photos[name], cameras[name], viewer, tolerance, inner)
+        return _seen_colours(
+            points @ rotation.T, normals @ rotation.T, photos[name], cameras[name], viewer, tolerance, inner
+        )
 
     for name in PRIMARY:
         if name in photos:
@@ -324,25 +486,48 @@ def bake(
     origin = np.where(painted, 1, 3).astype(np.uint8)
     primary_mass = mass.copy()
     primary_colour = total / np.maximum(mass, 1e-12)[:, None]
+    exempt = (
+        np.zeros(len(points), bool)
+        if head is None
+        else np.linalg.norm(points - head[0], axis=1) < FACE_FEATURES * head[1]
+    )
+    groups = _reclaim_skin(points, groups, primary_colour, painted, exempt)
     face_mass = np.zeros_like(mass)
     head_group = np.zeros(len(points), bool)
     if head is not None:
         distance = np.linalg.norm(points - head[0], axis=1)
         region = np.clip(1.0 - (distance - head[1]) / (0.4 * head[1]), 0.0, 1.0) * ~np.isin(groups, NOT_HEAD)
-        if neck is not None:  # a grafted head: everything above the neck is the head's, whatever the label, and nothing below it
+        if (
+            neck is not None
+        ):  # a grafted head: everything above the neck is the head's, whatever the label, and nothing below it
             ramp = np.clip((points[:, 1] - (neck[0] - neck[1])) / neck[1], 0.0, 1.0)
-            region = ramp * (~np.isin(groups, NOT_HEAD) | (distance < FACE_CORE * head[1]))  # a collar or a hood is clothes, but a face labelled so is still the face
+            region = ramp * (
+                ~np.isin(groups, NOT_HEAD) | (distance < FACE_CORE * head[1])
+            )  # a collar or a hood is clothes, but a face labelled so is still the face
         face_total = np.zeros_like(total)
         restore_colour = restore_weight = None
-        anchor, anchored = primary_colour, painted  # what a head picture's exposure is matched to: the restored picture first, once it has painted
+        anchor, anchored = (
+            primary_colour,
+            painted,
+        )  # what a head picture's exposure is matched to: the restored picture first, once it has painted
         for name in sorted((n for n in photos if n.startswith('face_')), key=lambda n: n != 'face_restore'):
             colour, weight = seen_from(name)
             sees = weight > 0
             # one exposure offset for the whole head: SegFormer calls parts of a face an arm or a leg, and an offset per label would step at their borders
             colour = _matched(colour, np.zeros_like(groups), anchor, anchored & sees, sees)
-            weight = weight**2 * region * FACE_GAIN  # squared again: the view facing the surface squarely gives way to a turned one only at the edges
-            if painted.any() and not aligned:  # a strand of hair across a cheek, or skin on hair, is a misalignment and not a colour of that part
-                weight[weight > 0] *= _consistent(colour[weight > 0], groups[weight > 0], primary_colour[painted], groups[painted], PALETTE_FACE)
+            weight = (
+                weight**2 * region * FACE_GAIN
+            )  # squared again: the view facing the surface squarely gives way to a turned one only at the edges
+            if (
+                painted.any() and not aligned
+            ):  # a strand of hair across a cheek, or skin on hair, is a misalignment and not a colour of that part
+                weight[weight > 0] *= _consistent(
+                    colour[weight > 0],
+                    groups[weight > 0],
+                    primary_colour[painted],
+                    groups[painted],
+                    PALETTE_FACE,
+                )
                 both = painted & (weight > 0)
                 far = np.linalg.norm(_lab(colour[both]) - _lab(primary_colour[both]), axis=1) > PRIMARY_GATE
                 weight[np.nonzero(both)[0][far]] = 0.0
@@ -368,7 +553,9 @@ def bake(
     by_primary = primary_mass > MIN_MASS
     if by_primary.any():
         known = primary_colour[by_primary]
-        fade = np.clip(1.0 - (primary_mass + face_mass) / SIDE_FADE, 0.0, 1.0)  # a side view gives way to the front and back, and to a head picture, where they see squarely
+        fade = np.clip(
+            1.0 - (primary_mass + face_mass) / SIDE_FADE, 0.0, 1.0
+        )  # a side view gives way to the front and back, and to a head picture, where they see squarely
         for name in SIDES:
             if name not in photos:
                 continue
@@ -380,7 +567,9 @@ def bake(
             if not candidate.any():
                 continue
             use = candidate.copy()
-            use[candidate] = _consistent(colour[candidate], groups[candidate], known, groups[by_primary], PALETTE_SIDE)
+            use[candidate] = _consistent(
+                colour[candidate], groups[candidate], known, groups[by_primary], PALETTE_SIDE
+            )
             total[use] += colour[use] * weight[use][:, None]
             mass[use] += weight[use]
             fresh = use & ~by_primary & ~(origin == 2)
@@ -393,6 +582,11 @@ def bake(
     counted['filled'] = int((~painted).sum())
     if delight:
         colours = delight_surface(points, groups, colours)
+    if neck is not None and head is not None:
+        reach = (
+            head[1] / 1.7
+        )  # the head's own radius: the neck and chest lie within a few of them below the cut
+        colours = _even_skin(points, groups, colours, neck[0] - NECK_BAND * reach, neck[0] + 0.2 * reach)
     if stats is not None:
         stats.update(counted)
     if sources is not None:
@@ -400,9 +594,7 @@ def bake(
         sources[covered] = origin
     texture = np.zeros((size, size, 3))
     texture[covered] = colours
-    if not covered.all():
-        _, (rows, columns) = ndimage.distance_transform_edt(~covered, return_indices=True)
-        texture = texture[rows, columns]
+    texture = _spread(texture, covered, np.full(3, BACKGROUND))
     return np.clip(texture, 0, 255).astype(np.uint8)
 
 
@@ -439,17 +631,63 @@ def delight_surface(
         count = min(60, len(sample))
         distance, index = tree.query(points[sample], k=count, distance_upper_bound=reach)
         valid = np.where(np.isfinite(distance), index, len(sample))
-        padded = np.vstack([lab[sample], np.full((1, 3), np.nan)])[valid]  # (samples, count, 3), nan where a neighbour is out of reach
+        padded = np.vstack([lab[sample], np.full((1, 3), np.nan)])[
+            valid
+        ]  # (samples, count, 3), nan where a neighbour is out of reach
         tone = np.nanpercentile(padded[..., 0], percentile, axis=1)
         chroma = np.nanmedian(padded[..., 1:], axis=1)
         _, nearest = tree.query(points[pick])
-        darkness = np.clip(lab[pick, 0] / np.maximum(tone[nearest], 1.0), 0.2, 1.0)  # a shadow keeps the surface's hue and loses chroma with its lightness
-        gap = np.linalg.norm(lab[pick, 1:] - chroma[nearest] * darkness[:, None], axis=1)  # a stripe or a seam does not
-        lift = np.clip(strength * (tone[nearest] - lab[pick, 0] - tolerance), 0.0, limit) * np.exp(-((gap / SAME_HUE) ** 2))
+        darkness = np.clip(
+            lab[pick, 0] / np.maximum(tone[nearest], 1.0), 0.2, 1.0
+        )  # a shadow keeps the surface's hue and loses chroma with its lightness
+        gap = np.linalg.norm(
+            lab[pick, 1:] - chroma[nearest] * darkness[:, None], axis=1
+        )  # a stripe or a seam does not
+        lift = np.clip(strength * (tone[nearest] - lab[pick, 0] - tolerance), 0.0, limit) * np.exp(
+            -((gap / SAME_HUE) ** 2)
+        )
         lifted = lab[pick].copy()
         lifted[:, 0] += lift
         out[pick] = np.clip(_rgb(lifted), 0, 255)
     return out
+
+
+def _interpolated_frame(
+    positions: np.ndarray,
+    faces: np.ndarray,
+    uv: np.ndarray,
+    smooth: np.ndarray,
+    face: np.ndarray,
+    bary: np.ndarray,
+    normal: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """The unit tangent and bitangent (N, 3) a renderer reads a tangent-space normal map in at the points ``bary`` inside ``face``, with unit ``normal`` there.
+
+    A renderer holds a tangent for each vertex (the triangles' uv-derived tangents summed at the vertex, taken square to the vertex's smooth normal in ``smooth``) and
+    interpolates it across the triangle: on a curved surface of large triangles that is not the frame of the triangle itself.  The bitangent is the normal crossed with
+    the tangent, signed to point along increasing v.
+    """
+    triangle, flat = positions[faces], uv[faces]
+    edge1, edge2 = triangle[:, 1] - triangle[:, 0], triangle[:, 2] - triangle[:, 0]
+    step1, step2 = flat[:, 1] - flat[:, 0], flat[:, 2] - flat[:, 0]
+    determinant = step1[:, 0] * step2[:, 1] - step2[:, 0] * step1[:, 1]
+    scale = 1.0 / np.where(np.abs(determinant) > 1e-12, determinant, 1.0)
+    scale[np.abs(determinant) <= 1e-12] = 0.0
+    along_u = (edge1 * step2[:, 1:2] - edge2 * step1[:, 1:2]) * scale[:, None]
+    along_v = (edge2 * step1[:, 0:1] - edge1 * step2[:, 0:1]) * scale[:, None]
+    summed_u, summed_v = np.zeros_like(positions), np.zeros_like(positions)
+    for corner in range(3):
+        np.add.at(summed_u, faces[:, corner], along_u)
+        np.add.at(summed_v, faces[:, corner], along_v)
+    summed_u -= smooth * np.einsum('ij,ij->i', summed_u, smooth)[:, None]
+    summed_u /= np.maximum(np.linalg.norm(summed_u, axis=1, keepdims=True), 1e-12)
+    handed = np.where(np.einsum('ij,ij->i', np.cross(smooth, summed_u), summed_v) < 0.0, -1.0, 1.0)
+    corners = faces[face]
+    tangent = np.einsum('nk,nkc->nc', bary, summed_u[corners])
+    tangent -= normal * np.einsum('ij,ij->i', tangent, normal)[:, None]
+    tangent /= np.maximum(np.linalg.norm(tangent, axis=1, keepdims=True), 1e-12)
+    sign = handed[corners[np.arange(len(corners)), np.argmax(bary, axis=1)]]
+    return tangent, np.cross(normal, tangent) * sign[:, None]
 
 
 def normal_atlas(
@@ -460,14 +698,14 @@ def normal_atlas(
     detail_normals: np.ndarray,
     size: int,
     tilt: float = 55.0,
+    smoothing: int = 12,
 ) -> np.ndarray:
     """A glTF tangent-space normal map, (size, size, 3) uint8, of the surface sampled by ``detail_points`` (M, 3) with unit ``detail_normals`` (M, 3).
 
-    Each texel of the mesh's atlas takes the normal of the detail point nearest its surface point and writes it in the texel's tangent frame: x along
+    Each texel of the mesh's atlas takes the average normal of the ``smoothing`` detail points nearest its surface point (the faces of a generated mesh a million triangles strong are rough at the scale of a texel) and writes it in the texel's tangent frame: x along
     increasing ``uv`` u, y along increasing v (the atlas is not yet flipped for glTF, whose image rows run down), z along the mesh's smooth normal.  A detail normal that
     points into the mesh (the nearest point is on another layer of a thin part) is replaced by the smooth normal, and one leaning more than ``tilt`` degrees from it is brought to that angle.  The margin round the charts takes the nearest chart texel.
     """
-    from scipy import ndimage
     from scipy.spatial import cKDTree
 
     found, bary = rasterise(uv, faces, size)
@@ -478,21 +716,19 @@ def normal_atlas(
     smooth = smooth_normals(positions, faces)
     normal = np.einsum('nk,nkc->nc', bary[covered], smooth[corners])
     normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
-    triangle, flat = positions[faces], uv[faces]
-    edge1, edge2 = triangle[:, 1] - triangle[:, 0], triangle[:, 2] - triangle[:, 0]
-    step1, step2 = flat[:, 1] - flat[:, 0], flat[:, 2] - flat[:, 0]
-    determinant = step1[:, 0] * step2[:, 1] - step2[:, 0] * step1[:, 1]
-    scale = 1.0 / np.where(np.abs(determinant) > 1e-12, determinant, 1.0)
-    tangent = ((edge1 * step2[:, 1:2] - edge2 * step1[:, 1:2]) * scale[:, None])[face]
-    bitangent = ((edge2 * step1[:, 0:1] - edge1 * step2[:, 0:1]) * scale[:, None])[face]
-    tangent -= normal * np.einsum('ij,ij->i', tangent, normal)[:, None]
-    tangent /= np.maximum(np.linalg.norm(tangent, axis=1, keepdims=True), 1e-12)
-    bitangent -= normal * np.einsum('ij,ij->i', bitangent, normal)[:, None] + tangent * np.einsum('ij,ij->i', bitangent, tangent)[:, None]
-    bitangent /= np.maximum(np.linalg.norm(bitangent, axis=1, keepdims=True), 1e-12)
-    _, nearest = cKDTree(detail_points).query(points, workers=-1)
-    wanted = detail_normals[nearest]
+    tangent, bitangent = _interpolated_frame(positions, faces, uv, smooth, face, bary[covered], normal)
+    _, nearest = cKDTree(detail_points).query(points, k=max(smoothing, 1), workers=-1)
+    wanted = detail_normals[nearest] if smoothing <= 1 else detail_normals[nearest].mean(axis=1)
+    wanted /= np.maximum(np.linalg.norm(wanted, axis=1, keepdims=True), 1e-12)
     wanted = np.where((np.einsum('ij,ij->i', wanted, normal) > 0.05)[:, None], wanted, normal)
-    local = np.stack([np.einsum('ij,ij->i', wanted, tangent), np.einsum('ij,ij->i', wanted, bitangent), np.einsum('ij,ij->i', wanted, normal)], axis=1)
+    local = np.stack(
+        [
+            np.einsum('ij,ij->i', wanted, tangent),
+            np.einsum('ij,ij->i', wanted, bitangent),
+            np.einsum('ij,ij->i', wanted, normal),
+        ],
+        axis=1,
+    )
     local /= np.maximum(np.linalg.norm(local, axis=1, keepdims=True), 1e-12)
     floor = np.cos(np.radians(tilt))
     leaning = local[:, 2] < floor
@@ -502,9 +738,7 @@ def normal_atlas(
     texture = np.empty((size, size, 3))
     texture[:] = (0.0, 0.0, 1.0)
     texture[covered] = local
-    if not covered.all():
-        _, (rows, columns) = ndimage.distance_transform_edt(~covered, return_indices=True)
-        texture = texture[rows, columns]
+    texture = _spread(texture, covered, np.array([0.0, 0.0, 1.0]))
     return np.clip((texture * 0.5 + 0.5) * 255.0 + 0.5, 0, 255).astype(np.uint8)
 
 
@@ -513,15 +747,12 @@ def roughness_atlas(faces: np.ndarray, uv: np.ndarray, face_labels: np.ndarray, 
 
     The margin round the charts takes the label of the nearest chart texel, as the colour atlas does.
     """
-    from scipy import ndimage
 
     found, _ = rasterise(uv, faces, size)
     covered = found >= 0
     label = np.zeros((size, size), dtype=np.int64)
     label[covered] = face_labels[found[covered]]
-    if not covered.all():
-        _, (rows, columns) = ndimage.distance_transform_edt(~covered, return_indices=True)
-        label = label[rows, columns]
+    label = _spread(label, covered, 0)
     table = np.zeros(256)
     for key, value in ROUGHNESS.items():
         table[key] = value

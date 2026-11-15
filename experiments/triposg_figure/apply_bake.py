@@ -12,9 +12,11 @@ import sys
 from pathlib import Path
 
 import atlas_bake
+import conform
 import head_graft
 import labels
 import numpy as np
+import sheets
 import trimesh
 from PIL import Image
 
@@ -39,15 +41,23 @@ def face_views(work: Path, size: int) -> tuple[dict, dict, dict, dict]:
         if not isinstance(entry, dict) or not entry.get('usable'):
             continue
         name = f'face_{view}'
-        suffix = '_aligned' if entry.get('aligned') else ''  # warped to the mesh's landmarks by face_cameras.py
-        photos[name] = np.asarray(Image.open(work / f'face_{view}{suffix}.png').convert('RGB').resize((size, size), Image.LANCZOS))
-        masks[name] = np.asarray(Image.open(work / f'face_mask_{view}{suffix}.png').resize((size, size))) > 127
+        suffix = (
+            '_aligned' if entry.get('aligned') else ''
+        )  # warped to the mesh's landmarks by face_cameras.py
+        photos[name] = np.asarray(
+            Image.open(work / f'face_{view}{suffix}.png').convert('RGB').resize((size, size), Image.LANCZOS)
+        )
+        masks[name] = (
+            np.asarray(Image.open(work / f'face_mask_{view}{suffix}.png').resize((size, size))) > 127
+        )
         cameras[name] = labels.FrontCamera(entry['scale'], entry['centre'][0], entry['centre'][1], size)
         rotations[name] = np.array(entry['rotation'])
     return photos, masks, cameras, rotations
 
 
-def mirrored_views(photos: dict, masks: dict, cameras: dict, rotations: dict, midline: float) -> dict[str, float]:
+def mirrored_views(
+    photos: dict, masks: dict, cameras: dict, rotations: dict, midline: float
+) -> dict[str, float]:
     """The head's missing turned view made from the other one: the entry of ``face_left`` or ``face_right`` copied from its pair, and ``{name: midline}`` for the bake.
 
     A turned picture is rejected where its fitted yaw is not the side it was asked for, which leaves one cheek with no head picture.  A head is nearly
@@ -84,16 +94,41 @@ def detail_cloud(work: Path, samples: int = 2_000_000) -> tuple[np.ndarray, np.n
         head = trimesh.load(work / 'head.glb', force='mesh', process=False)
         points, which = trimesh.sample.sample_surface(head, samples, seed=8)
         rotation = np.asarray(registration['rotation'])
-        carried = float(registration['scale']) * np.asarray(points) @ rotation.T + registration['shift']
+        carried = conform.apply_all(
+            work, float(registration['scale']) * np.asarray(points) @ rotation.T + registration['shift']
+        )
         normals = np.asarray(head.face_normals)[which] @ rotation.T
         below = sampled[0][0][:, 1] < plane
-        sampled = [(sampled[0][0][below], sampled[0][1][below]), (carried[carried[:, 1] >= plane], normals[carried[:, 1] >= plane])]
+        sampled = [
+            (sampled[0][0][below], sampled[0][1][below]),
+            (carried[carried[:, 1] >= plane], normals[carried[:, 1] >= plane]),
+        ]
     return np.vstack([p for p, _ in sampled]), np.vstack([n for _, n in sampled])
 
 
-def unwrap_figure(positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """The atlas layout of a figure, ``atlas_bake.unwrap`` at ``SIZE`` with the face's charts at ``FACE_DENSITY``: what the bake and its evaluation both use."""
-    return atlas_bake.unwrap(positions, faces, face_labels, resolution=SIZE, density={labels.FACE: FACE_DENSITY})
+def head_faces(positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray) -> np.ndarray:
+    """A boolean per face of the faces of the head: within one and three tenths of the head region's radius of its centre, and no more than nine tenths of a radius below it."""
+    region = labels.head_region(positions, faces, face_labels)
+    if region is None:
+        return np.zeros(len(faces), bool)
+    centre, radius = region
+    middle = positions[faces].mean(axis=1)
+    return (np.linalg.norm(middle - centre, axis=1) < 1.3 * radius) & (
+        middle[:, 1] > centre[1] - 0.9 * radius
+    )
+
+
+def unwrap_figure(
+    positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The atlas layout of a figure, ``sheets.unwrap_sheets`` at ``SIZE`` with the head's sheets at ``FACE_DENSITY``: what the bake and its evaluation both use."""
+    return sheets.unwrap_sheets(
+        positions,
+        faces,
+        head_faces(positions, faces, face_labels),
+        resolution=SIZE,
+        head_density=FACE_DENSITY,
+    )
 
 
 def texture_figure(name: str) -> None:
@@ -104,16 +139,26 @@ def texture_figure(name: str) -> None:
     face_labels = np.load(head_graft.labels_path(work))
     photos = {view: np.asarray(Image.open(work / f'{view}.png').convert('RGB')) for view in VIEWS}
     masks = {view: np.asarray(Image.open(work / f'mask_{view}.png')) > 0 for view in VIEWS}
-    photos['side2'], masks['side2'] = photos['side'][:, ::-1], masks['side'][:, ::-1]  # the other flank, by symmetry
+    photos['side2'], masks['side2'] = (
+        photos['side'][:, ::-1],
+        masks['side'][:, ::-1],
+    )  # the other flank, by symmetry
     viewer = glview.Viewer(photos['front'].shape[0])
     cameras = {
-        view: labels.fit_front_camera(positions @ atlas_bake.ROTATIONS[view].T, faces, masks[view], viewer) for view in photos
+        view: labels.fit_front_camera(positions @ atlas_bake.ROTATIONS[view].T, faces, masks[view], viewer)
+        for view in photos
     }
     extra_photos, extra_masks, extra_cameras, rotations = face_views(work, photos['front'].shape[0])
     neck = (json.loads((work / 'graft.json').read_text())['plane'], NECK_FADE) if aligned_head(work) else None
     head = labels.head_region(positions, faces, face_labels)
-    mirrors = mirrored_views(extra_photos, extra_masks, extra_cameras, rotations, float(head[0][0])) if head is not None else {}
-    aligned = 'face_restore' in extra_photos and head_graft.figure_path(work).name == 'figure_head.glb'  # the head picture is the one its mesh was modelled from
+    mirrors = (
+        mirrored_views(extra_photos, extra_masks, extra_cameras, rotations, float(head[0][0]))
+        if head is not None
+        else {}
+    )
+    aligned = (
+        'face_restore' in extra_photos and head_graft.figure_path(work).name == 'figure_head.glb'
+    )  # the head picture is the one its mesh was modelled from
     photos.update(extra_photos)
     masks.update(extra_masks)
     cameras.update(extra_cameras)
@@ -127,7 +172,9 @@ def texture_figure(name: str) -> None:
     surface = atlas_bake.roughness_atlas(new_faces, uv, face_labels, SIZE)
     Image.fromarray(surface).save(work / 'roughness.png')
     detail_points, detail_normals = detail_cloud(work)
-    Image.fromarray(atlas_bake.normal_atlas(new_positions, new_faces, uv, detail_points, detail_normals, SIZE)).save(work / 'normal.png')
+    Image.fromarray(
+        atlas_bake.normal_atlas(new_positions, new_faces, uv, detail_points, detail_normals, SIZE)
+    ).save(work / 'normal.png')
     gltf_uv = np.stack([uv[:, 0], 1.0 - uv[:, 1]], axis=1)  # glTF's v runs down the picture
     # glTF's metallic factor defaults to 1, which renders a photograph's colours as dark metal; the factors are 1 so the maps give the values
     material = trimesh.visual.material.PBRMaterial(
@@ -139,11 +186,24 @@ def texture_figure(name: str) -> None:
     )
     visual = trimesh.visual.TextureVisuals(uv=gltf_uv, material=material)
     trimesh.Trimesh(
-        new_positions, new_faces, vertex_normals=atlas_bake.smooth_normals(new_positions, new_faces), visual=visual, process=False
+        new_positions,
+        new_faces,
+        vertex_normals=atlas_bake.smooth_normals(new_positions, new_faces),
+        visual=visual,
+        process=False,
     ).export(work / 'textured.glb')  # without normals a viewer shades each face flat
     regions = work / 'labels.json'
     staged = work / 'labels.json.new'
-    staged.write_text(json.dumps({'figure': name, 'atlas': 'atlas.png', 'regions': labels.region_table(positions, faces, face_labels, atlas_bake.ROUGHNESS)}, indent=1))
+    staged.write_text(
+        json.dumps(
+            {
+                'figure': name,
+                'atlas': 'atlas.png',
+                'regions': labels.region_table(positions, faces, face_labels, atlas_bake.ROUGHNESS),
+            },
+            indent=1,
+        )
+    )
     os.replace(staged, regions)
     overlaps = ' '.join(f'{cameras[view].overlap:.3f}' for view in photos)
     print(name, f'cameras {overlaps}', f'texels {stats}')

@@ -59,9 +59,24 @@ writes `face_labels.npy` and `labels.glb`. `labels.py` holds the camera fit and 
 
     python back_view.py                      scratch environment with rembg; writes back.png and the person masks
     python graft_head.py NAME ...            workspace environment, image service; writes head.glb, head_render.png, figure_head.glb
+    python conform_head.py NAME ...          workspace environment; writes conform_<n>.npz (see The head moved toward its picture)
     python apply_bake.py NAME ...            workspace environment; writes atlas.png and textured.glb (2048 atlas, about 4 s per figure)
 
-`atlas_bake.py` holds `unwrap` (charts split at label boundaries), `rasterise` and `bake`.
+`atlas_bake.py` holds `rasterise` and `bake`; `sheets.py` holds `unwrap_sheets`, the atlas layout.
+
+### The atlas is a set of sheets
+
+A person has to be able to repaint the atlas, so it is laid out as whole views and not as the charts an unwrapper cuts from a rough mesh. Each face
+takes the view nearest its normal (front, back, right, left, top or bottom, the normal averaged with its neighbours' over 15 rounds, runs of fewer than 40
+faces absorbed into their surroundings), and each view is laid flat by orthographic projection: the front sheet is the figure seen from the front, the back
+sheet the figure from behind, the side sheets the flanks of the arms, legs and head. A face that another face covers from the view direction at 2 cm or more
+(a coat's lining) goes to a further sheet of that view, so no two faces of a sheet share texels. The head's faces (`apply_bake.head_faces`) form sheets of
+their own at twice the length scale. Sheets are packed whole, largest first, with 4 texels between them (`GUTTER` texels at a sheet's edge repeat its
+border colour, the rest of the atlas is flat grey). A 12 000 triangle figure packs at about 1.2 mm per texel for the body and 0.6 mm for the head.
+Faces folded over in a projection share texels with the surface they fold onto; the rough fur and hair of a generated mesh does this.
+
+The normal map is written in the frame a renderer reads it in: tangents summed per vertex from the triangles' uv derivatives and interpolated across each triangle
+(`atlas_bake.normal_atlas`), the way `OpenGLContext.loaders.gltf.meshes.estimate_tangents` forms them.
 
 ## Faces and flanks
 
@@ -94,6 +109,17 @@ Because the head was modelled from the restored picture, the picture is register
 - A thin-plate spline carries each landmark of the mesh to where the picture has it, and carries the points of the mesh's silhouette to the nearest
   points of the picture's mask outline above the chin (ears and hairline). The warped picture is `face_<view>_aligned.png`, and the bake reads it.
 
+### The head moved toward its picture
+
+The generator models a face from one picture and gets its proportions a few per cent wrong; on the redhead the mouth corners were 9 per cent and the jaw angles 10 per cent
+farther apart than the picture's, and the lips 20 per cent thinner. `face_cameras.py` records the landmark pairs of the restored view (`restore_pairs.npz`: the pixel the
+camera puts each mesh landmark at, and where the picture has it). `conform_head.py NAME` turns them into `conform_<n>.npz`, a smooth displacement across the picture plane
+(`conform.Conform`: a thin-plate spline, at most 40 of 1024 picture pixels, depth kept). The move is nothing at the neck cut and grows over half a head radius above it,
+and it is nothing behind the middle of the head, so the neck still meets the body and the back of the head stays. `graft_head.py` applies every `conform_<n>.npz` when it
+places the head, `face_cameras.py` applies them to the head's outline, and `apply_bake.detail_cloud` to the normal map's detail points. After a field is made the head is grafted
+again, the landmarks are found on the new render (`face_landmarks.py`) and the cameras are fitted again. One field is made per figure: landmarks found on a grey render
+move by a few pixels from run to run, and a second field made from them overshoots (mouth corners from 1.01 to 1.06 of the picture's).
+
 `delight.py` takes the shadows off the skin of each head picture before the warp: the skin is the landmarks' face outline less the eyes, brows and lips, its tone
 is the skin's lightness with dark features narrower than 9 per cent of the picture filled in by a grey closing, and a skin pixel below that tone is
 lifted by 60 per cent of the shortfall, at most 14 of CIE lightness, feathered at the outline. Under-eye shadow, dimples and the chin's shadow go;
@@ -102,7 +128,7 @@ the broad turn of a cheek into shade stays.
 In the bake, a head picture replaces the front and back photographs over the head region (everything above the neck plane whatever its label, faded out over
 0.04 below it), the turned pictures are matched in exposure to the restored one and weighted down where their colour is far from it (a strand of hair across a
 cheek), the side photographs give way to the head pictures, texels of the head that no view sees are filled from the whole head and not from their own label, and the palette and photograph gates that guard a misaligned picture are off. The face's
-charts are laid out as if the face were twice as long in each direction, which gives it four times the texels per unit area, and the exported
+sheets are laid out as if the face were twice as long in each direction, which gives it four times the texels per unit area, and the exported
 mesh carries smooth normals (without them a viewer shades each triangle flat).
 
 A turned picture is trusted when its landmark residual is under 18 px of 832 and its yaw is on the side it was asked for. Where one side is missing, the other
@@ -171,7 +197,7 @@ garments out to simulate them against the underbody as a collider and bake the r
 `rig_figure.py` also writes `rigged_lod1.glb` (3 000 triangles) and `rigged_lod2.glb` (1 500), each with the same skeleton and atlas and no clips, which the base
 file carries. `lods.reduce_rigged` reduces the unposed mesh with `opengl_decimate`, the head and limb ends weighted up (`cleanup.importance`), and takes each
 reduced vertex's bones and weights from the nearest vertex of the full mesh. Texture seams are not locked: holding every seam exactly stops a 12 000 triangle
-figure at about 4 000. At 1 500 triangles the face can show smear from a neighbouring chart.
+figure at about 4 000. At 1 500 triangles the face can show smear from a neighbouring sheet.
 
 ### Crowds
 
@@ -186,7 +212,7 @@ nearest the hand bone's segment) are removed, the donor body's hand and fingers 
 `opengl_decimate`) are scaled by the ratio of the figure's forearm to the donor's, the scale at which the skeleton's finger bones were placed, and moved to the wrist. The
 figure is in the donor's A pose, so no turn is needed. A strip of triangles joins the donor hand's open edge to the arm's open edge nearest the wrist; the open
 edge is found on the mesh welded by position, since the atlas splits the mesh along its texture seams. The donor hand's vertices all read one 16 texel square of the
-atlas where no chart is, which `rig_figure.py` paints the arm's skin colour, skin roughness and a flat normal. The clips curl the fingers:
+atlas where no sheet is, which `rig_figure.py` paints the arm's skin colour, skin roughness and a flat normal. The clips curl the fingers:
 `oglc-view rigged.glb --animation Punch_Jab --anim-time 0.25` closes the fists. A hand with no skin faces (a glove) is left as generated.
 
 ## Measuring and materials

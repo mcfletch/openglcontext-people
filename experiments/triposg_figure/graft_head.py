@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 import atlas_bake
+import conform
 import head_graft
 import labels
 import numpy as np
@@ -33,7 +34,9 @@ CORPUS = HERE.parent / 'clothes_reduce' / 'corpus'
 REGISTRATION_LIMIT = 0.01  # the head's mean distance to the body, as a share of the figure's height
 
 
-def neck_height(positions: np.ndarray, faces: np.ndarray, labels: np.ndarray, radius: float, floor: float = -np.inf) -> float:
+def neck_height(
+    positions: np.ndarray, faces: np.ndarray, labels: np.ndarray, radius: float, floor: float = -np.inf
+) -> float:
     """The height of the cut: of twenty heights from the chin to a head's radius below it, the one whose plane crosses the body in the fewest loops.
 
     The chin is the low end of the face label.  Hair that hangs below it makes a cut there several loops; a lower cut crosses the neck alone.  Heights at or below ``floor``,
@@ -42,7 +45,9 @@ def neck_height(positions: np.ndarray, faces: np.ndarray, labels: np.ndarray, ra
     face = np.unique(faces[labels == 11])
     chin = float(np.percentile(positions[face][:, 1], 5))
     heights = chin - np.linspace(0.05, 1.0, 20) * radius
-    return head_graft.quietest_plane(positions, faces, heights[heights > floor] if (heights > floor).any() else heights[:1])
+    return head_graft.quietest_plane(
+        positions, faces, heights[heights > floor] if (heights > floor).any() else heights[:1]
+    )
 
 
 def head_picture(work: Path) -> Path | None:
@@ -57,7 +62,9 @@ def head_picture(work: Path) -> Path | None:
     return picture
 
 
-def render_head(work: Path, head: trimesh.Trimesh, registration: tuple[float, np.ndarray, np.ndarray]) -> None:
+def render_head(
+    work: Path, head: trimesh.Trimesh, registration: tuple[float, np.ndarray, np.ndarray]
+) -> None:
     """Write ``head_render.png``, a grey shaded picture of the head mesh from the restored picture's side, and ``head_render.npz``.
 
     The camera is the one that lays the mesh's silhouette over the restored picture's mask.  The npz holds the depth
@@ -65,7 +72,9 @@ def render_head(work: Path, head: trimesh.Trimesh, registration: tuple[float, np
     body's frame, which ``face_cameras.py`` uses to put landmarks found on the picture (``face_landmarks.py``) on the surface.
     """
     mask = np.asarray(Image.open(work / 'face_mask_restore.png')) > 127
-    positions, faces = triposg_figure.reduce_to(np.asarray(head.vertices, float), np.asarray(head.faces), 60000)
+    positions, faces = triposg_figure.reduce_to(
+        np.asarray(head.vertices, float), np.asarray(head.faces), 60000
+    )
     viewer = glview.Viewer(mask.shape[0])
     camera = labels.fit_front_camera(positions, faces, mask, viewer)
     depth, _, identity = viewer.render((0.0, 0.0, 1.0), (camera.cx, camera.cy, 0.0), camera.extent)[:3]
@@ -87,7 +96,14 @@ def render_head(work: Path, head: trimesh.Trimesh, registration: tuple[float, np
 def graft_figure(name: str, url: str, budget: int, regenerate: bool) -> dict | None:
     """Make ``figure_head.glb`` for ``name`` and return what was done, or None where there is no head to graft."""
     work = CORPUS / name / 'work' / 'triposg'
-    for stale in ('graft.json', 'figure_head.glb', 'face_labels_head.npy', 'labels_head.glb', 'head_render.npz', 'head_render.png'):
+    for stale in (
+        'graft.json',
+        'figure_head.glb',
+        'face_labels_head.npy',
+        'labels_head.glb',
+        'head_render.npz',
+        'head_render.png',
+    ):
         (work / stale).unlink(missing_ok=True)  # a figure that gets no head must not keep the last one's
     picture = head_picture(work)
     if picture is None:
@@ -109,8 +125,14 @@ def graft_figure(name: str, url: str, budget: int, regenerate: bool) -> dict | N
     if error > REGISTRATION_LIMIT * height:
         print(name, f'head does not fit the body: {error:.4f}')
         return None
-    render_head(work, head, (scale, rotation, shift))
-    moved = scale * np.asarray(head.vertices, float) @ rotation.T + shift
+    moved = conform.apply_all(
+        work, scale * np.asarray(head.vertices, float) @ rotation.T + shift
+    )  # toward the picture, where fields have been made
+    render_head(
+        work,
+        trimesh.Trimesh(((moved - shift) / scale) @ rotation, np.asarray(head.faces), process=False),
+        (scale, rotation, shift),
+    )
     plane = neck_height(positions, faces, found, radius, floor=float(moved[:, 1].min()) + 0.02 * height)
     result, triangles, report = head_graft.graft(
         (positions, faces),
@@ -132,7 +154,11 @@ if __name__ == '__main__':
     parser.add_argument('names', nargs='+')
     parser.add_argument('--url', default='http://172.17.0.1:8000')
     parser.add_argument('--budget', type=int, default=4000, help='triangles of the head above the neck')
-    parser.add_argument('--regenerate', action='store_true', help='ask the server again where head.glb exists')
+    parser.add_argument(
+        '--regenerate', action='store_true', help='ask the server again where head.glb exists'
+    )
     arguments = parser.parse_args()
-    results = [graft_figure(n, arguments.url, arguments.budget, arguments.regenerate) for n in arguments.names]  # every name, whatever the others do
+    results = [
+        graft_figure(n, arguments.url, arguments.budget, arguments.regenerate) for n in arguments.names
+    ]  # every name, whatever the others do
     sys.exit(0 if all(results) else 1)

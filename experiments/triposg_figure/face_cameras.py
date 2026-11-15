@@ -26,7 +26,9 @@ __all__ = [
 TURNED_LIMIT = 18.0  # the landmark residual, in pixels of 832, beyond which a turned picture is not trusted: a generated turn that is not the head's own
 
 
-def camera_from_pixels(points: np.ndarray, pixels: np.ndarray, size: int, iterations: int = 8) -> tuple[np.ndarray, float, np.ndarray]:
+def camera_from_pixels(
+    points: np.ndarray, pixels: np.ndarray, size: int, iterations: int = 8
+) -> tuple[np.ndarray, float, np.ndarray]:
     """(rotation, scale, centre) of the orthographic camera that projects ``points`` (N, 3) onto ``pixels`` (N, 2, columns and rows).
 
     The rotation's rows are the camera's x (right), y (up) and z (towards the viewer) axes in the mesh's frame, the scale is pixels per unit and the
@@ -55,7 +57,11 @@ def camera_from_pixels(points: np.ndarray, pixels: np.ndarray, size: int, iterat
 
 
 def yaw_camera(
-    points: np.ndarray, pixels: np.ndarray, size: int, base: np.ndarray, limits: tuple[float, float] = (-90.0, 90.0)
+    points: np.ndarray,
+    pixels: np.ndarray,
+    size: int,
+    base: np.ndarray,
+    limits: tuple[float, float] = (-90.0, 90.0),
 ) -> tuple[np.ndarray, float, np.ndarray]:
     """(rotation, scale, centre) of the camera ``base`` turned about the vertical axis, the turn that fits ``pixels`` best.
 
@@ -84,7 +90,11 @@ def yaw_camera(
 
     grid = np.radians(np.arange(limits[0], limits[1] + 0.5, 1.0))
     best = grid[int(np.argmin([fit(y)[3] for y in grid]))]
-    refined = minimize_scalar(lambda y: fit(y)[3], bounds=(max(best - np.radians(1), grid[0]), min(best + np.radians(1), grid[-1])), method='bounded')
+    refined = minimize_scalar(
+        lambda y: fit(y)[3],
+        bounds=(max(best - np.radians(1), grid[0]), min(best + np.radians(1), grid[-1])),
+        method='bounded',
+    )
     scale, rotation, centre, _ = fit(float(refined.x))
     return rotation, float(scale), centre
 
@@ -102,7 +112,9 @@ def lift_render_landmarks(landmarks: np.ndarray, render: dict) -> tuple[np.ndarr
     index = np.nonzero(inside)[0]
     index = index[render['covered'][rows[index].astype(int), columns[index].astype(int)]]
     depth = render['depth'][rows[index].astype(int), columns[index].astype(int)]
-    head_points = np.column_stack([cx + (columns[index] - size / 2.0) / scale, cy - (rows[index] - size / 2.0) / scale, depth])
+    head_points = np.column_stack(
+        [cx + (columns[index] - size / 2.0) / scale, cy - (rows[index] - size / 2.0) / scale, depth]
+    )
     body_points = float(render['scale']) * head_points @ np.asarray(render['rotation']).T + render['shift']
     return body_points, index
 
@@ -122,13 +134,20 @@ def render_camera(render: dict, size: int) -> tuple[np.ndarray, float, np.ndarra
     return rotation, scale / registration * size / render_size, centre
 
 
-def project(points: np.ndarray, rotation: np.ndarray, scale: float, centre: np.ndarray, size: int) -> np.ndarray:
+def project(
+    points: np.ndarray, rotation: np.ndarray, scale: float, centre: np.ndarray, size: int
+) -> np.ndarray:
     """The (column, row) of each of ``points`` (N, 3) seen through the camera ``camera_from_pixels`` returned."""
     turned = points @ rotation.T
-    return np.stack([size / 2.0 + scale * (turned[:, 0] - centre[0]), size / 2.0 - scale * (turned[:, 1] - centre[1])], axis=1)
+    return np.stack(
+        [size / 2.0 + scale * (turned[:, 0] - centre[0]), size / 2.0 - scale * (turned[:, 1] - centre[1])],
+        axis=1,
+    )
 
 
-def silhouette_pairs(covered: np.ndarray, mask: np.ndarray, limit: float, step: int = 6, reach: float = 0.05) -> tuple[np.ndarray, np.ndarray]:
+def silhouette_pairs(
+    covered: np.ndarray, mask: np.ndarray, limit: float, step: int = 6, reach: float = 0.05
+) -> tuple[np.ndarray, np.ndarray]:
     """(placed, found): pairs of (column, row) pixels along the outline of the mesh's silhouette ``covered`` and the nearest outline point of the picture's ``mask``.
 
     The landmarks of a face lie inside it; the outline carries the ears, the hairline and the jaw.  Only outline points above row
@@ -144,7 +163,9 @@ def silhouette_pairs(covered: np.ndarray, mask: np.ndarray, limit: float, step: 
     size = mask.shape[0]
     mesh = outline(covered)
     picture = outline(mask)
-    picture = picture[(picture.min(axis=1) > 3) & (picture.max(axis=1) < size - 4)]  # the crop's own edge is not the head's
+    picture = picture[
+        (picture.min(axis=1) > 3) & (picture.max(axis=1) < size - 4)
+    ]  # the crop's own edge is not the head's
     mesh, picture = mesh[mesh[:, 0] < limit][::step], picture[picture[:, 0] < limit + reach * size]
     if len(mesh) == 0 or len(picture) == 0:
         return np.zeros((0, 2)), np.zeros((0, 2))
@@ -174,12 +195,16 @@ def warp_field(
     for _ in range(2):
         miss = np.hypot(*(spline(source) - target).T) * side
         keep = miss < max(3.0 * np.median(miss), 2.0)
-        spline = RBFInterpolator(source[keep], target[keep], kernel='thin_plate_spline', smoothing=1e-3, degree=1)
+        spline = RBFInterpolator(
+            source[keep], target[keep], kernel='thin_plate_spline', smoothing=1e-3, degree=1
+        )
     columns, rows = np.linspace(0, (width - 1) / side, grid), np.linspace(0, (height - 1) / side, grid)
     lattice = np.stack(np.meshgrid(columns, rows), axis=-1).reshape(-1, 2)
     step = np.array([columns[1] - columns[0], rows[1] - rows[0]])
     for smoothing in (0.0, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1.0):
-        spline = RBFInterpolator(source[keep], target[keep], kernel='thin_plate_spline', smoothing=smoothing, degree=1)
+        spline = RBFInterpolator(
+            source[keep], target[keep], kernel='thin_plate_spline', smoothing=smoothing, degree=1
+        )
         read = spline(lattice).reshape(grid, grid, 2)
         d_column = np.gradient(read, axis=1) / step[0]
         d_row = np.gradient(read, axis=0) / step[1]
@@ -199,9 +224,18 @@ def warp_picture(picture: np.ndarray, placed: np.ndarray, found: np.ndarray, gri
 
     height, width = picture.shape[:2]
     read, _ = warp_field(placed, found, (height, width), grid)
-    full = [zoom(read[..., k], (height / grid, width / grid), order=1, mode='nearest')[:height, :width] for k in (0, 1)]
+    full = [
+        zoom(read[..., k], (height / grid, width / grid), order=1, mode='nearest')[:height, :width]
+        for k in (0, 1)
+    ]
     channels = picture if picture.ndim == 3 else picture[..., None]
-    out = np.stack([map_coordinates(channels[..., c], [full[1], full[0]], order=1, mode='nearest') for c in range(channels.shape[2])], axis=-1)
+    out = np.stack(
+        [
+            map_coordinates(channels[..., c], [full[1], full[0]], order=1, mode='nearest')
+            for c in range(channels.shape[2])
+        ],
+        axis=-1,
+    )
     return out if picture.ndim == 3 else out[..., 0]
 
 
@@ -215,7 +249,9 @@ def plausible(view: str, yaw: float) -> bool:
     return -70.0 < yaw < -25.0
 
 
-def residual(points: np.ndarray, pixels: np.ndarray, rotation: np.ndarray, scale: float, centre: np.ndarray, size: int) -> float:
+def residual(
+    points: np.ndarray, pixels: np.ndarray, rotation: np.ndarray, scale: float, centre: np.ndarray, size: int
+) -> float:
     """The median distance in pixels between ``pixels`` and where the camera puts ``points``."""
     turned = points @ rotation.T
     columns = size / 2.0 + scale * (turned[:, 0] - centre[0])
@@ -238,13 +274,16 @@ def fit_face_cameras(name: str, limit: float = 30.0) -> dict:
 
     here = Path(__file__).resolve().parent
     sys.path.insert(0, str(here.parent / 'clothes_reduce'))
+    import conform
     import glview
     import labels
     from delight import delight_skin
     from triposg_figure import reduce_to
 
     work = here.parent / 'clothes_reduce' / 'corpus' / name / 'work' / 'triposg'
-    mesh = trimesh.load(work / 'figure.glb', force='mesh', process=False)  # the body's own: the grafted head's depth is not the photograph's
+    mesh = trimesh.load(
+        work / 'figure.glb', force='mesh', process=False
+    )  # the body's own: the grafted head's depth is not the photograph's
     positions, faces = np.asarray(mesh.vertices, float), np.asarray(mesh.faces)
     mask = np.asarray(Image.open(work / 'mask_front.png')) > 0
     viewer = glview.Viewer(mask.shape[0])
@@ -274,13 +313,22 @@ def fit_face_cameras(name: str, limit: float = 30.0) -> dict:
         relief = -crop[:, 2] * (side / 1024.0) / front.scale
         offset = float(np.median(surface[on_mesh] - relief[on_mesh])) if on_mesh.any() else 0.0
         lifted = np.column_stack(
-            [front.cx + (columns - front.size / 2.0) / front.scale, front.cy - (rows - front.size / 2.0) / front.scale, relief + offset]
+            [
+                front.cx + (columns - front.size / 2.0) / front.scale,
+                front.cy - (rows - front.size / 2.0) / front.scale,
+                relief + offset,
+            ]
         )
     if rendered.exists() and found.get('render'):
         registration = dict(np.load(rendered))
         head = trimesh.load(work / 'head.glb', force='mesh', process=False)
         head_points, head_faces = reduce_to(np.asarray(head.vertices, float), np.asarray(head.faces), 30000)
-        head_points = float(registration['scale']) * head_points @ registration['rotation'].T + registration['shift']
+        head_points = (
+            float(registration['scale']) * head_points @ registration['rotation'].T + registration['shift']
+        )
+        head_points = conform.apply_all(
+            work, head_points
+        )  # the head as the figure has it, moved toward its picture
     cameras: dict[str, np.ndarray] = {}
     out: dict = {'front_overlap': front.overlap, 'lifted': int(on_mesh.sum())}
     for view in ('restore', 'left', 'right'):
@@ -293,10 +341,18 @@ def fit_face_cameras(name: str, limit: float = 30.0) -> dict:
             # the silhouette camera, or the landmark fit where that agrees better with the landmarks (curly hair gives a poor silhouette)
             rotation, scale, centre = render_camera(dict(np.load(rendered)), front.size)
             other = camera_from_pixels(lifted[on_mesh], pixels[on_mesh], front.size)
-            if residual(lifted[on_mesh], pixels[on_mesh], *other, front.size) < residual(lifted[on_mesh], pixels[on_mesh], rotation, scale, centre, front.size):
+            if residual(lifted[on_mesh], pixels[on_mesh], *other, front.size) < residual(
+                lifted[on_mesh], pixels[on_mesh], rotation, scale, centre, front.size
+            ):
                 rotation, scale, centre = other
         elif rendered.exists() and found.get('render') and 'restore' in cameras:
-            rotation, scale, centre = yaw_camera(lifted[on_mesh], pixels[on_mesh], front.size, cameras['restore'], (25.0, 70.0) if view == 'left' else (-70.0, -25.0))
+            rotation, scale, centre = yaw_camera(
+                lifted[on_mesh],
+                pixels[on_mesh],
+                front.size,
+                cameras['restore'],
+                (25.0, 70.0) if view == 'left' else (-70.0, -25.0),
+            )
         else:
             rotation, scale, centre = camera_from_pixels(lifted[on_mesh], pixels[on_mesh], front.size)
         error = residual(lifted[on_mesh], pixels[on_mesh], rotation, scale, centre, front.size)
@@ -304,7 +360,9 @@ def fit_face_cameras(name: str, limit: float = 30.0) -> dict:
         if view == 'restore':
             cameras['restore'] = rotation
         out[view] = {
-            'usable': bool(error < (limit if view == 'restore' else min(limit, TURNED_LIMIT)) and plausible(view, yaw)),
+            'usable': bool(
+                error < (limit if view == 'restore' else min(limit, TURNED_LIMIT)) and plausible(view, yaw)
+            ),
             'residual': error,
             'yaw': yaw,
             'rotation': rotation.tolist(),
@@ -316,16 +374,33 @@ def fit_face_cameras(name: str, limit: float = 30.0) -> dict:
         if out[view]['usable'] and rendered.exists() and found.get('render'):
             placed = project(lifted[on_mesh], rotation, scale, centre, front.size) * (1024.0 / front.size)
             wanted = np.array(landmarks, float)[:468, :2][on_mesh]
-            close = np.hypot(*(placed - wanted).T) < 3.0 * max(error * 1024.0 / front.size, 2.0)  # a landmark far off the rest is a misreading
+            close = np.hypot(*(placed - wanted).T) < 3.0 * max(
+                error * 1024.0 / front.size, 2.0
+            )  # a landmark far off the rest is a misreading
             placed, wanted = placed[close], wanted[close]
             # the outline of the head: the mesh's silhouette seen through this camera against the picture's mask
             viewer.upload((head_points @ rotation.T).astype(np.float32), head_faces.astype(np.uint32))
-            seen = viewer.render((0.0, 0.0, 1.0), (centre[0], centre[1], 0.0), front.size / (2.0 * scale))[2] >= 0
-            cut = np.asarray(Image.open(work / f'face_mask_{view}.png').resize((front.size, front.size))) > 127
+            seen = (
+                viewer.render((0.0, 0.0, 1.0), (centre[0], centre[1], 0.0), front.size / (2.0 * scale))[2]
+                >= 0
+            )
+            cut = (
+                np.asarray(Image.open(work / f'face_mask_{view}.png').resize((front.size, front.size))) > 127
+            )
             chin = pixels[152, 1] + 0.03 * front.size
             outline_placed, outline_found = silhouette_pairs(seen, cut, chin)
             placed = np.vstack([placed, outline_placed * (1024.0 / front.size)])
             wanted = np.vstack([wanted, outline_found * (1024.0 / front.size)])
+            if view == 'restore':
+                np.savez(
+                    work / 'restore_pairs.npz',
+                    placed=placed,
+                    wanted=wanted,
+                    rotation=rotation,
+                    scale=scale,
+                    centre=centre,
+                    size=front.size,
+                )
             for kind, source in (('', 'face_{view}.png'), ('mask_', 'face_mask_{view}.png')):
                 picture = np.asarray(Image.open(work / source.format(view=view)))
                 if not kind:  # the picture's shadows come off its skin before it is warped, while the landmarks are in its own pixels
@@ -344,4 +419,13 @@ if __name__ == '__main__':
 
     for character in sys.argv[1:]:
         result = fit_face_cameras(character)
-        print(character, {k: (round(v['residual'], 1), round(v['yaw'])) if isinstance(v, dict) and 'residual' in v else v for k, v in result.items()}, flush=True)
+        print(
+            character,
+            {
+                k: (round(v['residual'], 1), round(v['yaw']))
+                if isinstance(v, dict) and 'residual' in v
+                else v
+                for k, v in result.items()
+            },
+            flush=True,
+        )

@@ -56,7 +56,6 @@ class TestUnwrap:
         assert (twice > 0).all()
         assert np.allclose(new_positions[new_faces], positions[faces])
 
-
     def test_a_denser_label_gets_more_texels_per_unit_area_and_keeps_its_positions(self):
         positions, faces = ball()
         centre = positions[faces].mean(axis=1)
@@ -64,7 +63,9 @@ class TestUnwrap:
 
         def share_of_texels_per_area(density):
             """The upper label's atlas area per unit of surface, over the lower label's."""
-            new_positions, new_faces, uv = bake.unwrap(positions, faces, face_labels, resolution=512, density=density)
+            new_positions, new_faces, uv = bake.unwrap(
+                positions, faces, face_labels, resolution=512, density=density
+            )
             assert np.allclose(new_positions[new_faces], positions[faces])
             flat, solid = [], []
             for corners, dimensions in ((uv[new_faces], 2), (new_positions[new_faces], 3)):
@@ -85,7 +86,9 @@ class TestRaster:
         uv = np.array([[0.1, 0.1], [0.9, 0.1], [0.1, 0.9]])
         found, weights = bake.rasterise(uv, np.array([[0, 1, 2]]), 64)
         inside = found >= 0
-        assert inside[10, 10] and not inside[60, 60]  # the corner of the triangle, and a point beyond its hypotenuse
+        assert (
+            inside[10, 10] and not inside[60, 60]
+        )  # the corner of the triangle, and a point beyond its hypotenuse
         assert np.allclose(weights[inside].sum(axis=1), 1.0)
         assert abs(inside.sum() - 0.5 * 0.8 * 0.8 * 64 * 64) < 0.04 * 64 * 64
 
@@ -103,7 +106,9 @@ class TestBake:
             'front': labels.fit_front_camera(positions, faces, disc(), viewer),
             'back': labels.fit_front_camera(positions * (-1, 1, -1), faces, disc(), viewer),
         }
-        texture = bake.bake(new_positions, new_faces, uv, {'front': front, 'back': back}, cameras, viewer, 128)
+        texture = bake.bake(
+            new_positions, new_faces, uv, {'front': front, 'back': back}, cameras, viewer, 128
+        )
         corners = uv[new_faces]
         centre = new_positions[new_faces].mean(axis=1)
         pixel = (corners.mean(axis=1) * 127).astype(int)
@@ -120,13 +125,28 @@ class TestBake:
         new_positions, new_faces, uv = bake.unwrap(positions, faces, face_labels, resolution=128)
         front = np.zeros((SIZE, SIZE, 3), np.uint8)
         front[:] = (30, 200, 30)  # the sphere's pixels
-        front[~disc()] = (200, 200, 200)  # the backdrop, grey, which must never reach the texture of a sphere seen from the front
+        front[~disc()] = (
+            200,
+            200,
+            200,
+        )  # the backdrop, grey, which must never reach the texture of a sphere seen from the front
         mask = disc()
         camera = labels.fit_front_camera(positions, faces, mask, viewer)
-        texture = bake.bake(new_positions, new_faces, uv, {'front': front}, {'front': camera}, viewer, 128, masks={'front': mask})
+        texture = bake.bake(
+            new_positions,
+            new_faces,
+            uv,
+            {'front': front},
+            {'front': camera},
+            viewer,
+            128,
+            masks={'front': mask},
+        )
         pixel = (uv[new_faces].mean(axis=1) * 127).astype(int)
         colours = texture[pixel[:, 1], pixel[:, 0]].astype(int)
-        assert (np.abs(colours[:, 0] - 200) < 60).mean() < 0.02  # no grey: red channel stays near the green of the sphere, 30
+        assert (
+            np.abs(colours[:, 0] - 200) < 60
+        ).mean() < 0.02  # no grey: red channel stays near the green of the sphere, 30
 
 
 class TestFlanks:
@@ -138,8 +158,12 @@ class TestFlanks:
         face_labels = np.where(centre[:, 1] > 0, 1, 2).astype(np.uint8)
         new_positions, new_faces, uv = bake.unwrap(positions, faces, face_labels, resolution=128)
         rows = np.arange(SIZE)[:, None] * np.ones((1, SIZE))
-        picture = np.where((rows < SIZE / 2)[..., None], np.array([220, 30, 30]), np.array([30, 30, 220])).astype(np.uint8)
-        side = np.where((rows < SIZE / 2)[..., None], np.array(side_colours[0]), np.array(side_colours[1])).astype(np.uint8)
+        picture = np.where(
+            (rows < SIZE / 2)[..., None], np.array([220, 30, 30]), np.array([30, 30, 220])
+        ).astype(np.uint8)
+        side = np.where(
+            (rows < SIZE / 2)[..., None], np.array(side_colours[0]), np.array(side_colours[1])
+        ).astype(np.uint8)
         everything = {'front': picture, 'back': picture, 'side': side, 'side2': side[:, ::-1]}
         photos = {view: everything[view] for view in views}
         mask = disc()
@@ -149,7 +173,16 @@ class TestFlanks:
         masks = dict.fromkeys(photos, mask)
         stats = {}
         texture = bake.bake(
-            new_positions, new_faces, uv, photos, cameras, viewer, 128, masks=masks, face_labels=face_labels, stats=stats
+            new_positions,
+            new_faces,
+            uv,
+            photos,
+            cameras,
+            viewer,
+            128,
+            masks=masks,
+            face_labels=face_labels,
+            stats=stats,
         )
         return new_positions, new_faces, uv, face_labels, texture, stats
 
@@ -168,23 +201,31 @@ class TestFlanks:
         assert len(top) > 20 and (top[:, 0] > top[:, 2]).mean() > 0.95
 
     def test_the_side_view_is_not_used_where_its_colour_is_not_the_labels(self, viewer):
-        scene = self.setup_scene(viewer, ((30, 200, 30), (30, 200, 30)))  # a green no front or back pixel shows
+        scene = self.setup_scene(
+            viewer, ((30, 200, 30), (30, 200, 30))
+        )  # a green no front or back pixel shows
         assert scene[5]['side'] == 0
         top = self.flank_colours(scene, 1)
         bottom = self.flank_colours(scene, 2)
-        assert (top[:, 0] > top[:, 2]).mean() > 0.95  # filled from the red of the same label, not the blue below it
+        assert (
+            top[:, 0] > top[:, 2]
+        ).mean() > 0.95  # filled from the red of the same label, not the blue below it
         assert (bottom[:, 2] > bottom[:, 0]).mean() > 0.95
 
     def test_the_mirrored_side_view_paints_the_flank_the_side_picture_cannot_see(self, viewer):
         one = self.setup_scene(viewer, ((220, 30, 30), (30, 30, 220)), views=('front', 'back', 'side'))
-        both = self.setup_scene(viewer, ((220, 30, 30), (30, 30, 220)), views=('front', 'back', 'side', 'side2'))
+        both = self.setup_scene(
+            viewer, ((220, 30, 30), (30, 30, 220)), views=('front', 'back', 'side', 'side2')
+        )
         assert both[5]['side'] > 1.5 * one[5]['side']
         assert both[5]['filled'] < one[5]['filled']
         far = self.flank_colours(both, 1, sign=1)
         assert len(far) > 10 and (far[:, 0] > far[:, 2]).mean() > 0.95
 
     def test_a_darker_side_picture_is_matched_to_the_front_where_they_overlap(self, viewer):
-        scene = self.setup_scene(viewer, ((170, 20, 20), (20, 20, 170)))  # the same colours, an exposure lower
+        scene = self.setup_scene(
+            viewer, ((170, 20, 20), (20, 20, 170))
+        )  # the same colours, an exposure lower
         assert scene[5]['side'] > 0  # accepted once matched; unmatched it is far outside the label's palette
         top = self.flank_colours(scene, 1)
         assert len(top) > 20 and abs(np.median(top[:, 0]) - 220) < 20
@@ -203,7 +244,10 @@ class TestFaceViews:
         face = primary.copy()
         face[:] = face_colour
         mask = disc()
-        cameras = {name: labels.fit_front_camera(positions @ bake.ROTATIONS[name].T, faces, mask, viewer) for name in ('front', 'back')}
+        cameras = {
+            name: labels.fit_front_camera(positions @ bake.ROTATIONS[name].T, faces, mask, viewer)
+            for name in ('front', 'back')
+        }
         cameras[rotation_name] = cameras['front']
         photos = {'front': primary, 'back': primary, rotation_name: face}
         sources = np.zeros((128, 128), np.uint8)
@@ -226,7 +270,10 @@ class TestFaceViews:
 
     def test_a_face_view_does_not_paint_what_is_not_the_head(self, viewer):
         centre, face_labels, painted_by = self.scene(
-            viewer, lambda c: np.where(c[:, 1] > 0.15, 11, 4).astype(np.uint8), (220, 30, 30), (np.array([0.0, 0.2, 0.52]), 0.6)
+            viewer,
+            lambda c: np.where(c[:, 1] > 0.15, 11, 4).astype(np.uint8),
+            (220, 30, 30),
+            (np.array([0.0, 0.2, 0.52]), 0.6),
         )
         head = (centre[:, 2] > 0.4) & (face_labels == 11) & (centre[:, 1] > 0.3)
         clothes = (centre[:, 2] > 0.4) & (face_labels == 4) & (centre[:, 1] < 0.0)
@@ -245,7 +292,12 @@ class TestFaceViews:
 class TestGraftedHead:
     def test_above_the_neck_is_the_head_whatever_the_label_and_below_it_is_not(self, viewer):
         centre, _, painted_by = TestFaceViews().scene(
-            viewer, lambda c: np.full(len(c), 4, np.uint8), (220, 30, 30), (np.array([0.0, 0.3, 0.6]), 2.0), aligned=True, neck=(0.1, 0.1)
+            viewer,
+            lambda c: np.full(len(c), 4, np.uint8),
+            (220, 30, 30),
+            (np.array([0.0, 0.3, 0.6]), 2.0),
+            aligned=True,
+            neck=(0.1, 0.1),
         )  # all clothes labels, the face's core wide enough to hold the sphere: the neck's height says what is head
         above = (centre[:, 2] > 0.3) & (centre[:, 1] > 0.15)
         below = (centre[:, 2] > 0.3) & (centre[:, 1] < -0.05)
@@ -255,7 +307,12 @@ class TestGraftedHead:
 
     def test_clothes_beyond_the_faces_core_are_not_painted_by_the_head_pictures(self, viewer):
         centre, _, painted_by = TestFaceViews().scene(
-            viewer, lambda c: np.full(len(c), 4, np.uint8), (220, 30, 30), (np.array([0.0, 0.5, 0.0]), 0.1), aligned=True, neck=(0.1, 0.1)
+            viewer,
+            lambda c: np.full(len(c), 4, np.uint8),
+            (220, 30, 30),
+            (np.array([0.0, 0.5, 0.0]), 0.1),
+            aligned=True,
+            neck=(0.1, 0.1),
         )  # the sphere that counts every label is small and well away from the surface in front
         above = (centre[:, 2] > 0.3) & (centre[:, 1] > 0.15)
         assert above.sum() > 5
@@ -266,13 +323,18 @@ class TestGraftedHead:
         face_labels = np.full(len(faces), 11, np.uint8)
         new_positions, new_faces, uv = bake.unwrap(positions, faces, face_labels, resolution=128)
         mask = disc()
-        cameras = {name: labels.fit_front_camera(positions @ bake.ROTATIONS[name].T, faces, mask, viewer) for name in ('front', 'back')}
+        cameras = {
+            name: labels.fit_front_camera(positions @ bake.ROTATIONS[name].T, faces, mask, viewer)
+            for name in ('front', 'back')
+        }
         cameras['face_restore'] = cameras['face_turned'] = cameras['front']
         photos = {
             'front': np.full((SIZE, SIZE, 3), (200, 150, 120), np.uint8),
             'back': np.full((SIZE, SIZE, 3), (200, 150, 120), np.uint8),
             'face_restore': np.full((SIZE, SIZE, 3), (200, 150, 120), np.uint8),
-            'face_turned': np.full((SIZE, SIZE, 3), (20, 20, 20), np.uint8),  # a strand of hair where the other picture has skin
+            'face_turned': np.full(
+                (SIZE, SIZE, 3), (20, 20, 20), np.uint8
+            ),  # a strand of hair where the other picture has skin
         }
         texture = bake.bake(
             new_positions, new_faces, uv, photos, cameras, viewer, 128, masks=dict.fromkeys(photos, mask), face_labels=face_labels,
@@ -280,7 +342,7 @@ class TestGraftedHead:
             head=(np.array([0.0, 0.0, 0.6]), 0.6), aligned=True,
         )  # fmt: skip
         pixel = (uv[new_faces].mean(axis=1) * 127).astype(int)
-        front = (new_positions[new_faces].mean(axis=1)[:, 2] > 0.4)
+        front = new_positions[new_faces].mean(axis=1)[:, 2] > 0.4
         painted = texture[pixel[front, 1], pixel[front, 0]].astype(int)
         assert front.sum() > 20
         assert np.abs(painted - [200, 150, 120]).max(axis=1).mean() < 15
@@ -292,7 +354,10 @@ class TestMirroredView:
         face_labels = np.full(len(faces), 11, np.uint8)
         new_positions, new_faces, uv = bake.unwrap(positions, faces, face_labels, resolution=128)
         mask = disc()
-        cameras = {name: labels.fit_front_camera(positions @ bake.ROTATIONS[name].T, faces, mask, viewer) for name in ('front', 'back')}
+        cameras = {
+            name: labels.fit_front_camera(positions @ bake.ROTATIONS[name].T, faces, mask, viewer)
+            for name in ('front', 'back')
+        }
         cameras['face_side'] = cameras['front']
         grey = np.full((SIZE, SIZE, 3), (128, 128, 128), np.uint8)
         side = grey.copy()
@@ -314,7 +379,9 @@ class TestMirroredView:
         left = (centre[:, 2] > 0.3) & (centre[:, 0] < -0.15)
         right = (centre[:, 2] > 0.3) & (centre[:, 0] > 0.15)
         assert left.sum() > 10 and right.sum() > 10
-        assert painted[left, 2].mean() > painted[left, 0].mean() + 20  # the left of the mesh takes the picture's right half, blue
+        assert (
+            painted[left, 2].mean() > painted[left, 0].mean() + 20
+        )  # the left of the mesh takes the picture's right half, blue
         assert painted[right, 0].mean() > painted[right, 2].mean() + 20
 
     def test_the_same_picture_without_a_mirror_paints_where_it_is(self, viewer):
@@ -339,7 +406,10 @@ class TestDelightSurface:
         colours[wide & ~crease] = (110, 85, 65)
         groups = np.full(len(points), 4)
         out = bake.delight_surface(points, groups, colours)
-        assert out[crease & (points[:, 1] < 0.0)].sum(axis=1).mean() > colours[crease & (points[:, 1] < 0.0)].sum(axis=1).mean() + 30
+        assert (
+            out[crease & (points[:, 1] < 0.0)].sum(axis=1).mean()
+            > colours[crease & (points[:, 1] < 0.0)].sum(axis=1).mean() + 30
+        )
         inside_wide = wide & (points[:, 1] > 0.42) & ~crease
         assert np.abs(out[inside_wide] - colours[inside_wide]).max() < 12
 
@@ -395,13 +465,17 @@ class TestNormalAtlas:
         positions, faces, uv = self.sheet()
         atlas = bake.normal_atlas(positions, faces, uv, *self.detail([0.5, 0, 1]), 64)
         pixel = atlas[32, 32].astype(int)
-        assert pixel[0] > 150 and abs(pixel[1] - 128) <= 1  # x = 0.447 of unit length: (0.447 * 0.5 + 0.5) * 255 = 184
+        assert (
+            pixel[0] > 150 and abs(pixel[1] - 128) <= 1
+        )  # x = 0.447 of unit length: (0.447 * 0.5 + 0.5) * 255 = 184
 
     def test_a_detail_normal_leaning_along_v_moves_green_up_not_down(self):
         positions, faces, uv = self.sheet()
         atlas = bake.normal_atlas(positions, faces, uv, *self.detail([0, 0.5, 1]), 64)
         pixel = atlas[32, 32].astype(int)
-        assert pixel[1] > 150 and abs(pixel[0] - 128) <= 1  # v is up in the atlas, and the picture's rows run down: the caller flips the image with the uv
+        assert (
+            pixel[1] > 150 and abs(pixel[0] - 128) <= 1
+        )  # v is up in the atlas, and the picture's rows run down: the caller flips the image with the uv
 
     def test_a_detail_normal_pointing_into_the_mesh_is_replaced_by_the_mesh_normal(self):
         positions, faces, uv = self.sheet()
@@ -419,7 +493,61 @@ class TestNormalAtlas:
         positions, faces, uv = self.sheet()
         positions, uv = positions * 0.5, uv * 0.5  # the sheet covers a quarter of the atlas
         atlas = bake.normal_atlas(positions, faces, uv, *self.detail([0.5, 0, 1]), 64)
-        assert atlas[60, 60, 0] > 150  # far from the chart, with the chart's value
+        assert atlas[33, 33, 0] > 150  # within the gutter, with the chart's value
+        assert np.abs(atlas[60, 60].astype(int) - [128, 128, 255]).max() <= 1  # beyond it, flat
+
+
+class TestNormalMapInTheEnginesFrame:
+    """A normal map is decoded by a renderer in a frame of its own making: the vertex tangents it estimates, interpolated across each triangle."""
+
+    def decoded(self, size=128, tilt=89.0):
+        estimate = pytest.importorskip('OpenGLContext.loaders.gltf.meshes').estimate_tangents
+        # a dome of 8 by 8 quads laid out in one chart: its triangles are large and curve away from one another
+        axis = np.linspace(-0.5, 0.5, 9)
+        grid_x, grid_y = (grid.ravel() for grid in np.meshgrid(axis, axis))
+        new_positions = np.column_stack([grid_x, grid_y, np.sqrt(0.8**2 - grid_x**2 - grid_y**2)])
+        corner = np.arange(81).reshape(9, 9)
+        lower, upper = corner[:-1, :-1].ravel(), corner[1:, 1:].ravel()
+        new_faces = np.vstack(
+            [np.column_stack([lower, lower + 1, upper]), np.column_stack([lower, upper, upper - 1])]
+        )
+        uv = (new_positions[:, :2] + 0.5) * 0.8 + 0.1
+        rng = np.random.default_rng(4)
+        direction = rng.normal(size=(60000, 3))
+        direction[:, 2] = np.abs(direction[:, 2])
+        direction /= np.linalg.norm(direction, axis=1, keepdims=True)
+        lean = np.array(
+            [0.6, 0.3, 0.0]
+        )  # the detail leans well away from the surface: a wrong frame turns that lean the wrong way
+        leaning = direction + lean
+        leaning /= np.linalg.norm(leaning, axis=1, keepdims=True)
+        atlas = bake.normal_atlas(new_positions, new_faces, uv, direction * 0.8, leaning, size, tilt=tilt)
+        normals = bake.smooth_normals(new_positions, new_faces)
+        gltf_uv = np.stack([uv[:, 0], 1.0 - uv[:, 1]], axis=1)
+        tangents = estimate(new_positions, normals, gltf_uv, new_faces.astype(np.uint32).reshape(-1))
+        found, bary = bake.rasterise(uv, new_faces, size)
+        covered = found >= 0
+        corners = new_faces[found[covered]]
+        weights = bary[covered]
+        normal = np.einsum('nk,nkc->nc', weights, normals[corners])
+        normal /= np.linalg.norm(normal, axis=1, keepdims=True)
+        tangent = np.einsum('nk,nkc->nc', weights, tangents[corners][:, :, :3])
+        tangent -= normal * np.einsum('ij,ij->i', tangent, normal)[:, None]
+        tangent /= np.linalg.norm(tangent, axis=1, keepdims=True)
+        handed = tangents[corners[np.arange(len(corners)), np.argmax(weights, axis=1)], 3]
+        bitangent = np.cross(normal, tangent) * handed[:, None]
+        local = atlas[covered] / 255.0 * 2.0 - 1.0
+        wanted = np.einsum('nk,nkc->nc', weights, new_positions[corners])
+        wanted /= np.linalg.norm(wanted, axis=1, keepdims=True)
+        wanted += lean
+        wanted /= np.linalg.norm(wanted, axis=1, keepdims=True)
+        seen = local[:, :1] * tangent + local[:, 1:2] * bitangent + local[:, 2:] * normal
+        seen /= np.linalg.norm(seen, axis=1, keepdims=True)  # a shader normalises what it samples
+        return np.degrees(np.arccos(np.clip(np.einsum('ij,ij->i', seen, wanted), -1.0, 1.0)))
+
+    def test_a_coarse_dome_reads_back_as_the_sphere_through_the_engines_tangents(self):
+        error = self.decoded()
+        assert np.percentile(error, 99) < 1.5
 
 
 class TestSurfaceMaps:
@@ -464,7 +592,10 @@ class TestHeadViewsOnRealisticLabels:
         face = np.zeros((SIZE, SIZE, 3), np.uint8)
         face[:] = face_colour
         mask = disc()
-        cameras = {name: labels.fit_front_camera(positions @ bake.ROTATIONS[name].T, faces, mask, viewer) for name in ('front', 'back')}
+        cameras = {
+            name: labels.fit_front_camera(positions @ bake.ROTATIONS[name].T, faces, mask, viewer)
+            for name in ('front', 'back')
+        }
         cameras['face_front'] = cameras['front']
         photos = {'front': primary, 'back': primary, 'face_front': face}
         sources = np.zeros((128, 128), np.uint8)
@@ -491,9 +622,95 @@ class TestHeadViewsOnRealisticLabels:
             half = np.where((rows < SIZE / 2)[..., None], np.array([200, 160, 130]), np.array([30, 25, 25]))
             return half.astype(np.uint8)  # skin above, dark hair below, so the label's palette admits both
 
-        centre, _, painted_by = self.run(viewer, lambda c: np.full(len(c), 11, np.uint8), primary_of, (30, 25, 25))  # a dark view
+        centre, _, painted_by = self.run(
+            viewer, lambda c: np.full(len(c), 11, np.uint8), primary_of, (30, 25, 25)
+        )  # a dark view
         front = centre[:, 2] > 0.4
         upper, lower = front & (centre[:, 1] > 0.15), front & (centre[:, 1] < -0.15)
         assert upper.sum() > 10 and lower.sum() > 10
         assert (painted_by[upper] == 4).sum() == 0  # dark over skin: refused
         assert (painted_by[lower] == 4).mean() > 0.9  # dark over dark: kept
+
+
+class TestSkinOnFur:
+    """Fur a segmenter called skin, on a sheet of neck skin: grey-brown fur beside pink skin."""
+
+    SKIN = np.array([225.0, 170.0, 150.0])
+    FUR = np.array([100.0, 90.0, 80.0])
+
+    def sheet(self):
+        axis = np.linspace(0.0, 1.0, 40)
+        grid_x, grid_y = np.meshgrid(axis, axis)
+        points = np.column_stack([grid_x.ravel(), grid_y.ravel(), np.zeros(1600)])
+        return points, np.full(1600, 11)
+
+    def test_painted_fur_labelled_skin_takes_the_label_of_the_coat_beside_it(self):
+        points, groups = self.sheet()
+        colours = np.where((points[:, 0] < 0.5)[:, None], self.SKIN, self.FUR)
+        groups = np.where(points[:, 0] < 0.5, 12, 11)  # the fur on the right is labelled skin too
+        coat = points[:, 0] > 0.9
+        groups = np.where(coat, 4, groups)  # a coat that is labelled as one
+        out = bake._reclaim_skin(points, groups, colours, np.ones(1600, bool), np.zeros(1600, bool))
+        fur = (points[:, 0] > 0.55) & (points[:, 0] < 0.9)
+        assert (out[fur] == 4).all()
+        assert (out[points[:, 0] < 0.5] == 12).all()
+
+    def test_an_unpainted_patch_beside_fur_is_not_filled_as_skin(self):
+        points, groups = self.sheet()
+        painted = ~((points[:, 0] > 0.6) & (points[:, 0] < 0.7))
+        colours = np.where((points[:, 0] < 0.5)[:, None], self.SKIN, self.FUR)
+        groups = np.where(points[:, 0] < 0.5, 12, np.where(points[:, 0] > 0.9, 4, 11))
+        out = bake._reclaim_skin(points, groups, colours, painted, np.zeros(1600, bool))
+        gap = (points[:, 0] > 0.6) & (points[:, 0] < 0.7)
+        assert (out[gap] == 4).mean() > 0.9
+
+    def test_the_exempt_face_keeps_its_labels_whatever_its_colour(self):
+        points, groups = self.sheet()
+        colours = np.where((points[:, 0] < 0.5)[:, None], self.SKIN, self.FUR)
+        out = bake._reclaim_skin(points, groups, colours, np.ones(1600, bool), np.ones(1600, bool))
+        assert (out == 11).all()
+
+
+class TestEvenSkin:
+    def test_shadow_on_a_neck_is_lifted_and_the_hue_kept(self):
+        axis = np.linspace(0.0, 1.0, 40)
+        grid_x, grid_y = np.meshgrid(axis, axis)
+        points = np.column_stack([grid_x.ravel(), grid_y.ravel(), np.zeros(1600)])
+        colours = np.tile([225.0, 170.0, 150.0], (1600, 1))
+        shadow = points[:, 1] < 0.3
+        colours[shadow] *= 0.5
+        out = bake._even_skin(points, np.full(1600, 12), colours, 0.0, 1.0)
+        assert bake._lab(out[shadow])[:, 0].mean() > bake._lab(colours[shadow])[:, 0].mean() + 10.0
+        assert np.abs(out[~shadow] - colours[~shadow]).max() < 1.0
+
+    def test_texels_outside_the_band_or_not_skin_are_left_alone(self):
+        axis = np.linspace(0.0, 1.0, 40)
+        grid_x, grid_y = np.meshgrid(axis, axis)
+        points = np.column_stack([grid_x.ravel(), grid_y.ravel(), np.zeros(1600)])
+        colours = np.tile([225.0, 170.0, 150.0], (1600, 1))
+        colours[points[:, 1] < 0.3] *= 0.5
+        assert np.array_equal(bake._even_skin(points, np.full(1600, 4), colours, 0.0, 1.0), colours)
+        assert np.array_equal(bake._even_skin(points, np.full(1600, 12), colours, 2.0, 3.0), colours)
+
+
+class TestNormalSmoothing:
+    def test_noisy_detail_normals_are_averaged_over_their_neighbours(self):
+        axis = np.linspace(0.0, 1.0, 5)
+        grid_x, grid_y = np.meshgrid(axis, axis)
+        positions = np.column_stack([grid_x.ravel(), grid_y.ravel(), np.zeros(25)])
+        corner = np.arange(25).reshape(5, 5)
+        lower, upper = corner[:-1, :-1].ravel(), corner[1:, 1:].ravel()
+        faces = np.vstack(
+            [np.column_stack([lower, lower + 1, upper]), np.column_stack([lower, upper, upper - 1])]
+        )
+        rng = np.random.default_rng(2)
+        points = np.column_stack([rng.uniform(0, 1, 20000), rng.uniform(0, 1, 20000), np.zeros(20000)])
+        normals = np.column_stack([rng.normal(0, 0.3, 20000), rng.normal(0, 0.3, 20000), np.ones(20000)])
+        normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+        raw = bake.normal_atlas(positions, faces, positions[:, :2].copy(), points, normals, 64, smoothing=1)[
+            8:56, 8:56, :2
+        ].astype(float)
+        smooth = bake.normal_atlas(
+            positions, faces, positions[:, :2].copy(), points, normals, 64, smoothing=16
+        )[8:56, 8:56, :2].astype(float)
+        assert smooth.std() < 0.5 * raw.std()

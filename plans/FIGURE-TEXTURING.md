@@ -254,3 +254,12 @@ Status at 2026-11-15, end of day. The texturing chain (items 1 to 3, 5 and 6) ru
 - Segmentation stack: SAM 2 with a detector and the vision-language names (general, three models), or SegFormer clothes (one model, fixed classes).
 - Face: generate head turns (identity may drift) or mirror the front view (cheaper, symmetric).
 - Cloth colour: flat dye tint on the weave (consistent, no baked shading) or photo colour (keeps prints and shading).
+
+## Atlas as sheets (2026-11-15)
+
+The first atlas used xatlas with a chart break at every label boundary. The generated mesh is rough at the scale of its triangles (over two in five faces meet a neighbour at
+more than 60 degrees) and SegFormer's labels change from face to face, so the atlas came out as 1 200 charts, 700 of them three faces or fewer: nothing a person could repaint,
+and the face a mosaic of charts whose filled margins and normals read as blotches. xatlas gave the same count with its chart options relaxed, with labels ignored, on a smoothed
+copy of the mesh and with crease faces left out, so the layout is now computed in `sheets.py`: faces grouped by facing direction, laid flat by orthographic projection, depth layers
+split off, sheets packed whole. 96% of faces own texels; the rest are edge-on slivers. The normal map is baked in the tangent frame the engine's loader estimates per vertex and not the
+face's own, which differed by several degrees on curved surfaces made of large triangles.
