@@ -33,6 +33,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'clothes_reduce'))
 import glview  # noqa: E402 the path above is needed first
 
+SHOE_LABELS = (9, 10)  # the segmenter's left and right shoe
+SMOOTHING = 6  # iterations of weight diffusion over the surface
 HEAD_BLEND = 0.04  # the length below the neck cut over which the head's weight fades to the neck's
 CORPUS = HERE.parent / 'clothes_reduce' / 'corpus'
 
@@ -71,6 +73,13 @@ def rig_figure(name: str, rig: Rig, donor: np.ndarray, library, viewer, hands: d
     }
     turns = rigfit.bone_turns(rig.names, posed, tails, rest, rest_tails, body, rig.parent)
     joint_ids, weights = rigfit.bone_weights(positions, posed, tails, body)
+    face_labels = np.load(head_graft.labels_path(work))
+    if len(face_labels) == len(faces):
+        in_shoe = np.zeros(len(positions), bool)
+        in_shoe[faces[np.isin(face_labels, SHOE_LABELS)].ravel()] = True
+        for side in ('left', 'right'):  # a shoe does not bend at the toes
+            joint_ids, weights = rigfit.merge_bone(joint_ids, weights, in_shoe, index[side + 'Toes'], index[side + 'Foot'], len(rig.names))
+    joint_ids, weights = rigfit.smooth_weights(positions, faces, joint_ids, weights, len(rig.names), iterations=SMOOTHING)
     plane = (
         json.loads((work / 'graft.json').read_text())['plane']
         if (work / 'graft.json').exists()

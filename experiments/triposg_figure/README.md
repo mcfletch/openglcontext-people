@@ -138,7 +138,7 @@ landmarks onto the mesh through the fitted front camera (the middle of the chord
 donor skeleton of `opengl_people.rigging` to them: the limbs take the joints; the trunk, clavicles, neck and head take the donor's coordinates in the body frame (origin
 at the hips, axes up to the shoulders, across the shoulders, and forward); the knees, ankles and toes take the hips' depth plus the donor's offset, since a
 line through a skirt meets the legs it hides at the middle of the cloth. The A-pose skeleton keeps the figure's bone lengths along the donor's bone directions, so
-the retargeted clips play on it. Each vertex takes the four nearest bone segments as skin weights, the head is rigid above the neck cut, and the vertices are unposed by
+the retargeted clips play on it. Each vertex takes the four nearest bone segments as skin weights, the weights are diffused over the surface (six iterations of moving half way to the neighbours' mean, on the mesh welded by position, `rigfit.smooth_weights`) so a joint blends over a few centimetres, the vertices of a shoe move with the foot and not the toes (`rigfit.merge_bone`: a boot does not bend there), the head is rigid above the neck cut, and the vertices are unposed by
 solving the inverse of the linear blend of the bone turns, so skinning the unposed mesh gives the photographed figure back (to 1e-15). `rigged.glb` loads as
 a `CharacterModel` with the 43 clips of the Universal Animation Library: `oglc-view rigged.glb --animation Walk_Loop --anim-time 0.3`.
 

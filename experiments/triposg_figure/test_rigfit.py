@@ -102,6 +102,43 @@ class TestWeights:
         assert bones[0, 0] == 1 and weights[0, 0] > weights[0, 1]
 
 
+class TestMergeBone:
+    def test_the_sources_weight_goes_to_the_target_on_the_chosen_vertices_only(self):
+        bones = np.array([[1, 2, 0, 0], [1, 2, 0, 0]])
+        weights = np.array([[0.6, 0.4, 0.0, 0.0], [0.6, 0.4, 0.0, 0.0]])
+        out_bones, out = rigfit.merge_bone(bones, weights, np.array([True, False]), source=2, target=1, count=4)
+        assert out_bones[0, 0] == 1 and out[0, 0] == pytest.approx(1.0)
+        assert 2 not in out_bones[0][out[0] > 0]
+        assert out[1][list(out_bones[1]).index(2)] == pytest.approx(0.4)
+
+
+class TestSmoothWeights:
+    def strip(self):
+        """A flat strip of 12 vertices in a row, the first six on bone 0 and the rest on bone 1: a hard change."""
+        positions = np.array([[i, j, 0.0] for i in range(12) for j in (0, 1)])
+        triangles = np.array([[2 * i, 2 * i + 1, 2 * i + 2] for i in range(11)] + [[2 * i + 1, 2 * i + 3, 2 * i + 2] for i in range(11)])
+        bones = np.array([[0, 1, 2, 3] if i < 6 else [1, 0, 2, 3] for i in range(12) for _ in (0, 1)])
+        weights = np.array([[1.0, 0.0, 0.0, 0.0]] * 24)
+        return positions, triangles, bones, weights
+
+    def test_a_hard_change_of_bone_becomes_a_gradient_over_the_surface(self):
+        positions, triangles, bones, weights = self.strip()
+        out_bones, out = rigfit.smooth_weights(positions, triangles, bones, weights, count=4, iterations=6)
+        share = lambda row: out[row][list(out_bones[row]).index(0)] if 0 in out_bones[row] else 0.0  # noqa: E731
+        assert share(0) > 0.95 and share(23) < 0.05
+        assert 0.05 < share(11) < 0.95 or 0.05 < share(12) < 0.95
+        assert out.sum(axis=1) == pytest.approx(1.0)
+
+    def test_the_two_sides_of_a_seam_get_the_same_weights(self):
+        positions, triangles, bones, weights = self.strip()
+        positions = np.vstack([positions, positions[10:14]])  # copies of four vertices, as at a texture seam
+        bones = np.vstack([bones, bones[10:14]])
+        weights = np.vstack([weights, weights[10:14]])
+        triangles = np.vstack([triangles, [[24, 25, 26]]])
+        out_bones, out = rigfit.smooth_weights(positions, triangles, bones, weights, count=4)
+        assert (out_bones[10:14] == out_bones[24:28]).all() and out[10:14] == pytest.approx(out[24:28])
+
+
 class TestRigidHead:
     def test_everything_above_the_height_is_the_head_and_a_band_below_it_is_shared(self):
         positions = np.array([[0, 1.5, 0], [0, 1.02, 0], [0, 0.9, 0], [0, 0.5, 0]], float)

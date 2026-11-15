@@ -20,7 +20,9 @@ __all__ = [
     'a_pose_heads',
     'a_pose_tails',
     'bone_weights',
+    'merge_bone',
     'rigid_above',
+    'smooth_weights',
     'body_frame',
     'chord_point',
     'fit_posed_heads',
@@ -281,6 +283,52 @@ def bone_weights(
     weight = np.exp(-((nearest - nearest[:, :1]) / falloff))
     weight /= weight.sum(axis=1, keepdims=True)
     return bones[pick], weight
+
+
+def merge_bone(bones: np.ndarray, weights: np.ndarray, rows: np.ndarray, source: int, target: int, count: int, influences: int = 4) -> tuple[np.ndarray, np.ndarray]:
+    """(bones, weights) with the weight of ``source`` given to ``target`` on the vertices in the boolean ``rows``.
+
+    A shoe does not bend at the toes: the vertices of a shoe move with the foot.
+    """
+    dense = np.zeros((len(bones), count))
+    np.put_along_axis(dense, bones, weights, axis=1)
+    dense[rows, target] += dense[rows, source]
+    dense[rows, source] = 0.0
+    pick = np.argsort(-dense, axis=1)[:, :influences]
+    kept = np.take_along_axis(dense, pick, axis=1)
+    return pick, kept / np.maximum(kept.sum(axis=1, keepdims=True), 1e-12)
+
+
+def smooth_weights(
+    positions: np.ndarray, triangles: np.ndarray, bones: np.ndarray, weights: np.ndarray, count: int, iterations: int = 6, rate: float = 0.5, influences: int = 4
+) -> tuple[np.ndarray, np.ndarray]:
+    """(bones, weights) after the weights are diffused over the surface: each vertex moves ``rate`` of the way to the mean of its neighbours', ``iterations`` times.
+
+    Neighbours are found on the mesh welded by position, so the two sides of a texture seam agree.  Diffusion rounds off the abrupt change
+    of weights where two bones meet at a joint, which is what makes a bent limb crease; the vertices keep the strongest ``influences`` bones.
+    """
+    from scipy.sparse import coo_matrix
+
+    _, welded = np.unique(np.round(positions, 6), axis=0, return_inverse=True)
+    welded = welded.reshape(-1)
+    pairs = np.concatenate([triangles[:, [0, 1]], triangles[:, [1, 2]], triangles[:, [2, 0]]])
+    a, b = welded[pairs[:, 0]], welded[pairs[:, 1]]
+    size = welded.max() + 1
+    adjacency = coo_matrix((np.ones(2 * len(a)), (np.r_[a, b], np.r_[b, a])), shape=(size, size)).tocsr()
+    adjacency.data[:] = 1.0
+    degree = np.asarray(adjacency.sum(axis=1)).reshape(-1)
+    dense = np.zeros((len(positions), count))
+    np.put_along_axis(dense, bones, weights, axis=1)
+    on_welded = np.zeros((size, count))
+    np.add.at(on_welded, welded, dense)
+    on_welded /= np.bincount(welded, minlength=size)[:, None]
+    for _ in range(iterations):
+        mean = (adjacency @ on_welded) / np.maximum(degree, 1.0)[:, None]
+        on_welded = np.where((degree > 0)[:, None], (1.0 - rate) * on_welded + rate * mean, on_welded)
+    dense = on_welded[welded]
+    pick = np.argsort(-dense, axis=1)[:, :influences]
+    kept = np.take_along_axis(dense, pick, axis=1)
+    return pick, kept / np.maximum(kept.sum(axis=1, keepdims=True), 1e-12)
 
 
 def rigid_above(
