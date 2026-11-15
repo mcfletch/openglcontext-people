@@ -79,3 +79,52 @@ def test_a_garments_normal_picture_is_exported_as_the_materials_normal_texture(f
     normal = materials['apron-waist']['normalTexture']['index']
     assert document['images'][document['textures'][normal]['source']]['mimeType'] == 'image/png'
     assert 'normalTexture' not in materials['body']
+
+
+def test_the_engine_loads_a_rigged_mesh_and_plays_a_clip_on_it(shaper, rig, clips):
+    from OpenGLContext.character.model import CharacterModel
+    from PIL import Image
+
+    from opengl_people.bodyshape import Macros
+    from opengl_people.export import export_rigged_glb
+
+    heads = rig.heads(shaper.shape(Macros()))
+    hips, upper_arm = rig.names.index('hips'), rig.names.index('leftUpperArm')
+    positions = np.array([[0.0, 0.9, 0.0], [0.1, 0.9, 0.0], [0.0, 1.0, 0.0], [0.2, 1.3, 0.0], [0.3, 1.3, 0.0], [0.2, 1.2, 0.0]], np.float32)
+    mesh = {
+        'positions': positions,
+        'normals': np.tile([0.0, 0.0, 1.0], (6, 1)).astype(np.float32),
+        'uv': np.array([[0.1, 0.1], [0.2, 0.1], [0.1, 0.2]] * 2, np.float32),
+        'triangles': np.array([[0, 1, 2], [3, 4, 5]]),
+        'joints': np.array([[hips, 0, 0, 0]] * 3 + [[upper_arm, 0, 0, 0]] * 3),
+        'weights': np.array([[1.0, 0.0, 0.0, 0.0]] * 6, np.float32),
+    }
+    pictures = {name: Image.new('RGB', (8, 8), (200, 150, 120)) for name in ('base_color', 'metallic_roughness', 'normal')}
+    model = CharacterModel.load(export_rigged_glb(rig, heads, clips, mesh, pictures, name='test'))
+    assert model.humanoid is not None
+    assert len(model.clips) == 43 and 'Walk_Loop' in model.clips
+    assert len(meshes_of(model)) == 1
+    model.play('Walk_Loop')
+    model.update(0.37)
+    moved = meshes_of(model)[0]
+    assert moved.positions is not None
+
+
+def test_a_clip_subset_can_be_exported_with_a_rigged_mesh(shaper, rig, clips):
+    from PIL import Image
+
+    from opengl_people.bodyshape import Macros
+    from opengl_people.export import export_rigged_glb
+
+    heads = rig.heads(shaper.shape(Macros()))
+    mesh = {
+        'positions': np.zeros((3, 3), np.float32),
+        'normals': np.tile([0.0, 0.0, 1.0], (3, 1)).astype(np.float32),
+        'uv': np.zeros((3, 2), np.float32),
+        'triangles': np.array([[0, 1, 2]]),
+        'joints': np.zeros((3, 4), int),
+        'weights': np.array([[1.0, 0, 0, 0]] * 3, np.float32),
+    }
+    data = export_rigged_glb(rig, heads, clips, mesh, {'base_color': Image.new('RGB', (4, 4))}, clips=['Walk_Loop'])
+    assert data[:4] == b'glTF'
+    assert b'Walk_Loop' in data and b'Idle_Loop' not in data
