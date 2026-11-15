@@ -15,14 +15,16 @@ import struct
 import numpy as np
 from PIL import Image
 
+from .clips import Clips
 from .figure import Figure, Part
 from .materials import finish_of
+from .rigging import Rig
 
 FLOAT, UNSIGNED_SHORT, UNSIGNED_INT = 5126, 5123, 5125
 ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER = 34962, 34963
 WIDTH = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}
 
-__all__ = ['export_glb']
+__all__ = ['export_glb', 'export_rigged_glb']
 
 
 class _Builder:
@@ -66,6 +68,55 @@ def _png(picture: Image.Image) -> bytes:
     return out.getvalue()
 
 
+def _skeleton_nodes(rig: Rig, rest: np.ndarray) -> list[dict]:
+    """One glTF node per bone, named for it, translated by its rest offset from its parent, with its children listed."""
+    nodes: list[dict] = [{'name': name, 'translation': [float(v) for v in rest[i]]} for i, name in enumerate(rig.names)]
+    for bone, up in enumerate(rig.parent):
+        if up >= 0:
+            nodes[int(up)].setdefault('children', []).append(bone)
+    return nodes
+
+
+def _inverse_binds(heads: np.ndarray) -> np.ndarray:
+    """(bones, 16) inverse bind matrices, column-major, of bones with identity rest rotations at ``heads``."""
+    inverse = np.tile(np.eye(4), (len(heads), 1, 1))
+    inverse[:, 3, :3] = -heads  # column-major translation of the inverse bind
+    return inverse.reshape(len(heads), 16)
+
+
+def _animations(build: _Builder, library: Clips, rig: Rig, rest: np.ndarray, hips: int, names: list[str] | None, in_place: bool) -> list[dict]:
+    """The clips ``names`` (all of the library's by default) as glTF animations on the skeleton's nodes."""
+    animations: list[dict] = []
+    for name in names if names is not None else library.names():
+        clip = library.clips[name]
+        samplers: list[dict] = []
+        channels: list[dict] = []
+        tracks = [(bone, 'rotation', times, keys) for bone, (times, keys) in clip.rotations.items()]
+        for bone in clip.translations:
+            times, keys = library.translation_track(name, bone, rest, hips, in_place)
+            tracks.append((bone, 'translation', times, keys))
+        for bone, path, times, keys in tracks:
+            samplers.append(
+                {
+                    'input': build.accessor(times, FLOAT, 'SCALAR', bounds=True),
+                    'output': build.accessor(keys, FLOAT, 'VEC4' if path == 'rotation' else 'VEC3'),
+                    'interpolation': 'LINEAR',
+                }
+            )
+            channels.append({'sampler': len(samplers) - 1, 'target': {'node': bone, 'path': path}})
+        animations.append({'name': name, 'samplers': samplers, 'channels': channels})
+    return animations
+
+
+def _glb(gltf: dict, blob: bytes) -> bytes:
+    """The glTF binary of the JSON ``gltf`` and the binary chunk ``blob``."""
+    text = json.dumps(gltf, separators=(',', ':')).encode('utf-8')
+    text += b' ' * (-len(text) % 4)
+    blob = bytes(blob) + b'\0' * (-len(blob) % 4)
+    body = struct.pack('<II', len(text), 0x4E4F534A) + text + struct.pack('<II', len(blob), 0x004E4942) + blob
+    return struct.pack('<4sII', b'glTF', 2, 12 + len(body)) + body
+
+
 def export_glb(
     figure: Figure, skin: Image.Image | None, clips: list[str] | None = None, in_place: bool = True
 ) -> bytes:
@@ -73,15 +124,8 @@ def export_glb(
     rig = figure.rig
     build = _Builder()
     count = len(rig.names)
-    nodes: list[dict] = [
-        {'name': name, 'translation': [float(v) for v in figure.rest[i]]} for i, name in enumerate(rig.names)
-    ]
-    for bone, up in enumerate(rig.parent):
-        if up >= 0:
-            nodes[int(up)].setdefault('children', []).append(bone)
-    inverse = np.tile(np.eye(4), (count, 1, 1))
-    inverse[:, 3, :3] = -figure.heads  # column-major translation of the inverse bind
-    skin_index = build.accessor(inverse.reshape(count, 16), FLOAT, 'MAT4')
+    nodes = _skeleton_nodes(rig, figure.rest)
+    skin_index = build.accessor(_inverse_binds(figure.heads), FLOAT, 'MAT4')
     credits = figure.credits()
     asset: dict = {'version': '2.0', 'generator': 'opengl_people'}
     if credits:
@@ -154,25 +198,7 @@ def export_glb(
         )
         nodes.append({'name': part.name, 'mesh': len(meshes) - 1, 'skin': 0})
 
-    animations: list[dict] = []
-    for name in clips if clips is not None else figure.clips.names():
-        clip = figure.clips.clips[name]
-        samplers: list[dict] = []
-        channels: list[dict] = []
-        tracks = [(bone, 'rotation', times, keys) for bone, (times, keys) in clip.rotations.items()]
-        for bone in clip.translations:
-            times, keys = figure.clips.translation_track(name, bone, figure.rest, figure.hips, in_place)
-            tracks.append((bone, 'translation', times, keys))
-        for bone, path, times, keys in tracks:
-            samplers.append(
-                {
-                    'input': build.accessor(times, FLOAT, 'SCALAR', bounds=True),
-                    'output': build.accessor(keys, FLOAT, 'VEC4' if path == 'rotation' else 'VEC3'),
-                    'interpolation': 'LINEAR',
-                }
-            )
-            channels.append({'sampler': len(samplers) - 1, 'target': {'node': bone, 'path': path}})
-        animations.append({'name': name, 'samplers': samplers, 'channels': channels})
+    animations = _animations(build, figure.clips, rig, figure.rest, figure.hips, clips, in_place)
 
     gltf.update(
         {
@@ -190,8 +216,71 @@ def export_glb(
             'buffers': [{'byteLength': len(build.blob)}],
         }
     )
-    text = json.dumps(gltf, separators=(',', ':')).encode('utf-8')
-    text += b' ' * (-len(text) % 4)
-    blob = bytes(build.blob) + b'\0' * (-len(build.blob) % 4)
-    body = struct.pack('<II', len(text), 0x4E4F534A) + text + struct.pack('<II', len(blob), 0x004E4942) + blob
-    return struct.pack('<4sII', b'glTF', 2, 12 + len(body)) + body
+    return _glb(gltf, bytes(build.blob))
+
+
+def export_rigged_glb(
+    rig: Rig,
+    heads: np.ndarray,
+    library: Clips,
+    mesh: dict[str, np.ndarray],
+    pictures: dict[str, Image.Image],
+    name: str = 'figure',
+    clips: list[str] | None = None,
+    in_place: bool = True,
+) -> bytes:
+    """A skinned mesh on a rig's skeleton as a ``.glb`` the engine loads as a ``CharacterModel``, with the retargeted clips.
+
+    ``heads`` are the (bones, 3) joint positions of the skeleton in its rest pose, which has identity rotations at every bone as ``Rig`` has; ``library`` is
+    the ``Clips`` to attach (all of them by default).  ``mesh`` has ``positions``, ``normals``, ``uv`` (already in glTF's convention, v down), ``triangles``, ``joints`` and ``weights`` (V, 4);
+    ``pictures`` has ``base_color``, and optionally ``metallic_roughness`` and ``normal``, each a PIL image.  The material is metallic 1 and roughness 1 where
+    ``metallic_roughness`` is given, so the picture's values are the ones used.
+    """
+    build = _Builder()
+    count = len(rig.names)
+    rest = rig.rest_translations(heads)
+    nodes = _skeleton_nodes(rig, rest)
+    skin_index = build.accessor(_inverse_binds(heads), FLOAT, 'MAT4')
+    images: list[dict] = []
+    textures: list[dict] = []
+
+    def texture(picture: Image.Image) -> dict:
+        images.append({'bufferView': build.view(_png(picture)), 'mimeType': 'image/png'})
+        textures.append({'source': len(images) - 1})
+        return {'index': len(textures) - 1}
+
+    material: dict = {
+        'name': name,
+        'pbrMetallicRoughness': {'baseColorTexture': texture(pictures['base_color']), 'metallicFactor': 0.0, 'roughnessFactor': 0.8},
+    }
+    if 'metallic_roughness' in pictures:
+        material['pbrMetallicRoughness'].update(
+            {'metallicRoughnessTexture': texture(pictures['metallic_roughness']), 'metallicFactor': 1.0, 'roughnessFactor': 1.0}
+        )
+    if 'normal' in pictures:
+        material['normalTexture'] = texture(pictures['normal'])
+    attributes = {
+        'POSITION': build.accessor(mesh['positions'], FLOAT, 'VEC3', ARRAY_BUFFER, bounds=True),
+        'NORMAL': build.accessor(mesh['normals'], FLOAT, 'VEC3', ARRAY_BUFFER),
+        'TEXCOORD_0': build.accessor(mesh['uv'], FLOAT, 'VEC2', ARRAY_BUFFER),
+        'JOINTS_0': build.accessor(mesh['joints'], UNSIGNED_SHORT, 'VEC4', ARRAY_BUFFER),
+        'WEIGHTS_0': build.accessor(mesh['weights'], FLOAT, 'VEC4', ARRAY_BUFFER),
+    }
+    indices = build.accessor(np.asarray(mesh['triangles']).ravel(), UNSIGNED_INT, 'SCALAR', ELEMENT_ARRAY_BUFFER)
+    nodes.append({'name': name, 'mesh': 0, 'skin': 0})
+    gltf = {
+        'asset': {'version': '2.0', 'generator': 'opengl_people'},
+        'scene': 0,
+        'scenes': [{'nodes': [0, count]}],
+        'nodes': nodes,
+        'skins': [{'joints': list(range(count)), 'inverseBindMatrices': skin_index, 'skeleton': 0}],
+        'meshes': [{'name': name, 'primitives': [{'attributes': attributes, 'indices': indices, 'material': 0}]}],
+        'materials': [material],
+        'textures': textures,
+        'images': images,
+        'animations': _animations(build, library, rig, rest, rig.names.index('hips'), clips, in_place),
+        'accessors': build.accessors,
+        'bufferViews': build.views,
+        'buffers': [{'byteLength': len(build.blob)}],
+    }
+    return _glb(gltf, bytes(build.blob))

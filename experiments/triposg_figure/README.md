@@ -128,6 +128,21 @@ frame (x along u, y along v, z along the smooth normal). A detail normal pointin
 degrees is brought to that angle, so a nearest point on another layer of a thin part adds no spike. `textured.glb` carries it as the material's
 `normalTexture`. A figure takes about 22 s to bake with it.
 
+## Skeleton and A pose
+
+    python pose_landmarks.py [NAME ...]      scratch environment (mediapipe, rembg); writes pose_landmarks.json
+    python rig_figure.py NAME ...            workspace environment; writes rigged.glb and rig.json
+
+`pose_landmarks.py` finds MediaPipe's 33 body landmarks and the 21 landmarks of each hand on the front photograph. `rig_figure.py` lifts the body
+landmarks onto the mesh through the fitted front camera (the middle of the chord of the mesh through the pixel's line of sight, `rigfit.chord_point`) and fits the
+donor skeleton of `opengl_people.rigging` to them: the limbs take the joints; the trunk, clavicles, neck and head take the donor's coordinates in the body frame (origin
+at the hips, axes up to the shoulders, across the shoulders, and forward); the knees, ankles and toes take the hips' depth plus the donor's offset, since a
+line through a skirt meets the legs it hides at the middle of the cloth. The A-pose skeleton keeps the figure's bone lengths along the donor's bone directions, so
+the retargeted clips play on it. Each vertex takes the four nearest bone segments as skin weights, the head is rigid above the neck cut, and the vertices are unposed by
+solving the inverse of the linear blend of the bone turns, so skinning the unposed mesh gives the photographed figure back (to 1e-15). `rigged.glb` loads as
+a `CharacterModel` with the 43 clips of the Universal Animation Library: `oglc-view rigged.glb --animation Walk_Loop --anim-time 0.3`.
+Fingers have no weights yet: the generated hands are skinned to the wrist.
+
 ## Measuring and materials
 
 `evaluate_bake.py NAME ...` textures the mesh with its atlas, sees it through the front and back cameras and compares it with the photographs in Lab
