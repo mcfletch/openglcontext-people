@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -32,10 +33,16 @@ CORPUS = HERE.parent / 'clothes_reduce' / 'corpus'
 REGISTRATION_LIMIT = 0.01  # the head's mean distance to the body, as a share of the figure's height
 
 
-def neck_height(positions: np.ndarray, faces: np.ndarray, labels: np.ndarray, radius: float) -> float:
-    """The height of the cut: a twentieth of the head's radius below the chin, the chin being the low end of the face label."""
+def neck_height(positions: np.ndarray, faces: np.ndarray, labels: np.ndarray, radius: float, floor: float = -np.inf) -> float:
+    """The height of the cut: of twenty heights from the chin to a head's radius below it, the one whose plane crosses the body in the fewest loops.
+
+    The chin is the low end of the face label.  Hair that hangs below it makes a cut there several loops; a lower cut crosses the neck alone.  Heights at or below ``floor``,
+    the lowest point of the head mesh, are left out: a cut below the head has no loop to meet.
+    """
     face = np.unique(faces[labels == 11])
-    return float(np.percentile(positions[face][:, 1], 5)) - 0.05 * radius
+    chin = float(np.percentile(positions[face][:, 1], 5))
+    heights = chin - np.linspace(0.05, 1.0, 20) * radius
+    return head_graft.quietest_plane(positions, faces, heights[heights > floor] if (heights > floor).any() else heights[:1])
 
 
 def head_picture(work: Path) -> Path | None:
@@ -80,7 +87,7 @@ def render_head(work: Path, head: trimesh.Trimesh, registration: tuple[float, np
 def graft_figure(name: str, url: str, budget: int, regenerate: bool) -> dict | None:
     """Make ``figure_head.glb`` for ``name`` and return what was done, or None where there is no head to graft."""
     work = CORPUS / name / 'work' / 'triposg'
-    for stale in ('figure_head.glb', 'face_labels_head.npy', 'labels_head.glb', 'head_render.npz', 'head_render.png'):
+    for stale in ('graft.json', 'figure_head.glb', 'face_labels_head.npy', 'labels_head.glb', 'head_render.npz', 'head_render.png'):
         (work / stale).unlink(missing_ok=True)  # a figure that gets no head must not keep the last one's
     picture = head_picture(work)
     if picture is None:
@@ -104,7 +111,7 @@ def graft_figure(name: str, url: str, budget: int, regenerate: bool) -> dict | N
         return None
     render_head(work, head, (scale, rotation, shift))
     moved = scale * np.asarray(head.vertices, float) @ rotation.T + shift
-    plane = neck_height(positions, faces, found, radius)
+    plane = neck_height(positions, faces, found, radius, floor=float(moved[:, 1].min()) + 0.02 * height)
     result, triangles, report = head_graft.graft(
         (positions, faces),
         (moved, np.asarray(head.faces)),
@@ -113,6 +120,9 @@ def graft_figure(name: str, url: str, budget: int, regenerate: bool) -> dict | N
     )
     trimesh.Trimesh(result, triangles, process=False).export(work / 'figure_head.glb')
     summary = {'scale': scale, 'error': error, 'plane': plane, 'faces': len(triangles), **report}
+    staged = work / 'graft.json.new'
+    staged.write_text(json.dumps(summary))
+    os.replace(staged, work / 'graft.json')
     print(name, summary)
     return summary
 

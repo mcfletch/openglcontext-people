@@ -287,7 +287,11 @@ def fit_face_cameras(name: str, limit: float = 30.0) -> dict:
             continue
         pixels = np.array(landmarks, float)[:468, :2] * (front.size / 1024.0)
         if view == 'restore' and rendered.exists() and found.get('render'):
+            # the silhouette camera, or the landmark fit where that agrees better with the landmarks (curly hair gives a poor silhouette)
             rotation, scale, centre = render_camera(dict(np.load(rendered)), front.size)
+            other = camera_from_pixels(lifted[on_mesh], pixels[on_mesh], front.size)
+            if residual(lifted[on_mesh], pixels[on_mesh], *other, front.size) < residual(lifted[on_mesh], pixels[on_mesh], rotation, scale, centre, front.size):
+                rotation, scale, centre = other
         elif rendered.exists() and found.get('render') and 'restore' in cameras:
             rotation, scale, centre = yaw_camera(lifted[on_mesh], pixels[on_mesh], front.size, cameras['restore'], (25.0, 70.0) if view == 'left' else (-70.0, -25.0))
         else:

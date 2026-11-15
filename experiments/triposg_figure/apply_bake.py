@@ -23,6 +23,7 @@ import glview  # noqa: E402 the path above is needed first
 
 CORPUS = HERE.parent / 'clothes_reduce' / 'corpus'
 SIZE = 2048
+NECK_FADE = 0.04  # the head pictures fade out over this length below the neck cut
 FACE_DENSITY = 2.0  # the face's charts get four times the texels per unit area
 VIEWS = ('front', 'back', 'side')
 
@@ -45,6 +46,11 @@ def face_views(work: Path, size: int) -> tuple[dict, dict, dict, dict]:
     return photos, masks, cameras, rotations
 
 
+def aligned_head(work: Path) -> bool:
+    """Whether ``work`` holds a grafted head and the plane it was cut at."""
+    return head_graft.figure_path(work).name == 'figure_head.glb' and (work / 'graft.json').exists()
+
+
 def unwrap_figure(positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The atlas layout of a figure, ``atlas_bake.unwrap`` at ``SIZE`` with the face's charts at ``FACE_DENSITY``: what the bake and its evaluation both use."""
     return atlas_bake.unwrap(positions, faces, face_labels, resolution=SIZE, density={labels.FACE: FACE_DENSITY})
@@ -64,6 +70,7 @@ def texture_figure(name: str) -> None:
         view: labels.fit_front_camera(positions @ atlas_bake.ROTATIONS[view].T, faces, masks[view], viewer) for view in photos
     }
     extra_photos, extra_masks, extra_cameras, rotations = face_views(work, photos['front'].shape[0])
+    neck = (json.loads((work / 'graft.json').read_text())['plane'], NECK_FADE) if aligned_head(work) else None
     aligned = 'face_restore' in extra_photos and head_graft.figure_path(work).name == 'figure_head.glb'  # the head picture is the one its mesh was modelled from
     photos.update(extra_photos)
     masks.update(extra_masks)
@@ -72,7 +79,7 @@ def texture_figure(name: str) -> None:
     stats: dict[str, int] = {}
     texture = atlas_bake.bake(
         new_positions, new_faces, uv, photos, cameras, viewer, SIZE, masks=masks, face_labels=face_labels, stats=stats,
-        rotations=rotations, head=labels.head_region(positions, faces, face_labels), aligned=aligned,
+        rotations=rotations, head=labels.head_region(positions, faces, face_labels), aligned=aligned, neck=neck,
     )  # fmt: skip
     Image.fromarray(texture).save(work / 'atlas.png')
     surface = atlas_bake.roughness_atlas(new_faces, uv, face_labels, SIZE)

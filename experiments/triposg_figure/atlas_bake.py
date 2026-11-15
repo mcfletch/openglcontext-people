@@ -26,13 +26,16 @@ ROTATIONS = {
 SIDES = ('side', 'side2')
 PRIMARY = ('front', 'back')
 MIN_MASS = 0.01  # the weight below which a texel counts as bare
-PALETTE_FACE = 3.0  # standard deviations of the label's colours a face view's colour may lie from their mean
+PALETTE_FACE = 3.0
+AGREE = 18.0  # the Lab difference from the restored head picture at which a turned picture's weight has fallen to a third
+  # standard deviations of the label's colours a face view's colour may lie from their mean
 PALETTE_SIDE = 2.2  # the same for a side view, which is generated and adds hair and detail the photograph does not have
 # perceptual roughness by SegFormer class: skin and hair are smoother than cloth, leather and shoes between them
 ROUGHNESS = {
     0: 0.8, 1: 0.8, 2: 0.55, 3: 0.2, 4: 0.85, 5: 0.85, 6: 0.85, 7: 0.85, 8: 0.6, 9: 0.6, 10: 0.6, 11: 0.5,
     12: 0.55, 13: 0.55, 14: 0.55, 15: 0.55, 16: 0.7, 17: 0.9,
 }  # fmt: skip
+HEAD_GROUP = 255  # the group every texel of the head region is filled as, whatever its label
 NOT_HEAD = (4, 5, 6, 7, 8, 16)  # clothes, a belt and a bag: the head pictures show shoulders too, and they are not aligned to them
 PRIMARY_GATE = 30.0  # the Lab difference from the front and back photographs' colour at a texel beyond which a face view's colour is refused
 FACE_GAIN = 6.0  # how much more a face view weighs than a primary one: it is sharper, and the head is what is looked at
@@ -254,6 +257,7 @@ def bake(
     rotations: dict[str, np.ndarray] | None = None,
     head: tuple[np.ndarray, float] | None = None,
     aligned: bool = False,
+    neck: tuple[float, float] | None = None,
 ) -> np.ndarray:
     """The atlas picture, (size, size, 3) uint8, of the mesh painted from the ``photos`` of its ``cameras`` ('front', 'back' and 'side').
 
@@ -266,6 +270,9 @@ def bake(
     clothes (``NOT_HEAD``) within ``head``, a centre and a radius: full weight inside the radius and none beyond one and four tenths of it, at ``FACE_GAIN`` times the weight a primary view
     has, so they take the head over from the front and back photographs where they see it.  They are matched to the primary views in exposure first, and a face colour is refused where it is far from the palette of its label or from the front and back photographs'
     colour, unless ``aligned``: a head picture the head's mesh was modelled from has its eyes, lips and brows where the mesh has them, and those differ from the skin around them.
+    With ``aligned`` a turned picture's weight also falls where its colour is far from the restored picture's.  ``neck``, a height and a fade length below it, makes the head region
+    everything above the height whatever its label (a grafted head ends at its neck) and fades it out over the fade.  The texels of the head region that no view sees are
+    filled from the painted ones of the whole region, not those of their own label.
     ``stats``, if given, receives the number of texels each stage painted (``primary``, ``side``, ``filled``); ``sources``, a (size, size) uint8
     array, receives 0 outside the charts and 1, 2 or 3 for a texel the front or back, the side view or the fill gave its colour.
     """
@@ -302,10 +309,14 @@ def bake(
     primary_mass = mass.copy()
     primary_colour = total / np.maximum(mass, 1e-12)[:, None]
     face_mass = np.zeros_like(mass)
+    head_group = np.zeros(len(points), bool)
     if head is not None:
         distance = np.linalg.norm(points - head[0], axis=1)
         region = np.clip(1.0 - (distance - head[1]) / (0.4 * head[1]), 0.0, 1.0) * ~np.isin(groups, NOT_HEAD)
+        if neck is not None:  # a grafted head: everything above the neck is the head's, whatever the label, and nothing below it
+            region = np.clip((points[:, 1] - (neck[0] - neck[1])) / neck[1], 0.0, 1.0)
         face_total = np.zeros_like(total)
+        restore_colour = restore_weight = None
         anchor, anchored = primary_colour, painted  # what a head picture's exposure is matched to: the restored picture first, once it has painted
         for name in sorted((n for n in photos if n.startswith('face_')), key=lambda n: n != 'face_restore'):
             colour, weight = seen_from(name)
@@ -318,17 +329,24 @@ def bake(
                 both = painted & (weight > 0)
                 far = np.linalg.norm(_lab(colour[both]) - _lab(primary_colour[both]), axis=1) > PRIMARY_GATE
                 weight[np.nonzero(both)[0][far]] = 0.0
+            if name != 'face_restore' and aligned and restore_colour is not None:
+                # a turned picture is generated, and where it disagrees with the restored one (a strand of hair across a cheek) the restored one is the head
+                shared = (restore_weight > MIN_MASS) & (weight > 0)
+                gap = np.linalg.norm(_lab(colour[shared]) - _lab(restore_colour[shared]), axis=1)
+                weight[shared] *= np.exp(-((gap / AGREE) ** 2))
             face_total += colour * weight[:, None]
             face_mass += weight
             if name == 'face_restore':
                 gave = weight > MIN_MASS
                 anchor, anchored = np.where(gave[:, None], colour, anchor), anchored | gave
+                restore_colour, restore_weight = colour, weight
             origin[weight > MIN_MASS] = 4
         # where a head picture sees, the front and back photographs give way in proportion to the head region: their head is a few dozen pixels
         # across, and averaged with a sharper picture that is a few pixels off, it smears the eyes
         keep = 1.0 - region * (face_mass > MIN_MASS)
         total = total * keep[:, None] + face_total
         mass = mass * keep + face_mass
+        head_group = region > 0.5
         painted = mass > MIN_MASS
     by_primary = primary_mass > MIN_MASS
     if by_primary.any():
@@ -354,7 +372,7 @@ def bake(
             painted = mass > MIN_MASS
     colours = np.where(painted[:, None], total / np.maximum(mass, 1e-12)[:, None], 0.0)
     if painted.any() and not painted.all():
-        colours = _fill_by_label(points, groups, colours, painted)
+        colours = _fill_by_label(points, np.where(head_group, HEAD_GROUP, groups), colours, painted)
     counted['filled'] = int((~painted).sum())
     if stats is not None:
         stats.update(counted)

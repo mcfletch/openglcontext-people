@@ -193,7 +193,7 @@ class TestFlanks:
 class TestFaceViews:
     """The source map says which texels a face view painted (code 4)."""
 
-    def scene(self, viewer, face_labels_of, face_colour, head, rotation_name='face_front'):
+    def scene(self, viewer, face_labels_of, face_colour, head, rotation_name='face_front', **options):
         positions, faces = ball()
         centre = positions[faces].mean(axis=1)
         face_labels = face_labels_of(centre)
@@ -209,7 +209,7 @@ class TestFaceViews:
         sources = np.zeros((128, 128), np.uint8)
         bake.bake(
             new_positions, new_faces, uv, photos, cameras, viewer, 128, masks=dict.fromkeys(photos, mask), face_labels=face_labels,
-            rotations={**bake.ROTATIONS, rotation_name: np.eye(3)}, head=head, sources=sources,
+            rotations={**bake.ROTATIONS, rotation_name: np.eye(3)}, head=head, sources=sources, **options,
         )  # fmt: skip
         pixel = (uv[new_faces].mean(axis=1) * 127).astype(int)
         return new_positions[new_faces].mean(axis=1), face_labels, sources[pixel[:, 1], pixel[:, 0]]
@@ -240,6 +240,42 @@ class TestFaceViews:
         )  # a hair strand across a cheek
         front = centre[:, 2] > 0.4
         assert (painted_by[front] == 4).sum() == 0
+
+
+class TestGraftedHead:
+    def test_above_the_neck_is_the_head_whatever_the_label_and_below_it_is_not(self, viewer):
+        centre, _, painted_by = TestFaceViews().scene(
+            viewer, lambda c: np.full(len(c), 4, np.uint8), (220, 30, 30), (np.array([0.0, 0.0, 0.6]), 0.05), aligned=True, neck=(0.1, 0.1)
+        )  # all clothes labels, a head region too small to reach anything: only the neck's height says what is head
+        above = (centre[:, 2] > 0.3) & (centre[:, 1] > 0.15)
+        below = (centre[:, 2] > 0.3) & (centre[:, 1] < -0.05)
+        assert above.sum() > 5 and below.sum() > 5
+        assert (painted_by[above] == 4).mean() > 0.9
+        assert (painted_by[below] == 4).sum() == 0
+
+    def test_a_turned_picture_that_disagrees_with_the_restored_one_loses_to_it(self, viewer):
+        positions, faces = ball()
+        face_labels = np.full(len(faces), 11, np.uint8)
+        new_positions, new_faces, uv = bake.unwrap(positions, faces, face_labels, resolution=128)
+        mask = disc()
+        cameras = {name: labels.fit_front_camera(positions @ bake.ROTATIONS[name].T, faces, mask, viewer) for name in ('front', 'back')}
+        cameras['face_restore'] = cameras['face_turned'] = cameras['front']
+        photos = {
+            'front': np.full((SIZE, SIZE, 3), (200, 150, 120), np.uint8),
+            'back': np.full((SIZE, SIZE, 3), (200, 150, 120), np.uint8),
+            'face_restore': np.full((SIZE, SIZE, 3), (200, 150, 120), np.uint8),
+            'face_turned': np.full((SIZE, SIZE, 3), (20, 20, 20), np.uint8),  # a strand of hair where the other picture has skin
+        }
+        texture = bake.bake(
+            new_positions, new_faces, uv, photos, cameras, viewer, 128, masks=dict.fromkeys(photos, mask), face_labels=face_labels,
+            rotations={**bake.ROTATIONS, 'face_restore': np.eye(3), 'face_turned': np.eye(3)},
+            head=(np.array([0.0, 0.0, 0.6]), 0.6), aligned=True,
+        )  # fmt: skip
+        pixel = (uv[new_faces].mean(axis=1) * 127).astype(int)
+        front = (new_positions[new_faces].mean(axis=1)[:, 2] > 0.4)
+        painted = texture[pixel[front, 1], pixel[front, 0]].astype(int)
+        assert front.sum() > 20
+        assert np.abs(painted - [200, 150, 120]).max(axis=1).mean() < 15
 
 
 class TestSurfaceMaps:

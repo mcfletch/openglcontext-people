@@ -169,7 +169,11 @@ Findings:
   the head pictures, the front and back photographs averaged with a sharper picture a few pixels off, nearest-pixel sampling, and a textured mesh
   exported without normals so a viewer shaded it flat. With those fixed the dancer's head reads as the photograph.
 
-Open: ears are placed from the silhouette and yaw alone; the photograph's lighting, including the shadow under the chin, is baked in (de-lighting is
+Later in the day: the neck plane is the quietest of twenty heights (fewest loops), the head region is everything above it, turned pictures lose weight
+where they disagree with the restored one, unseen head texels fill across labels, and a camera is the silhouette's or the landmark fit's, whichever agrees
+better with the landmarks (curly hair). All 17 grafted heads read as the photograph on face close-ups.
+
+Open: creases and flaps in the generated mesh of shaved heads show as dark marks; ears are placed from the silhouette and yaw alone; the photograph's lighting, including the shadow under the chin, is baked in (de-lighting is
 still to do); the neck seam is a flat plane cut across the shoulders of an off-shoulder dress; characters whose restore view is unusable keep the body
 model's head.
 

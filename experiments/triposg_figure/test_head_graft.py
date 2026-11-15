@@ -106,6 +106,20 @@ class TestGraft:
         assert len(head_graft.boundary_loops(faces)) == 2  # the far ends of the two tubes
 
 
+class TestQuietestPlane:
+    def test_a_height_crossing_one_loop_is_chosen_over_one_crossing_two(self):
+        body = tube(1.0, 0.0, 1.0)
+        hair_positions, hair_faces = tube(0.2, 0.55, 0.8)
+        hair_positions = hair_positions + [2.0, 0.0, 0.0]  # a second piece of the body, apart from the first
+        positions = np.vstack([body[0], hair_positions])
+        faces = np.vstack([body[1], hair_faces + len(body[0])])
+        assert head_graft.quietest_plane(positions, faces, np.array([0.7, 0.6, 0.45])) == pytest.approx(0.45)
+
+    def test_of_equally_quiet_heights_the_highest_is_chosen(self):
+        positions, faces = tube(1.0, 0.0, 1.0)
+        assert head_graft.quietest_plane(positions, faces, np.array([0.3, 0.7, 0.5])) == pytest.approx(0.7)
+
+
 class TestRegister:
     def test_a_scaled_moved_copy_of_the_surface_is_found(self):
         body = trimesh.creation.icosphere(subdivisions=3, radius=1.0)

@@ -79,7 +79,9 @@ picture and `apply_bake.py` bakes them over the head labels at six times the wei
 The body model sees a head a few dozen pixels across and makes a lump. The same model given the restored head picture alone
 (`graft_head.py`, `/v1/3d/geometry`) makes a head with eyes, nose, lips and ears. `head_graft.py` registers that head to the body's head with a trimmed
 similarity ICP (mean distance about 0.2 per cent of the figure's height), cuts both meshes at a plane below the chin, reduces the head to 4 000
-triangles and bridges the two boundary loops with a strip of triangles. The result is `figure_head.glb`; `apply_labels.py` labels it into
+triangles and bridges the two boundary loops with a strip of triangles. The plane is the one of twenty heights between the chin and a head's radius
+below it (above the head mesh's lowest point) that crosses the body in the fewest loops, so hair that hangs to the shoulders is cut below its ends; loops are
+joined to the loop of the other mesh with the nearest centre, and one with no partner is closed by a fan. `graft.json` records the plane. The result is `figure_head.glb`; `apply_labels.py` labels it into
 `face_labels_head.npy`, and `apply_bake.py`, `evaluate_bake.py` and `face_cameras.py` take `figure_head.glb` and its labels where they exist.
 
 Because the head was modelled from the restored picture, the picture is registered to it:
@@ -97,12 +99,13 @@ is the skin's lightness with dark features narrower than 9 per cent of the pictu
 lifted by 60 per cent of the shortfall, at most 14 of CIE lightness, feathered at the outline. Under-eye shadow, dimples and the chin's shadow go;
 the broad turn of a cheek into shade stays.
 
-In the bake, a head picture replaces the front and back photographs over the head region, the turned pictures are matched in exposure to the restored
-one, the side photographs give way to the head pictures, and the palette and photograph gates that guard a misaligned picture are off. The face's
+In the bake, a head picture replaces the front and back photographs over the head region (everything above the neck plane whatever its label, faded out over
+0.04 below it), the turned pictures are matched in exposure to the restored one and weighted down where their colour is far from it (a strand of hair across a
+cheek), the side photographs give way to the head pictures, texels of the head that no view sees are filled from the whole head and not from their own label, and the palette and photograph gates that guard a misaligned picture are off. The face's
 charts are laid out as if the face were twice as long in each direction, which gives it four times the texels per unit area, and the exported
 mesh carries smooth normals (without them a viewer shades each triangle flat).
 
-Limits: the ear is placed from the silhouette and the yaw alone, and the turned pictures are generated, so the ear and the area behind it can sit a
+Limits: a shaved or thin-haired head can carry creases and flaps in the generated mesh that show as dark marks (innkeeper, scholar); the ear is placed from the silhouette and the yaw alone, and the turned pictures are generated, so the ear and the area behind it can sit a
 few millimetres off. The photograph's lighting, including the shadow under the chin, is baked in.
 
 ## Measuring and materials

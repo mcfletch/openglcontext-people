@@ -53,9 +53,9 @@ It is the output of `run_corpus.py fighter`; open it with `oglc-view samples/fig
 a limit of 0.01) and keeps the body model's head. Front and back photographs against the textured figures (`evaluate_bake.py`): mean CIE Lab
 difference 1.5 to 4.0, under 8 per cent of pixels over 15.
 
-Visible on the face close-ups: hair texture on the face at a loose hairline (ranger, traveller), a seam where the neck meets the body's collar
-(healer, redhead), and notches at the hairline of a shaved head (innkeeper, scholar). The archer's cut passes through the hair, which leaves
-four open loops closed by fans.
+Visible on the face close-ups: creases and flaps in the generated mesh of a shaved head (innkeeper, scholar) that show as dark marks, hair on the cheek
+where the generated mesh has hair surface the picture does not (ranger, traveller), and the redhead's cut, which crosses her hair and a collar in four
+loops (two closed by fans).
 
 ## Known defects
 

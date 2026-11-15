@@ -14,7 +14,7 @@ import numpy as np
 import trimesh
 from scipy.spatial import cKDTree
 
-__all__ = ['boundary_loops', 'bridge', 'figure_path', 'graft', 'labels_path', 'register', 'slice_open']
+__all__ = ['boundary_loops', 'bridge', 'figure_path', 'graft', 'labels_path', 'quietest_plane', 'register', 'slice_open']
 
 
 def figure_path(work: Path) -> Path:
@@ -197,6 +197,21 @@ def _cap(positions: np.ndarray, loop: np.ndarray) -> tuple[np.ndarray, np.ndarra
     return np.vstack([positions, middle]), fan
 
 
+def quietest_plane(positions: np.ndarray, faces: np.ndarray, heights: np.ndarray) -> float:
+    """The height among ``heights`` at which the plane ``y = height`` crosses the mesh in the fewest closed loops, the highest of them where several tie.
+
+    A cut through the neck is one loop; a cut through hair that hangs to the shoulders, or a hood, is several, and each loop of the body without a head
+    loop to meet is closed by a fan.
+    """
+    best, best_count = float(heights[0]), None
+    for height in sorted(heights, reverse=True):
+        cut_positions, cut_faces = slice_open(positions, faces, float(height), above=False)
+        count = sum(1 for loop in boundary_loops(cut_faces) if np.abs(cut_positions[loop][:, 1] - height).max() < 1e-6)
+        if best_count is None or count < best_count:
+            best, best_count = float(height), count
+    return best
+
+
 def graft(
     body: tuple[np.ndarray, np.ndarray],
     head: tuple[np.ndarray, np.ndarray],
@@ -208,7 +223,8 @@ def graft(
     """(positions, faces, report): ``body`` below the plane ``y = height`` and ``head`` above it, joined.
 
     ``head`` is already registered to the body's frame; ``reduce_head(positions, faces)`` reduces its open
-    part before the loops are read.  A loop of one side with no loop of the other within ``reach`` is closed by a fan.
+    part before the loops are read.  A loop of one side with no loop of the other whose centre lies within ``reach`` of its own is closed by a fan; a loop is bridged to the nearest centre, so the
+    neck and a ring of hair round it, concentric and of different sizes, are joined.
     """
     low_p, low_f = slice_open(body[0], body[1], height, above=False)
     high_p, high_f = slice_open(head[0], head[1], height, above=True)
@@ -225,8 +241,8 @@ def graft(
     unmatched = {'body': 0, 'head': 0}
     free_low = list(range(len(low_loops)))
     for loop in sorted(high_loops, key=lambda l: -abs(_area(positions[l]))):
-        tree = cKDTree(positions[loop])
-        costs = [(float(tree.query(positions[low_loops[k]])[0].mean()), k) for k in free_low]
+        middle = positions[loop].mean(axis=0)
+        costs = [(float(np.linalg.norm(positions[low_loops[k]].mean(axis=0) - middle)), k) for k in free_low]
         if costs and min(costs)[0] <= reach:
             k = min(costs)[1]
             free_low.remove(k)
