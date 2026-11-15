@@ -128,3 +128,41 @@ def test_a_clip_subset_can_be_exported_with_a_rigged_mesh(shaper, rig, clips):
     data = export_rigged_glb(rig, heads, clips, mesh, {'base_color': Image.new('RGB', (4, 4))}, clips=['Walk_Loop'])
     assert data[:4] == b'glTF'
     assert b'Walk_Loop' in data and b'Idle_Loop' not in data
+
+
+def test_a_rigged_export_poses_the_same_in_a_crowd_as_alone(shaper, rig, clips):
+    import numpy as np
+    from OpenGLContext.character.crowd import Crowd
+    from OpenGLContext.character.model import CharacterModel
+    from OpenGLContext.loaders.gltf import load_gltf, parse_gltf
+    from PIL import Image
+
+    from opengl_people.bodyshape import Macros
+    from opengl_people.export import export_rigged_glb
+
+    heads = rig.heads(shaper.shape(Macros()))
+    hips = rig.names.index('hips')
+    mesh = {
+        'positions': np.array([[0.0, 0.9, 0.0], [0.1, 0.9, 0.0], [0.0, 1.0, 0.0]], np.float32),
+        'normals': np.tile([0.0, 0.0, 1.0], (3, 1)).astype(np.float32),
+        'uv': np.zeros((3, 2), np.float32),
+        'triangles': np.array([[0, 1, 2]]),
+        'joints': np.array([[hips, 0, 0, 0]] * 3),
+        'weights': np.array([[1.0, 0.0, 0.0, 0.0]] * 3, np.float32),
+    }
+    document = parse_gltf(export_rigged_glb(rig, heads, clips, mesh, {'base_color': Image.new('RGB', (4, 4))}, clips=['Walk_Loop']))
+
+    def figure():
+        model = CharacterModel(load_gltf(document=document))
+        model.mixer.pose_write = 'exposed'
+        model.play('Walk_Loop')
+        return model
+
+    alone, together = figure(), figure()
+    crowd = Crowd()
+    crowd.add(together)
+    for _ in range(5):
+        alone.update(1 / 30)
+        crowd.update(1 / 30)
+    turned = lambda model: np.asarray([list(t.rotation) for t in model.mixer.rig.transforms])  # noqa: E731 a short reader of the pose
+    assert np.allclose(turned(alone), turned(together), atol=1e-9)

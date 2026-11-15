@@ -149,6 +149,12 @@ file carries. `lods.reduce_rigged` reduces the unposed mesh with `opengl_decimat
 reduced vertex's bones and weights from the nearest vertex of the full mesh. Texture seams are not locked: holding every seam exactly stops a 12 000 triangle
 figure at about 4 000. At 1 500 triangles the face can show smear from a neighbouring chart.
 
+### Crowds
+
+The engine poses a crowd of one build in one pass (`OpenGLContext.character.crowd.Crowd`, with each model's `mixer.pose_write = 'exposed'`).
+250 copies of `rigged.glb` (77 bones, 43 clips) pose in 3.8 ms a frame on the CPU, against 3.4 ms for the engine's own benchmark figure (57 bones, 23 clips), and
+a figure in a crowd poses as it does alone.
+
 ### Hands
 
 `handswap.py` replaces the generated hand, whose fingers are fused, with the donor's. The skin faces of the hand (label arm or leg, all three vertices
