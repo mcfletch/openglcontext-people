@@ -48,3 +48,11 @@ One geometry request at a time (about 33 s each), then the cleanup (about 10 s) 
 character gets `corpus/NAME/work/triposg/` with `front.png`, `raw.glb`, `figure.glb`, `result.json` (stage seconds, face
 counts, open boundary loops and their length) and `sheet.png`; `corpus/triposg_sheet.png` stacks them. Open edges are
 counted with vertices at one position taken as one, since the decimator splits vertices at hard edges.
+
+## Labels for texturing
+
+    python segformer_labels.py [NAME ...]    needs torch, transformers and rembg (a scratch environment; the workspace one has none)
+    python apply_labels.py NAME ...          workspace environment; needs the EGL software renderer
+
+`segformer_labels.py` writes `labels_front.png`, the class of each pixel of the front photograph; `apply_labels.py` fits the front camera and
+writes `face_labels.npy` and `labels.glb`. `labels.py` holds the camera fit and the transfer; `segment_spike.py` is the MediaPipe comparison.

@@ -1,0 +1,92 @@
+"""Fitting the front camera to a mask and carrying a picture's labels onto a mesh, on a sphere with a known answer."""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+import trimesh
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'clothes_reduce'))
+glview = pytest.importorskip('glview', reason='needs an EGL context')
+
+import labels  # noqa: E402 the path above is needed first
+
+SIZE = 256
+
+
+@pytest.fixture(scope='module')
+def viewer():
+    return glview.Viewer(SIZE)
+
+
+def sphere(centre=(0.1, -0.2, 0.0), radius=0.5):
+    ball = trimesh.creation.icosphere(subdivisions=4, radius=radius)
+    return np.asarray(ball.vertices) + centre, np.asarray(ball.faces)
+
+
+def disc(centre, radius):
+    rows, columns = np.mgrid[:SIZE, :SIZE]
+    return (columns - centre[0]) ** 2 + (rows - centre[1]) ** 2 <= radius**2
+
+
+class TestCamera:
+    def test_the_camera_puts_the_mesh_on_the_mask(self, viewer):
+        positions, faces = sphere()
+        mask = disc((140, 100), 50)  # a sphere of radius 0.5 is 100 px across at 100 px per unit
+        camera = labels.fit_front_camera(positions, faces, mask, viewer)
+        assert camera.scale == pytest.approx(100.0, rel=0.02)
+        column, row = camera.project(np.array([[0.1, -0.2, 0.0]]))[0]
+        assert column == pytest.approx(140, abs=1.5)
+        assert row == pytest.approx(100, abs=1.5)
+
+    def test_the_overlap_of_the_fit_is_reported(self, viewer):
+        positions, faces = sphere()
+        camera = labels.fit_front_camera(positions, faces, disc((140, 100), 50), viewer)
+        assert camera.overlap > 0.97
+
+
+class TestTransfer:
+    def picture(self):
+        """Label 1 left of column 128 and 2 right of it, inside a disc; 0 outside."""
+        columns = np.tile(np.arange(SIZE), (SIZE, 1))
+        inside = disc((128, 128), 60)
+        return np.where(inside, np.where(columns < 128, 1, 2), 0).astype(np.uint8)
+
+    def test_a_face_takes_the_label_of_the_pixels_it_covers(self, viewer):
+        positions, faces = sphere(centre=(0.0, 0.0, 0.0), radius=0.6)
+        camera = labels.fit_front_camera(positions, faces, self.picture() > 0, viewer)
+        found, seen = labels.transfer_labels(positions, faces, self.picture(), camera, viewer)
+        centre = positions[faces].mean(axis=1)
+        front = seen & (centre[:, 2] > 0.2) & (np.abs(centre[:, 0]) > 0.1)
+        assert front.sum() > 300
+        assert (found[front & (centre[:, 0] < 0)] == 1).mean() > 0.98
+        assert (found[front & (centre[:, 0] > 0)] == 2).mean() > 0.98
+
+    def test_faces_the_camera_cannot_see_take_their_neighbours_label(self, viewer):
+        positions, faces = sphere(centre=(0.0, 0.0, 0.0), radius=0.6)
+        camera = labels.fit_front_camera(positions, faces, self.picture() > 0, viewer)
+        found, seen = labels.transfer_labels(positions, faces, self.picture(), camera, viewer)
+        centre = positions[faces].mean(axis=1)
+        behind = (~seen) & (centre[:, 2] < -0.3) & (np.abs(centre[:, 0]) > 0.15)
+        assert behind.sum() > 100
+        agree = np.where(centre[behind, 0] < 0, 1, 2) == found[behind]
+        assert agree.mean() > 0.85  # the two labels meet on the far side, where the spread fronts collide
+        assert (found > 0).all()
+
+    def test_the_face_count_of_the_answer_is_the_mesh(self, viewer):
+        positions, faces = sphere()
+        camera = labels.fit_front_camera(positions, faces, disc((140, 100), 50), viewer)
+        found, seen = labels.transfer_labels(positions, faces, disc((140, 100), 50).astype(np.uint8), camera, viewer)
+        assert len(found) == len(faces) == len(seen)
+
+    def test_a_separate_hidden_piece_takes_the_label_of_the_nearest_labelled_surface(self, viewer):
+        big_positions, big_faces = sphere(centre=(0.0, 0.0, 0.0), radius=0.6)
+        small_positions, small_faces = sphere(centre=(-0.2, 0.0, -0.9), radius=0.1)  # behind the big sphere, joined to nothing
+        positions = np.vstack([big_positions, small_positions])
+        faces = np.vstack([big_faces, small_faces + len(big_positions)])
+        camera = labels.fit_front_camera(positions, faces, self.picture() > 0, viewer)
+        found, seen = labels.transfer_labels(positions, faces, self.picture(), camera, viewer)
+        hidden_piece = np.arange(len(faces)) >= len(big_faces)
+        assert not seen[hidden_piece].any()
+        assert (found[hidden_piece] > 0).all()

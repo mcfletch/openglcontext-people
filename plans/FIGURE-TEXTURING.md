@@ -58,8 +58,21 @@ MediaPipe's multiclass segmenter (`segment_spike.py`, 256 pixels) on the model-c
 - The redhead's boots and the fighter's pouches are "others"; hair is under 1 per cent of the fighter's pixels.
 - No class separates a vest from a shirt, a dress from an apron, or leather from cloth.
 
-It seeds the skin and hair regions and cannot name garments. Garment types and materials come from the vision-language list, a
-detector and SAM 2 (or a clothes model), as above; the next step is to install one and run it on the same four figures.
+It seeds the skin and hair regions and cannot name garments.
+
+SegFormer trained for clothes (`mattmdjaga/segformer_b2_clothes`, `segformer_labels.py`, 18 classes, about 3 s per figure on the
+CPU) on the same figures gives hat, hair, face, upper-clothes, skirt, pants, dress, belt, shoes, legs, arms, bag and scarf, with no
+background error on the baker's apron. It merges layers that sit on top of each other (the fighter's vest and mail shirt, the baker's
+apron and dress) and calls boots shoes. SAM 2 with a detector can split those layers later; the licence of the model's training data (ATR)
+is unchecked.
+
+### Labels on the mesh (2026-11-15)
+
+`labels.py` fits an orthographic front camera to the labelled person by the overlap of the two silhouettes (0.86 to 0.95 on the 18 corpus
+figures), renders the mesh's face ids through `glview`, gives each visible face the commonest non-background label among its pixels,
+spreads labels over hidden faces through the mesh's adjacency, and gives a piece joined to no labelled face the label of the nearest
+labelled face. `apply_labels.py` writes `face_labels.npy` and a class-coloured `labels.glb`. 25 to 45 per cent of faces are visible from
+the front; the rest take their label by spreading, and the fighter, dancer, baker and redhead read correctly from the back.
 
 ### 3. Labels onto the mesh
 
@@ -187,8 +200,8 @@ Geometry is about 57 s on the GPU now (the sweep targets about 25 s). Back and s
 ## Order of work
 
 0. Fit the skeleton and pose back to the A pose, then swap the hands (the section above), on dancer, baker and archer first. This comes before texturing, since the atlas is made on the A-pose mesh.
-1. Segmentation endpoint with MediaPipe plus the vision-language list, SAM 2 masks. Output: label images for the 18 corpus characters, checked by eye on contact sheets.
-2. Label transfer and the re-projection check on dancer and baker.
+1. Segmentation: SegFormer labels for the 18 corpus characters (done, `segformer_labels.py`); then a server endpoint, and SAM 2 to split layers.
+2. Label transfer (done for the front view, `labels.py`); the re-projection check and the back view from a generated rear picture remain.
 3. Atlas with baked cloth, base colour and packed roughness and normal maps. Judge in `oglc-view`.
 4. Dye matching and printed-region handling.
 5. Hair regions.
