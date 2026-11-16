@@ -168,7 +168,7 @@ and showed as a torn strip).
 `parametric_head.HeadPainter` colours the head's texels for `atlas_bake.bake` (its `painter` argument): each restored picture (`restore`, `left`, `right`) is warped to the head's landmarks,
 seen through the camera `face_cameras.camera_from_pixels` fits to them, and a texel takes the average of the pictures that see it (depth test within 6 mm, masks eroded by 8 pixels,
 weight the cosine of the angle to the surface cubed, none beyond 60 degrees: the base skull is smaller than the head in the picture, and a texel seen obliquely reads what lies beside it). The weight of the painted colour against the baked one is 1 once the pictures add up to 0.1 and falls to nothing in the 4 cm above
-the neck plane, so the neck blends into the body's colours. A texel no picture sees takes the distance-weighted average of the 16 nearest seen ones, so the back of the head carries on the hair or skin round it. Texels of the figure further than 3 mm from the head's surface are not the head's. Eyes are the eyeballs of the base mesh,
+the neck plane, so the neck blends into the body's colours. A texel no picture sees takes the distance-weighted average of the 16 nearest seen ones, so the back of the head carries on the hair or skin round it. Texels of the figure further than 8 mm from the head's surface are not the head's. Eyes are the eyeballs of the base mesh,
 coloured from the picture like the rest.
 
 `head_pipeline.py --parametric NAME` runs the sequence: `parametric_head`, `graft_head`, `face_landmarks`, `face_cameras`, `apply_labels`, `smooth_head`, `apply_bake`. The head's hair is the base skull painted from the pictures; hair that stands off the skull (a bun, loose curls, a hat's brim) is not modelled by it.

@@ -52,7 +52,7 @@ FACING_POWER = 3.0
 FACING_MIN = 0.5  # the cosine of the angle to the surface below which a picture does not paint: the base skull is smaller than the head in the picture, and a texel seen obliquely reads what lies beside it
 FULL_MASS = 0.1  # the picture weight at which a texel is painted wholly from the pictures
 FILL_NEIGHBOURS = 16  # the seen texels a texel no picture sees takes its colour from
-ON_HEAD = 0.003  # metres: how far a texel of the figure may lie from the head's surface and be the head's
+ON_HEAD = 0.008  # metres: how far a texel of the figure may lie from the head's surface and be the head's: smoothing the hair moves it by millimetres
 
 
 @dataclass(frozen=True)

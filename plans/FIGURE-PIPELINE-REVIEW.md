@@ -361,6 +361,41 @@ this option adds.
 4. Whether to raise the body to 25 000 and the head to 10 000 or more in the existing pipeline in
    the meantime. That changes every figure's atlas and rig and takes about an hour to rebuild all 18.
 
+## 9. Option A built and run on all 18 figures
+
+Decisions 1 and 2 were taken as the recommendation (a parametric head, MakeHuman's base mesh, whose
+data are CC0) while the question stood; the generated-head path is intact and a figure without
+`{"parametric": true}` in `graft_options.json` still uses it.
+
+What was built (`experiments/triposg_figure/README.md`, "A head fitted to the face landmarks"):
+
+- `parametric_head.py` fits the base head to the photograph's 468 MediaPipe landmarks (similarity,
+  then a thin-plate spline in x and y) and writes `head.glb`. The base head's gender and age come from
+  `attributes.json`. There is no generator, no registration to the body and no conform round.
+- `HeadPainter` colours the head from the restored pictures through cameras fitted to the head's own
+  landmarks, and `atlas_bake.bake` takes it as `painter`.
+- `graft_head.py` cuts the neck lower for such a head (0.4 to 0.9 of a head radius below the chin).
+- `head_pipeline.py --parametric NAME` runs the sequence.
+
+Measured in engine captures (`oglc-view`, 3000 x 3600, yaw 0 / 45 / 90 / 180; the same crops before
+and after for the redhead are in the report):
+
+- The faces of all 18 figures read as the person in the photograph: ears with rims, nostrils, lips,
+  eyelids, eyes with the picture's iris. The creases, the nostril projected across the nose, the
+  face-seam patches and the cheek tone patches of the generated head do not occur, because the surface is
+  the base mesh's own and each texel has one source.
+- The neck seam that showed as a torn strip under the chin is gone; the cut is in the neck.
+- Open: the back of the head on figures whose hair the segmenter labels unevenly (farmer, fighter,
+  healer, innkeeper) has ragged skin-coloured patches where label boundaries cross texels no picture
+  sees; hair that stands off the skull (bun, loose curls, hat brim) is not modelled by a skull; ears
+  are dark where the pictures show them in shadow; the fur and jacket edges at the shoulders are the body
+  shell's own and unchanged.
+
+Faults found on the way: the painter's 3 mm distance to the head's surface excluded texels that hair smoothing
+had moved by a few millimetres, so patches of the old baked colour remained (now 8 mm); a picture
+painted a skull from 75 degrees where the picture's head is larger than the skull, reading its neighbours
+(now none beyond 60 degrees).
+
 ## 8. State of the tree
 
 - Last commit on `opengl_people`: `4e97353` (a plan note). Code last changed in `bf7387a`.
