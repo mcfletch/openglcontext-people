@@ -841,3 +841,40 @@ class TestLikeSkin:
         groups = np.array([11, 2, 2])
         colours = np.array([[210, 160, 140], [200, 150, 130], [110, 50, 30]], float)
         assert not bake._like_skin(groups, colours, np.ones(3, bool), minimum=5).any()
+
+
+class TestSkinOnCloth:
+    def test_a_garment_texel_is_refused_a_colour_near_the_figures_skin(self):
+        groups = np.array([4, 4, 4, 12, 7])
+        colours = np.array(
+            [
+                [225.0, 170.0, 150.0],
+                [60.0, 90.0, 140.0],
+                [235.0, 235.0, 235.0],
+                [225.0, 170.0, 150.0],
+                [215.0, 165.0, 145.0],
+            ]
+        )
+        skin = np.array([222.0, 168.0, 148.0])
+        keep = bake._cloth_not_skin(groups, colours, skin)
+        assert keep.tolist() == [
+            False,
+            True,
+            True,
+            True,
+            False,
+        ]  # skin on a shirt or a dress goes; blue and white stay; skin on skin is skin
+
+    def test_with_no_skin_colour_every_texel_is_kept(self):
+        groups = np.array([4, 12])
+        assert bake._cloth_not_skin(groups, np.array([[225.0, 170.0, 150.0]] * 2), None).all()
+
+
+class TestSkinOnClothLighter:
+    def test_a_paler_skin_than_the_figures_is_still_skin_and_dark_leather_is_not(self):
+        groups = np.array([7, 7, 4, 4])
+        skin = np.array([190.0, 130.0, 105.0])  # the figure's skin in the front photograph
+        colours = np.array(
+            [[235.0, 190.0, 170.0], [80.0, 50.0, 35.0], [40.0, 40.0, 40.0], [210.0, 215.0, 220.0]]
+        )  # paler skin, brown leather, black, pale grey
+        assert bake._cloth_not_skin(groups, colours, skin).tolist() == [False, True, True, True]

@@ -87,6 +87,10 @@ side of the head the camera sees. That is what gives the ears their size: the ge
 `face_cameras.py`, `conform_head.py --edges`, `graft_head.py`, `face_landmarks.py`, `face_cameras.py`, `apply_labels.py`, `apply_bake.py`; a second round of edge fields
 began to pull the neck into streaks, and one is enough.
 
+The side photograph shows the arm hanging at the figure's side, which the A-pose mesh does not, and it paints that arm and hand onto the torso. A garment-labelled texel is refused a colour of
+the figure's skin hue, as light as the skin or within `SKIN_LIGHTNESS` of it and not grey (`_cloth_not_skin`), judged on the picture's own colour before the exposure match darkens it. The
+skin colour is the median of the arm and leg texels the front and back photographs paint.
+
 The generated full-body side photograph does not paint the head of a figure whose head has pictures of its own: a texel those leave bare takes its colour from the head, and the side photograph's tone showed as flat pale patches on the cheeks and jaw.
 
 A turned head picture is glossier or flatter than the restored one, and one exposure offset leaves a pale slab with a hard edge where they meet. `atlas_bake._tone_match` brings

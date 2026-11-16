@@ -69,6 +69,10 @@ NOT_HEAD = (
 PRIMARY_GATE = 30.0  # the Lab difference from the front and back photographs' colour at a texel beyond which a face view's colour is refused
 SQUARE = 0.4  # the facing, past the cutoff, at which the restored picture counts as seeing a surface squarely: a turned picture gives way to it from there
 FACE_LABEL = 11  # ``labels.FACE``
+CLOTH_LABELS = (4, 5, 6, 7, 8, 16, 17)  # upper-clothes, skirt, pants, dress, belt, bag and scarf
+LIMB_SKIN_LABELS = (12, 13, 14, 15)  # the legs and arms
+SKIN_TURN = 0.6  # the angle, in radians, in the CIE a-b plane from the figure's skin within which a colour has its hue
+SKIN_LIGHTNESS = 32.0  # the CIE lightness a colour may lie below the figure's skin and still be taken for it
 TONE_SPACE = 0.02  # the distance, in the mesh's units, that counts as one step when a tone correction looks for its neighbours
 TONE_COLOUR = 12.0  # the CIE Lab distance that counts as one step
 FACE_GAIN = 6.0  # how much more a face view weighs than a primary one: it is sharper, and the head is what is looked at
@@ -279,6 +283,25 @@ def _like_skin(
         return np.zeros(len(groups), bool)
     lab = _lab(colours)
     return np.linalg.norm(lab - np.median(lab[labelled], axis=0), axis=1) < reach
+
+
+def _cloth_not_skin(groups: np.ndarray, colours: np.ndarray, skin: np.ndarray | None) -> np.ndarray:
+    """A boolean per texel, False for a garment-labelled texel whose ``colours`` are skin: of the hue of the figure's ``skin`` colour (3,), as light as it or lighter, and not grey.
+
+    The generated side photograph holds the arm at the figure's side, and paints it onto the torso; its skin is paler than the front photograph's, so the test is of hue and lightness and not
+    of distance.  Leather and cloth of a skin's hue are darker than it and stay.  ``skin`` None keeps every texel.
+    """
+    if skin is None:
+        return np.ones(len(groups), bool)
+    lab = _lab(colours)
+    reference = _lab(np.asarray(skin, float)[None, :])[0]
+    turn = np.abs(np.arctan2(lab[:, 2], lab[:, 1]) - np.arctan2(reference[2], reference[1]))
+    like = (
+        (np.minimum(turn, 2.0 * np.pi - turn) < SKIN_TURN)
+        & (lab[:, 0] > reference[0] - SKIN_LIGHTNESS)
+        & (np.hypot(lab[:, 1], lab[:, 2]) > 0.5 * np.hypot(reference[1], reference[2]))
+    )
+    return ~(np.isin(groups, CLOTH_LABELS) & like)
 
 
 def _tone_match(
@@ -623,6 +646,8 @@ def bake(
     by_primary = primary_mass > MIN_MASS
     if by_primary.any():
         known = primary_colour[by_primary]
+        limbs = by_primary & np.isin(groups, LIMB_SKIN_LABELS)
+        limb_skin = np.median(primary_colour[limbs], axis=0) if limbs.sum() >= 200 else None
         fade = np.clip(
             1.0 - (primary_mass + face_mass) / SIDE_FADE, 0.0, 1.0
         )  # a side view gives way to the front and back, and to a head picture, where they see squarely
@@ -631,8 +656,11 @@ def bake(
                 continue
             colour, weight = seen_from(name)
             sees = weight > 0
+            allowed = _cloth_not_skin(
+                groups, colour, limb_skin
+            )  # on the picture's own colours: the exposure match below would darken a skin out of recognition
             colour = _matched(colour, groups, primary_colour, by_primary & sees, sees)
-            weight = weight * fade
+            weight = weight * fade * allowed
             if aligned:
                 weight = (
                     weight * ~head_group
