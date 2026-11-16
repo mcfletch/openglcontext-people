@@ -184,6 +184,8 @@ few millimetres off. The photograph's lighting, including the shadow under the c
 ## Body shading and the region table
 
 `atlas_bake.delight_surface` lifts the baked shadows of clothes and limbs after the fill: a texel's tone is the 75th percentile of the lightness of
+
+`atlas_bake._even_skin` lifts the shadows on the skin of the neck and chest (from `NECK_BAND` head radii below the neck cut to a fifth of a radius above it) toward that skin's median lightness, for texels of a skin label that are skin-coloured and less than `SHADOW_DEPTH` (30 of CIE lightness) below it: a beard or dark hair labelled face is darker than any shadow and is left as it is, since lifting it by a gain turns dark brown into saturated red.
 the texels of its label within 8 cm of it in 3D, and a texel below that by more than 2 is lifted by half the shortfall, at most 10 of CIE lightness, and
 less where its hue differs from the surroundings' (a stripe or a seam is not a shadow). A dark mark under 4 cm wide goes; a pleat's broad shade stays.
 `apply_bake.py` also writes `labels.json` beside the atlas: per region the class, face count, area (model units squared), share of the figure's

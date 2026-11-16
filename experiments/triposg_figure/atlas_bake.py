@@ -57,6 +57,7 @@ LIFT_GROUPS = (
 SAME_HUE = 8.0  # the CIE a-b distance from the surrounding colour at which a dark texel's lift has fallen to a third: past it, it is a pattern and not a shadow
 FACE_CORE = 0.7  # the share of the head region's radius within which every label is the head
 FACE_FEATURES = 0.45  # the share of the head region's radius within which the eyes, lips and brows lie: skin-labelled texels there keep their label whatever their colour
+SHADOW_DEPTH = 30.0  # CIE lightness below the neck's skin beyond which a dark texel of a skin label is not a shadow on skin, and is left as it is
 NECK_BAND = 1.2  # head radii below the neck cut that the skin of the neck and chest is evened out
 HEAD_GROUP = 255  # the group every texel of the head region is filled as, whatever its label
 NOT_HEAD = (
@@ -450,7 +451,7 @@ def _even_skin(
 ) -> np.ndarray:
     """``colours`` with the shadows on the skin between heights ``low`` and ``high`` lifted toward the lightness of that skin: the neck and the chest.
 
-    A texel of a skin label whose CIE a-b colour is within ``SKIN_HUE`` of the band's median and whose lightness is below the median is raised by ``strength`` of the
+    A texel of a skin label whose CIE a-b colour is within ``SKIN_HUE`` of the band's median and whose lightness is below the median by less than ``SHADOW_DEPTH`` (a shadow; a beard is darker) is raised by ``strength`` of the
     shortfall.  Hue and chroma are kept.
     """
     band = np.isin(groups, SKIN_LABELS) & (points[:, 1] >= low) & (points[:, 1] <= high)
@@ -459,7 +460,8 @@ def _even_skin(
     lab = _lab(colours[band])
     median = np.median(lab, axis=0)
     skin = np.linalg.norm(lab[:, 1:] - median[1:], axis=1) < SKIN_HUE
-    lift = np.where(skin & (lab[:, 0] < median[0]), strength * (median[0] - lab[:, 0]), 0.0)
+    shortfall = median[0] - lab[:, 0]
+    lift = np.where(skin & (shortfall > 0.0) & (shortfall < SHADOW_DEPTH), strength * shortfall, 0.0)
     out = colours.copy()
     scale = (lab[:, 0] + lift + 16.0) / np.maximum(
         lab[:, 0] + 16.0, 1e-6

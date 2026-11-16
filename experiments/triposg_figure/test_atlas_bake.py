@@ -692,10 +692,20 @@ class TestEvenSkin:
         points = np.column_stack([grid_x.ravel(), grid_y.ravel(), np.zeros(1600)])
         colours = np.tile([225.0, 170.0, 150.0], (1600, 1))
         shadow = points[:, 1] < 0.3
-        colours[shadow] *= 0.5
+        colours[shadow] *= 0.7
         out = bake._even_skin(points, np.full(1600, 12), colours, 0.0, 1.0)
-        assert bake._lab(out[shadow])[:, 0].mean() > bake._lab(colours[shadow])[:, 0].mean() + 10.0
+        assert bake._lab(out[shadow])[:, 0].mean() > bake._lab(colours[shadow])[:, 0].mean() + 5.0
         assert np.abs(out[~shadow] - colours[~shadow]).max() < 1.0
+
+    def test_a_black_beard_in_the_band_is_not_a_shadow_and_is_left_alone(self):
+        axis = np.linspace(0.0, 1.0, 40)
+        grid_x, grid_y = np.meshgrid(axis, axis)
+        points = np.column_stack([grid_x.ravel(), grid_y.ravel(), np.zeros(1600)])
+        colours = np.tile([225.0, 170.0, 150.0], (1600, 1))
+        beard = points[:, 1] < 0.3
+        colours[beard] = [70.0, 35.0, 25.0]  # dark brown: its hue is the skin's, its lightness a shadow could not reach
+        out = bake._even_skin(points, np.full(1600, 12), colours, 0.0, 1.0)
+        assert np.abs(out[beard] - colours[beard]).max() < 1.0
 
     def test_texels_outside_the_band_or_not_skin_are_left_alone(self):
         axis = np.linspace(0.0, 1.0, 40)
