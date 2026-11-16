@@ -156,6 +156,8 @@ The volume profile takes the 90th percentile of the distances in each direction 
 
 Forge now has a grafted head. Its torso is bare skin that the segmenter labels as the face, so the head region was the whole body (radius 1.27 against a figure 1.9 tall), the registration failed (0.0447 of height) and the neck plane was placed at the belly. `labels.head_vertices` restricts the face label to the top of the figure where it spans more than 0.3 of the height; no other figure's head region changes. Forge's face-oval fidelity is 8.45 / 0.916. Its `skin_on_garment` is 4.7 per cent against under 3 per cent for the others: the pants carry speckle along the side seams where the side photograph and the front blend, which the check counts as skin-coloured; `skin_on_garment` ignores scattered single faces (`LOCAL_SHARE`).
 
+Tried and not kept: a neighbourhood vote on the side-view palette gate (nine nearest texels decide each texel) left the forge's flank speckle as it was, so the speckle does not come from that gate; it lies along the seam where the front and back photographs both see the surface at a grazing angle.
+
 What it does not change: the generated face is shallow front to back, so the cheek between the nose and the ear is narrower than the photograph's and the scarf's edge sits close to the face in profile.
 
 ## First bake (2026-11-15)
