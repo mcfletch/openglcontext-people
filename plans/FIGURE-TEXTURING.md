@@ -148,6 +148,8 @@ Rig checks after the rebuild (2026-11-16): all 18 figures pass `check.json`. Thr
 
 The redhead's jacket carries a one-pixel horizontal line at the neck plane. The bridge strip there is 3.6 mm of surface high at the median and 10 per cent of its faces have no texel area in the atlas. Filling the strip's texels from the reliable ones on either side (a seam fill, weight below 0.15 counted unreliable) left the line as it was, so it was not kept; the line is the strip's own sampling and the next step is in the sheet layout (a minimum chart size for strip faces).
 
+The redhead's ear, measured in the turned views (2026-11-16): the aligned head picture's ear and the mesh's ear coincide to a pixel or two in both cameras, and the generated head's ear is a cup of about twenty triangles. Raising the head budget from 4000 to 12000 triangles left the ear as it was and lowered the face-oval fidelity (2.73 / 0.954 to 2.84 / 0.925), so the budget stays at 4000. The mean Lab distance of the model against the aligned picture over the covered, masked pixels of the turned views is 23 to 27 against 2.7 over the face oval of the restored view; the error is in the hair, ear and neck, where the picture shows surfaces (a bare neck, the hair behind the ear) the grafted mesh holds differently. The ear's texture is a patchwork of the restored picture, the turned pictures and the side photograph (sources.png), which the next step should blend across their borders.
+
 What it does not change: the generated face is shallow front to back, so the cheek between the nose and the ear is narrower than the photograph's and the scarf's edge sits close to the face in profile.
 
 ## First bake (2026-11-15)
