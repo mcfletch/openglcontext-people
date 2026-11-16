@@ -146,6 +146,8 @@ FACE_CORE, the share of the head region's radius within which every label counts
 
 Rig checks after the rebuild (2026-11-16): all 18 figures pass `check.json`. Three checks were judging the wrong thing and were corrected: `bone_offset` took the hand's skin beyond a wrist as the forearm's (northman), `skin_on_garment` read a cream apron as skin on a garment (baker) and a beard labelled upper-clothes as one (farmer, guard). The bake and the check now share the face-core rule (`labels.face_core`).
 
+The redhead's jacket carries a one-pixel horizontal line at the neck plane. The bridge strip there is 3.6 mm of surface high at the median and 10 per cent of its faces have no texel area in the atlas. Filling the strip's texels from the reliable ones on either side (a seam fill, weight below 0.15 counted unreliable) left the line as it was, so it was not kept; the line is the strip's own sampling and the next step is in the sheet layout (a minimum chart size for strip faces).
+
 What it does not change: the generated face is shallow front to back, so the cheek between the nose and the ear is narrower than the photograph's and the scarf's edge sits close to the face in profile.
 
 ## First bake (2026-11-15)
