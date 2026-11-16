@@ -31,6 +31,9 @@ sys.path.insert(0, str(HERE.parent / 'clothes_reduce'))
 import glview  # noqa: E402 the path above is needed first
 
 CORPUS = HERE.parent / 'clothes_reduce' / 'corpus'
+SILHOUETTE_MARGIN = (
+    0.01  # units: how far past the side silhouette a body surface point may lie and still be used
+)
 REGISTRATION_LIMIT = 0.01  # the head's mean distance to the body, as a share of the figure's height
 
 
@@ -93,28 +96,50 @@ def render_head(
     )  # fmt: skip
 
 
-def rear_of_head(
-    work: Path, positions: np.ndarray, faces: np.ndarray, centre: np.ndarray, radius: float
-) -> np.ndarray:
-    """The points of the back of the head the side photograph's silhouette gives, (N, 3); none where the figure has no side mask.
-
-    The body model's head falls short of the silhouette behind it by a few centimetres where the hair or a headscarf is deep.
-    """
+def side_view(
+    work: Path, positions: np.ndarray, faces: np.ndarray
+) -> tuple[np.ndarray, labels.FrontCamera] | None:
+    """The side photograph's mask and the camera that lays the side-turned mesh over it; None where the figure has no side mask."""
     path = work / 'mask_side.png'
     if not path.exists():
-        return np.zeros((0, 3))
+        return None
     mask = np.asarray(Image.open(path)) > 0
     turned = positions @ atlas_bake.ROTATIONS['side'].T
-    camera = labels.fit_front_camera(turned, faces, mask, glview.Viewer(mask.shape[0]))
-    return conform.rear_outline(
-        mask,
-        camera.scale,
-        camera.cx,
-        camera.cy,
-        centre[1] - 0.5 * radius,
-        centre[1] + 1.3 * radius,
-        float(centre[0]),
-    )
+    return mask, labels.fit_front_camera(turned, faces, mask, glview.Viewer(mask.shape[0]))
+
+
+def head_volume(
+    work: Path,
+    surface: np.ndarray,
+    positions: np.ndarray,
+    faces: np.ndarray,
+    centre: np.ndarray,
+    radius: float,
+) -> conform.Volume:
+    """The ``Volume`` of the body's head, from its ``surface`` points.
+
+    The body model's head can reach past the person's side silhouette (a braid made a lump) or fall short of it (a deep headscarf).  Where the figure has a side mask the surface points outside
+    it are left out, and the back of the silhouette is added as points.
+    """
+    seen = side_view(work, positions, faces)
+    if seen is not None:
+        mask, camera = seen
+        surface = surface[
+            conform.within_side_mask(
+                surface, mask, camera.scale, camera.cx, camera.cy, margin=SILHOUETTE_MARGIN
+            )
+        ]
+        rear = conform.rear_outline(
+            mask,
+            camera.scale,
+            camera.cx,
+            camera.cy,
+            centre[1] - 0.5 * radius,
+            centre[1] + 1.3 * radius,
+            float(centre[0]),
+        )
+        surface = np.vstack([surface, rear])
+    return conform.Volume.build(surface, centre, radius)
 
 
 def graft_figure(name: str, url: str, budget: int, regenerate: bool) -> dict | None:
@@ -146,14 +171,12 @@ def graft_figure(name: str, url: str, budget: int, regenerate: bool) -> dict | N
         return None
     centre, radius = region
     scale, rotation, shift, error = head_graft.register(head, body, centre, radius)
-    surface = np.asarray(trimesh.sample.sample_surface(body, 400000, seed=3)[0])
-    conform.Volume.build(
-        np.vstack([surface, rear_of_head(work, positions, faces, centre, radius)]), centre, radius
-    ).save(work / conform.VOLUME)
     height = float(np.ptp(positions[:, 1]))
     if error > REGISTRATION_LIMIT * height:
         print(name, f'head does not fit the body: {error:.4f}')
         return None
+    surface = np.asarray(trimesh.sample.sample_surface(body, 400000, seed=3)[0])
+    head_volume(work, surface, positions, faces, centre, radius).save(work / conform.VOLUME)
     moved = conform.apply_all(
         work, scale * np.asarray(head.vertices, float) @ rotation.T + shift
     )  # toward the picture, where fields have been made

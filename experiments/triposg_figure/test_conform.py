@@ -212,3 +212,23 @@ class TestRearOutline:
         )
         point = TestVolume.CENTRE + [0.0, 0.0, -0.42]
         assert extended.apply(point[None])[0][2] < plain.apply(point[None])[0][2] - 0.03
+
+
+class TestWithinSideMask:
+    def mask(self):
+        mask = np.zeros((100, 100), bool)
+        mask[20:80, 40:70] = True
+        return mask
+
+    def test_points_inside_the_silhouette_are_kept_and_those_beyond_it_are_not(self):
+        # scale 100, picture middle at (z 0, y 0): column c is z = (c + 0.5 - 50) / 100, row r is y = (50 - r - 0.5) / 100
+        points = np.array(
+            [[0.0, 0.0, 0.0], [0.0, 0.0, -0.3], [0.0, 0.0, 0.3], [0.0, 0.45, 0.0], [0.0, -0.45, 0.0]]
+        )
+        inside = conform.within_side_mask(points, self.mask(), 100.0, 0.0, 0.0)
+        assert inside.tolist() == [True, False, False, False, False]
+
+    def test_a_margin_admits_points_just_past_the_edge(self):
+        point = np.array([[0.0, 0.0, -0.105]])
+        assert not conform.within_side_mask(point, self.mask(), 100.0, 0.0, 0.0)[0]
+        assert conform.within_side_mask(point, self.mask(), 100.0, 0.0, 0.0, margin=0.02)[0]

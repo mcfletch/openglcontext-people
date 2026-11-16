@@ -13,7 +13,16 @@ from pathlib import Path
 import numpy as np
 from face_cameras import project, warp_field
 
-__all__ = ['Conform', 'Volume', 'apply_all', 'load_all', 'next_path', 'project', 'rear_outline']
+__all__ = [
+    'Conform',
+    'Volume',
+    'apply_all',
+    'load_all',
+    'next_path',
+    'project',
+    'rear_outline',
+    'within_side_mask',
+]
 
 PICTURE = 1024  # the side, in pixels, of the picture the pairs are in
 LATTICE = 64  # the spline's lattice, points to a side
@@ -263,6 +272,26 @@ def rear_outline(
     rows, heights = rows[(heights > low) & (heights < high)], heights[(heights > low) & (heights < high)]
     columns = np.argmax(mask[rows], axis=1)
     return np.column_stack([np.full(len(rows), x), heights, cx + (columns + 0.5 - size / 2.0) / scale])
+
+
+def within_side_mask(
+    points: np.ndarray, mask: np.ndarray, scale: float, cx: float, cy: float, margin: float = 0.0
+) -> np.ndarray:
+    """A boolean per point of (N, 3) ``points``: whether its height and depth lie inside the side silhouette ``mask``, to within ``margin`` units.
+
+    ``mask``, ``scale``, ``cx`` and ``cy`` are as for ``rear_outline``.  A row of the picture admits the depths from its first to its last covered column; a point at a height with
+    no covered row is outside.
+    """
+    size = mask.shape[0]
+    rows = np.floor(size / 2.0 - (points[:, 1] - cy) * scale).astype(int)
+    seen = (rows >= 0) & (rows < size)
+    rows = np.clip(rows, 0, size - 1)
+    covered = mask.any(axis=1)[rows] & seen
+    first = np.argmax(mask[rows], axis=1)
+    last = size - 1 - np.argmax(mask[rows][:, ::-1], axis=1)
+    depth = (points[:, 2] - cx) * scale + size / 2.0 - 0.5
+    slack = margin * scale
+    return covered & (depth >= first - slack) & (depth <= last + slack)
 
 
 def _smooth(x: np.ndarray) -> np.ndarray:
