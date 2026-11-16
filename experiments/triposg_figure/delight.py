@@ -20,6 +20,8 @@ LEFT_BROW = [276, 283, 282, 295, 285, 300, 293, 334, 296, 336]
 RIGHT_BROW = [46, 53, 52, 65, 55, 70, 63, 105, 66, 107]
 LIPS = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185]
 KEEP_DARK = (LEFT_EYE, RIGHT_EYE, LEFT_BROW, RIGHT_BROW, LIPS)
+SKIN_CHROMA = 14.0  # CIE Lab a-b distance from the skin's median chroma beyond which a pixel inside the outline is not skin
+SKIN_DARK = 40.0  # CIE lightness below the skin's median beyond which a pixel inside the outline is not skin
 
 
 def _polygon(landmarks: np.ndarray, indices: list[int], shape: tuple[int, int]) -> np.ndarray:
@@ -63,6 +65,11 @@ def delight_skin(
     if skin.sum() < 100:
         return picture
     lab = _lab(picture.astype(np.float64).reshape(-1, 3)).reshape(picture.shape)
+    typical = np.median(lab[skin], axis=0)
+    chroma = np.hypot(lab[..., 1] - typical[1], lab[..., 2] - typical[2])
+    skin &= (chroma < SKIN_CHROMA) & (lab[..., 0] > typical[0] - SKIN_DARK)  # a fringe or a lock of hair inside the outline is not skin and is not lifted
+    if skin.sum() < 100:
+        return picture
     lightness = np.where(skin, lab[..., 0], np.median(lab[..., 0][skin]))  # eyes, brows and lips are not skin and take no part
     window = max(3, int(feature * max(picture.shape[:2])))
     tone = gaussian_filter(grey_closing(lightness, size=(window, window)), window / 4.0)

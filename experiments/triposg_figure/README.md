@@ -164,7 +164,7 @@ places the head, `face_cameras.py` applies them to the head's outline, and `appl
 again, the landmarks are found on the new render (`face_landmarks.py`) and the cameras are fitted again. One field is made per figure: landmarks found on a grey render
 move by a few pixels from run to run, and a second field made from them overshoots (mouth corners from 1.01 to 1.06 of the picture's).
 
-`delight.py` takes the shadows off the skin of each head picture before the warp: the skin is the landmarks' face outline less the eyes, brows and lips, its tone
+`delight.py` takes the shadows off the skin of each head picture before the warp: the skin is the landmarks' face outline less the eyes, brows and lips and less the pixels inside it whose chroma lies more than 14 from the skin's median or whose lightness is more than 40 below it (a fringe of hair, a lock across the forehead, and the freckles, which stay as the picture has them), its tone
 is the skin's lightness with dark features narrower than 9 per cent of the picture filled in by a grey closing, and a skin pixel below that tone is
 lifted by 60 per cent of the shortfall, at most 14 of CIE lightness, feathered at the outline. Under-eye shadow, dimples and the chin's shadow go;
 the broad turn of a cheek into shade stays.

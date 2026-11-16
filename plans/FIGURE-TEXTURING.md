@@ -166,6 +166,8 @@ A voxel opening of the high-resolution head (4 mm voxels, two iterations, vertic
 
 The scholar's dome (2026-11-16): his head masks are clean (the picture's mask follows the hair and bun exactly), so the lavender, pink and pale patches over the crown are not background bleeding. The picture's white hair is strands with dark lines between them; the baked dome is a smooth pale gradient carrying pastel tints, painted at a grazing angle by the restored picture and from the turned pictures, whose tone is matched only on skin. The archer's aligned picture carries a translucent rectangular ghost over the forehead and a jaw outline pulled outward by the silhouette pairs, which the baked fringe reproduces as a dark smear. Both are in the alignment and the head pictures; neither is changed yet.
 
+Delighting took hair and freckles for shadows: every pixel inside the landmarks' face outline was lifted toward the skin tone when it was darker, so a fringe across the forehead was washed out toward skin and the boy's freckles were lifted away. The skin is now only the pixels inside the outline whose colour is skin's (`SKIN_CHROMA`, `SKIN_DARK`). Re-aligned and re-baked on all 18 figures: face-oval fidelity moved by under 0.5 colour difference everywhere (the scholar 5.41 to 5.87, the guard 3.98 to 4.22) and edge agreement rose on the fighter (0.874 to 0.897), the forge (0.918 to 0.927) and the smith (0.906 to 0.924); the boy's freckles stay.
+
 What it does not change: the generated face is shallow front to back, so the cheek between the nose and the ear is narrower than the photograph's and the scarf's edge sits close to the face in profile.
 
 ## First bake (2026-11-15)

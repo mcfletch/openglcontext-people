@@ -45,6 +45,14 @@ class TestDelight:
         assert lifted > 30
         assert out[225, 200].astype(int).sum() <= skin_picture()[225, 200].astype(int).sum()
 
+    def test_hair_across_the_forehead_inside_the_outline_is_not_lifted_toward_skin(self):
+        picture = skin_picture()
+        picture[90:110, 130:270] = (25, 22, 20)  # a fringe of black hair
+        picture[130:150, 170:230] = (200, 170, 90)  # and a lock of blond, inside the outline
+        out = delight.delight_skin(picture, landmarks())
+        assert np.abs(out[100, 200].astype(int) - picture[100, 200]).max() <= 2
+        assert np.abs(out[140, 200].astype(int) - picture[140, 200]).max() <= 2
+
     def test_the_lift_is_capped_so_a_very_dark_patch_is_not_made_light(self):
         picture = skin_picture()
         picture[210:240, 170:230] = (30, 20, 20)
