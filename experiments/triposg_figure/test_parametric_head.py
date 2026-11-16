@@ -8,6 +8,7 @@ import numpy as np
 import parametric_head
 import pytest
 import trimesh
+from scipy.spatial import cKDTree
 
 
 def rotation_about(axis: str, angle: float) -> np.ndarray:
@@ -138,3 +139,71 @@ class TestBaseHead:
             pytest.skip('the MakeHuman data is not installed')
         assert np.array_equal(female.triangles, male.triangles)
         assert not np.allclose(female.positions, male.positions)
+
+
+class TestHeadPainter:
+    def painter(self):
+        """A painter over a flat head of two sheets: one facing a single red picture, one behind it that no picture sees."""
+        size = parametric_head.PICTURE
+        front = np.stack(np.meshgrid(np.linspace(-0.1, 0.1, 30), np.linspace(0.6, 0.8, 30)), -1).reshape(-1, 2)
+        sheet = np.column_stack([front, np.zeros(len(front))])
+        behind = sheet + [0.0, 0.0, -0.3]
+        painter = object.__new__(parametric_head.HeadPainter)
+        painter.plane, painter.fade = 0.5, 0.04
+        painter.surface = cKDTree(np.vstack([sheet, behind]))
+        picture = np.full((size, size, 3), (200, 20, 20), np.uint8)
+        seen = np.ones((size, size), bool)
+        painter.views = [(np.eye(3), 1000.0, np.array([0.0, 0.7]), picture, seen, np.zeros((size, size)))]
+        return painter, sheet, behind
+
+    def test_a_texel_a_picture_sees_takes_its_colour(self):
+        painter, sheet, _ = self.painter()
+        colour, weight = painter(sheet, np.tile([0.0, 0.0, 1.0], (len(sheet), 1)))
+        assert np.allclose(colour, (200, 20, 20), atol=1)
+        assert (weight > 0.99).all()
+
+    def test_a_texel_no_picture_sees_takes_the_colour_of_those_round_it(self):
+        painter, sheet, behind = self.painter()
+        points = np.vstack([sheet, behind])
+        normals = np.vstack([np.tile([0.0, 0.0, 1.0], (len(sheet), 1)), np.tile([0.0, 0.0, -1.0], (len(behind), 1))])
+        colour, weight = painter(points, normals)
+        assert np.allclose(colour[len(sheet) :], (200, 20, 20), atol=1)
+        assert (weight[len(sheet) :] > 0.99).all()
+
+    def test_a_texel_off_the_head_or_below_the_neck_plane_gets_no_weight(self):
+        painter, sheet, _ = self.painter()
+        far = sheet + [0.0, 0.0, 0.05]
+        assert (painter(far, np.tile([0.0, 0.0, 1.0], (len(far), 1)))[1] == 0).all()
+        low = sheet - [0.0, 0.5, 0.0]
+        painter.surface = cKDTree(low)
+        assert (painter(low, np.tile([0.0, 0.0, 1.0], (len(low), 1)))[1] == 0).all()
+
+
+class TestObliqueTexels:
+    def test_a_picture_paints_a_texel_at_forty_degrees_and_not_at_seventy_five(self):
+        painter, sheet, _ = TestHeadPainter().painter()
+        near = np.tile([0.0, np.sin(np.radians(40)), np.cos(np.radians(40))], (len(sheet), 1))
+        oblique = np.tile([0.0, np.sin(np.radians(75)), np.cos(np.radians(75))], (len(sheet), 1))
+        colour, weight = painter(sheet, near)
+        assert (weight > 0.9).all() and np.allclose(colour, (200, 20, 20), atol=1)
+        assert (painter(sheet, oblique)[1] == 0).all()  # nothing is seen, so nothing is filled from
+
+
+class TestFillByLabel:
+    def test_a_texel_no_picture_sees_takes_the_colour_of_its_own_label(self):
+        painter, sheet, behind = TestHeadPainter().painter()
+        points = np.vstack([sheet, behind])
+        normals = np.vstack([np.tile([0.0, 0.0, 1.0], (len(sheet), 1)), np.tile([0.0, 0.0, -1.0], (len(behind), 1))])
+        # the front sheet is half label 2 (red) and half label 11; give the label-11 half a green picture by painting it through a second view
+        groups = np.concatenate([np.where(sheet[:, 0] < 0, 2, 11), np.full(len(behind), 2)])
+        size = parametric_head.PICTURE
+        green = np.full((size, size, 3), (20, 200, 20), np.uint8)
+        left_half = np.zeros((size, size), bool)
+        left_half[:, : size // 2] = True  # the columns of x < 0: x grows with the column
+        red_view = painter.views[0]
+        painter.views = [
+            (red_view[0], red_view[1], red_view[2], red_view[3], red_view[4] & left_half, red_view[5]),
+            (red_view[0], red_view[1], red_view[2], green, red_view[4] & ~left_half, red_view[5]),
+        ]
+        colour, _ = painter(points, normals, groups)
+        assert np.allclose(colour[len(sheet) :], (200, 20, 20), atol=1)

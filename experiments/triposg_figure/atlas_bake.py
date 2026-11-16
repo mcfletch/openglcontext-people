@@ -537,7 +537,7 @@ def bake(
     mirrors: dict[str, float] | None = None,
     delight: bool = False,
     skin_pixels: dict[str, np.ndarray] | None = None,
-    painter: Callable[[np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]] | None = None,
+    painter: Callable[..., tuple[np.ndarray, np.ndarray]] | None = None,
 ) -> np.ndarray:
     """The atlas picture, (size, size, 3) uint8, of the mesh painted from the ``photos`` of its ``cameras`` ('front', 'back' and 'side').
 
@@ -554,7 +554,7 @@ def bake(
     With ``aligned`` a turned picture's weight also falls where its colour is far from the restored picture's.  ``neck``, a height and a fade length below it, makes the head region
     everything above the height except what is labelled as clothes beyond ``FACE_CORE`` of the head's radius from its centre (a grafted head ends at its neck; a collar is not the head) and fades it out over the fade.  The texels of the head region that no view sees are
     filled from the painted ones of the whole region, not those of their own label.
-    ``painter``, if given, is called with the points and unit normals of the texels and answers colours and weights from 0 to 1, and a texel takes
+    ``painter``, if given, is called with the points, unit normals and labels of the texels and answers colours and weights from 0 to 1, and a texel takes
     ``weight`` of the colour and the rest of the baked one: ``parametric_head.HeadPainter``'s colours of a head fitted to the figure's face.
     ``stats``, if given, receives the number of texels each stage painted (``primary``, ``side``, ``filled``); ``sources``, a (size, size) uint8
     array, receives 0 outside the charts and 1, 2 or 3 for a texel the front or back, the side view or the fill gave its colour.
@@ -743,7 +743,7 @@ def bake(
     if delight:
         colours = delight_surface(points, groups, colours)
     if painter is not None:
-        painted_colour, painted_weight = painter(points, normals)
+        painted_colour, painted_weight = painter(points, normals, groups)
         colours = colours * (1.0 - painted_weight[:, None]) + painted_colour * painted_weight[:, None]
         counted['painted'] = int((painted_weight > 0.5).sum())
     if neck is not None and head is not None:

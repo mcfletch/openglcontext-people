@@ -49,7 +49,9 @@ ANCHOR_DISTANCE = 0.04  # metres from the nearest landmark beyond which a vertex
 VISIBLE_DEPTH = 0.006  # metres: how far a texel's depth may differ from the picture's depth buffer where it is seen
 MASK_MARGIN = 8  # pixels the head pictures' masks are eroded by, so that a texel never reads the backdrop
 FACING_POWER = 3.0
+FACING_MIN = 0.5  # the cosine of the angle to the surface below which a picture does not paint: the base skull is smaller than the head in the picture, and a texel seen obliquely reads what lies beside it
 FULL_MASS = 0.1  # the picture weight at which a texel is painted wholly from the pictures
+FILL_NEIGHBOURS = 16  # the seen texels a texel no picture sees takes its colour from
 ON_HEAD = 0.003  # metres: how far a texel of the figure may lie from the head's surface and be the head's
 
 
@@ -282,7 +284,7 @@ def write_head(name: str) -> Path:
 class HeadPainter:
     """Colours of the fitted head's surface from the restored head pictures of a figure, for ``atlas_bake.bake``.
 
-    Calling it with the points and unit normals of texels (N, 3) answers (colours (N, 3), weights (N,)); the weight is 0 where a texel is not on the head or no picture sees it,
+    Calling it with the points and unit normals of texels (N, 3), and optionally the label of each, answers (colours (N, 3), weights (N,)); the weight is 0 where a texel is not on the head or no picture sees it,
     and rises to 1 as the pictures that see it add up to ``FULL_MASS`` of squarely facing weight.  ``plane`` and ``fade`` fade the weight out from ``plane`` to ``fade`` above it, where the head meets the body.
     """
 
@@ -317,7 +319,9 @@ class HeadPainter:
             depth, _, identity = viewer.render((0.0, 0.0, 1.0), (centre[0], centre[1], 0.0), PICTURE / (2.0 * scale))[:3]
             self.views.append((rotation, scale, centre, warped, inside & (identity >= 0), depth))
 
-    def __call__(self, points: np.ndarray, normals: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def __call__(
+        self, points: np.ndarray, normals: np.ndarray, groups: np.ndarray | None = None
+    ) -> tuple[np.ndarray, np.ndarray]:
         from scipy import ndimage
 
         total, mass = np.zeros((len(points), 3)), np.zeros(len(points))
@@ -328,7 +332,8 @@ class HeadPainter:
             inside = (column >= 0) & (column < PICTURE - 1) & (row >= 0) & (row < PICTURE - 1)
             c, r = np.clip(column.astype(int), 0, PICTURE - 1), np.clip(row.astype(int), 0, PICTURE - 1)
             visible = inside & seen[r, c] & (np.abs(depth[r, c] - turned[:, 2]) < VISIBLE_DEPTH)
-            weight = np.where(visible, np.clip(normals @ rotation[2], 0.0, 1.0) ** FACING_POWER, 0.0)
+            facing = normals @ rotation[2]
+            weight = np.where(visible & (facing >= FACING_MIN), np.clip(facing, 0.0, 1.0) ** FACING_POWER, 0.0)
             colour = np.stack(
                 [ndimage.map_coordinates(picture[..., k].astype(float), [row - 0.5, column - 0.5], order=1, mode='nearest') for k in range(3)],
                 axis=1,
@@ -336,12 +341,29 @@ class HeadPainter:
             total += colour * weight[:, None]
             mass += weight
         on_head = self.surface.query(points)[0] < ON_HEAD
-        weight = np.clip(mass / FULL_MASS, 0.0, 1.0) * on_head
-        weight *= np.clip((points[:, 1] - self.plane) / self.fade, 0.0, 1.0)
-        return total / np.maximum(mass, 1e-12)[:, None], weight
+        colour = total / np.maximum(mass, 1e-12)[:, None]
+        fade = np.clip((points[:, 1] - self.plane) / self.fade, 0.0, 1.0)
+        seen = on_head & (mass >= FULL_MASS)
+        weight = np.clip(mass / FULL_MASS, 0.0, 1.0) * on_head * fade
+        unseen = on_head & ~seen
+        if seen.sum() >= FILL_NEIGHBOURS and unseen.any():
+            # a texel no picture sees takes the distance-weighted average of the nearest seen ones of its own label (hair from hair, skin from skin), so the back of the head carries on what is round it
+            from scipy.spatial import cKDTree
+
+            kinds = np.zeros(len(points), int) if groups is None else np.asarray(groups)
+            for kind in np.unique(kinds[unseen]):
+                wanted = unseen & (kinds == kind)
+                source = seen & (kinds == kind)
+                if source.sum() < FILL_NEIGHBOURS:
+                    source = seen
+                distance, neighbour = cKDTree(points[source]).query(points[wanted], k=FILL_NEIGHBOURS)
+                share = 1.0 / (distance + 1e-4)
+                colour[wanted] = np.einsum('nk,nkc->nc', share, colour[source][neighbour]) / share.sum(1, keepdims=True)
+            weight[unseen] = np.maximum(weight[unseen], fade[unseen])
+        return colour, weight
 
 
-Painter = Callable[[np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]]
+Painter = Callable[..., tuple[np.ndarray, np.ndarray]]
 
 
 def has_painter(work: Path) -> bool:
