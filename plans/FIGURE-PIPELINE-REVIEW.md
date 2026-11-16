@@ -282,6 +282,7 @@ sent to you. Findings that bear on the decision below:
   (3.25 / 0.923 against 3.28 / 0.928). That is evidence that the triangle budget limits the face, and it
   contradicts my earlier note that the budget did nothing.
 - Redhead with the body at 25 000 triangles and the head at 10 000 (a scratch copy: `triposg_figure.py raw.glb figure.glb --faces 25000`, then `graft_head.py redhead --budget 10000`, labels, hair smoothing, bake; the rest of the pipeline as it was). In the engine the jacket and collar are clean where the 12 000 / 4 000 version is ragged, the neck and shoulders have a surface instead of shards, the cheek has no polygon patches and the ear is an ear. Face-oval fidelity 3.20 / 0.927 against 3.28 / 0.928. The two constants are the largest single improvement I have seen in this work, and they are not a fix on top of the base: the figure was starved of triangles.
+- Turned head pictures kept off the cheeks (a gate on face texels by depth behind the face's centre, 0.1 to 0.3 of the head region's radius) at 25 000 / 10 000: the boy's right cheek patch shrinks, the dancer's dark patch beside the mouth, the archer's smeared lower face and the smith's cheek patch do not change. The dancer's patch is therefore not from the turned pictures. Not kept.
 - The redhead rendered from the head pictures only (turned pictures disabled) has no
   straight-edged patches. The patches come from where the three pictures meet.
 - A plain decimation of the raw body to 12 000 triangles looks better than the pipeline's mesh
