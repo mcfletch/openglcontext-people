@@ -160,6 +160,8 @@ A neighbourhood vote on the palette gate alone (nine nearest texels) left the fo
 
 The dotted green and blue texels in the side sheets of the forge's trousers (the source map alternating side photograph and fill at texel scale) had two causes: a depth test with a fixed tolerance that fails on and off where a surface turned nearly edge on changes depth by more than the tolerance within a pixel, and per-texel palette and skin-exclusion tests at their limits. The tolerance now grows with the slope of the surface (`SLOPE_PIXELS` = 1.5 pixels) and both tests are decided by the majority of the 25 nearest texels. `skin_on_garment` fell on every figure that had it (boy 0.026 to 0.015, baker 0.014 to 0.006, farmer 0.024 to 0.013); the forge's is 4.5 per cent, from dusty light patches of tan trousers whose colour lies within 15 of pale skin, a limit of the colour test and not skin baked onto the trousers. Face-oval fidelity is unchanged on all 18 figures.
 
+The boy's crown flaps are in the generated head and not in the volume: the head grafted without the volume carries the same crumpled shards over the crown (thin wisps of hair that the 4000-triangle reduction turns into sheets), and a clamp that pulled head points more than 0.15 radii beyond the body's head surface back to it, at the rear and over the crown, left them as they were because the body model's own profile holds the same strands. Not kept. The remaining lever is a clean-up of thin protrusions in the high-resolution head before it is reduced.
+
 What it does not change: the generated face is shallow front to back, so the cheek between the nose and the ear is narrower than the photograph's and the scarf's edge sits close to the face in profile.
 
 ## First bake (2026-11-15)
