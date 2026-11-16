@@ -281,6 +281,7 @@ sent to you. Findings that bear on the decision below:
   smoothed cheek and forehead, a defined ear, and no flecks. Face-oval fidelity is unchanged
   (3.25 / 0.923 against 3.28 / 0.928). That is evidence that the triangle budget limits the face, and it
   contradicts my earlier note that the budget did nothing.
+- Redhead with the body at 25 000 triangles and the head at 10 000 (a scratch copy: `triposg_figure.py raw.glb figure.glb --faces 25000`, then `graft_head.py redhead --budget 10000`, labels, hair smoothing, bake; the rest of the pipeline as it was). In the engine the jacket and collar are clean where the 12 000 / 4 000 version is ragged, the neck and shoulders have a surface instead of shards, the cheek has no polygon patches and the ear is an ear. Face-oval fidelity 3.20 / 0.927 against 3.28 / 0.928. The two constants are the largest single improvement I have seen in this work, and they are not a fix on top of the base: the figure was starved of triangles.
 - The redhead rendered from the head pictures only (turned pictures disabled) has no
   straight-edged patches. The patches come from where the three pictures meet.
 - A plain decimation of the raw body to 12 000 triangles looks better than the pipeline's mesh
@@ -335,8 +336,8 @@ replacement for A or B; it is a condition for either.
 - Take the albedo to be lit once: delight the photographs for the clothes and limbs as well as
   the face (or take the engine's lighting down to the amount that is already in the photographs
   and say so in the viewer), so that shadows are counted once.
-- Return the body to 25 000 triangles and the head to 10 000 or more. The engine capture of the
-  redhead at 12 000 for the head shows a face worth having from the same pictures.
+- Return the body to 25 000 triangles and the head to 10 000 or more. The scratch rebuild of the redhead
+  at those budgets (section 5) shows how much of what looked like junk was the budget.
 
 My recommendation is A with C's discipline, and the head budget raised in the existing pipeline as a
 quick comparison so there is a measured before and after.
