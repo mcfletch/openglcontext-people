@@ -238,7 +238,7 @@ def rig_figure(
             bare['triangles'],
             bare['uv'],
             np.asarray(pictures['base_color']),
-            face_labels,
+            labels.face_core(bare['positions'], bare['triangles'], face_labels, atlas_bake.FACE_CORE),
             float(np.ptp(bare['positions'][:, 1])),
         )
         report['measures'].update(texture['measures'])

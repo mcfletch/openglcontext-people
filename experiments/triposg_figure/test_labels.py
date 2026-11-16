@@ -131,6 +131,24 @@ class TestUnifySkin:
         assert (labels.unify_skin(positions, faces, found) == found).all()
 
 
+class TestFaceCore:
+    def test_garment_labels_within_the_core_become_the_face_and_others_stay(self):
+        positions, faces, near = TestUnifySkin().scene()
+        found = np.full(len(faces), 4, np.uint8)  # clothes, on the near sphere and the far one
+        found[:near:2] = 11
+        found[1:100:2] = 2  # hair
+        out = labels.face_core(positions, faces, found, 0.7)
+        assert (out[:near:2] == 11).all()
+        assert (out[1:100:2] == 2).all()
+        assert (out[101:near:2] == 11).all()  # a beard the segmenter called a jacket
+        assert (out[near:] == 4).all()
+
+    def test_without_a_face_the_labels_are_unchanged(self):
+        positions, faces, _ = TestUnifySkin().scene()
+        found = np.full(len(faces), 4, np.uint8)
+        assert (labels.face_core(positions, faces, found, 0.7) == found).all()
+
+
 class TestRegionTable:
     def test_each_class_present_is_listed_with_its_area_and_share_largest_first(self):
         positions = np.array([[0, 0, 0], [2, 0, 0], [0, 2, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1]], float)

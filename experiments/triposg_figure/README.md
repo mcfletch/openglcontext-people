@@ -93,7 +93,7 @@ skin colour is the median of the arm and leg texels the front and back photograp
 
 `segformer_labels.py --view side` labels the side photograph too (`labels_side.png`), and `apply_bake.side_skin` passes what it calls skin (face, arms, legs, grown 4 pixels) to the bake: a
 garment texel takes nothing from those pixels, which is what removes the arm hanging at the figure's side from a torso that the mesh holds it away from. That works where colour cannot,
-since a cream apron is the colour of skin. `figure_check`'s `skin_on_garment` ignores a garment face that touches a skin face, as a label boundary a face out is not a ghost.
+since a cream apron is the colour of skin. `figure_check`'s `skin_on_garment` ignores a garment face that touches a skin face, as a label boundary a face out is not a ghost, and one whose surroundings within three reaches are a third or more skin-coloured, which is a garment of that colour (an apron); `rig_figure.py` first calls the garment-labelled faces within `atlas_bake.FACE_CORE` of the head's centre the face (`labels.face_core`). `bone_offset` judges a limb bone by its bare skin up to the bone's tail: the skin beyond a wrist or an ankle is the hand or foot a swap replaces.
 
 The generated full-body side photograph paints the head of a figure whose head has pictures of its own only where those see little (the side view's weight falls with the head pictures' weight), which is the profile, the back of the head and a headscarf's drape. Through the side camera the head's colour difference from that photograph fell from 28.7 to 24.3 (Lab) on the baker and from 23.8 to 20.8 on the redhead, and its edge correlation rose from 0.05 to 0.16 and from 0.11 to 0.12.
 

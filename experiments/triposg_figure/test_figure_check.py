@@ -152,6 +152,26 @@ class TestCheck:
         report = figure_check.check_figure(rig, heads, {**mesh, 'positions': shifted}, poses={})
         assert [f for f in report['flags'] if f['code'] == 'bone_offset' and f['severity'] == 'error']
 
+    def test_skin_beyond_a_limb_bones_tail_is_not_what_the_bone_is_judged_by(self, skeleton):
+        rig, heads = skeleton
+        index = {name: i for i, name in enumerate(rig.names)}
+        mesh = tubes(rig, heads, rings=12)
+        head, tail = heads[index['leftLowerLeg']], heads[index['leftFoot']]
+        axis = (tail - head) / np.linalg.norm(tail - head)
+        beyond = tail + 0.05 * axis + [0.0, 0.0, 0.2]  # the foot, which the hand or foot swap replaces, well to one side of the shin's line
+        extra = np.tile(beyond, (600, 1)) + np.random.default_rng(3).normal(0, 0.01, (600, 3))
+        joints = np.column_stack([np.full(600, index['leftLowerLeg']), np.zeros((600, 3), int)])
+        grown = {
+            **mesh,
+            'positions': np.vstack([mesh['positions'], extra]),
+            'joints': np.vstack([mesh['joints'], joints]),
+            'weights': np.vstack([mesh['weights'], np.tile([1.0, 0.0, 0.0, 0.0], (600, 1))]),
+        }
+        report = figure_check.check_figure(
+            rig, heads, grown, poses={}, skin=np.ones(len(grown['positions']), bool)
+        )
+        assert not [f for f in report['flags'] if f['code'] == 'bone_offset']
+
     def test_the_report_is_plain_data(self, skeleton):
         import json
 
@@ -219,6 +239,15 @@ class TestTexture:
         report = figure_check.check_texture(positions, triangles, uv, atlas, labels, 1.7)
         assert report['measures']['skin_on_garment'] > 0.03
         assert [flag for flag in report['flags'] if flag['code'] == 'skin_on_garment']
+
+    def test_a_wide_skin_coloured_region_of_a_garment_label_is_not_flagged(self):
+        positions, triangles, uv, labels = self.sheet()
+        labels = labels.copy()
+        labels[:20] = 14
+        atlas = self.atlas(np.s_[:3, :])
+        atlas[8:44, 8:44] = (200, 150, 120)  # an apron of the same label as the shirt, the colour of skin, wider than a hand
+        report = figure_check.check_texture(positions, triangles, uv, atlas, labels, 1.7)
+        assert report['measures']['skin_on_garment'] == 0.0
 
     def test_a_garment_face_touching_skin_is_not_flagged_for_being_skin_coloured(self):
         positions, triangles, uv, labels = self.sheet()

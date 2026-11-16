@@ -309,7 +309,7 @@ def rest_flags(
 ) -> None:
     """Checks of the figure as it stands at rest: its lean, soles, bones, symmetry and head (against the donor skeleton ``reference``'s).
 
-    ``skin`` (a boolean per vertex) marks the vertices of bare skin: a limb's bone is judged by those, since a skirt or a cloak hangs where it likes.
+    ``skin`` (a boolean per vertex) marks the vertices of bare skin: a limb's bone is judged by those that lie no farther along it than its tail, since a skirt or a cloak hangs where it likes and the skin beyond a wrist or an ankle is a hand or a foot, which a swap replaces.
     """
     index = {name: i for i, name in enumerate(rig.names)}
     height = float(np.ptp(positions[:, 1]))
@@ -338,10 +338,13 @@ def rest_flags(
         rows = dominant == index[name]
         if skin is not None and any(part in name for part in ('Arm', 'Leg')):
             rows = rows & skin
-        if rows.sum() < 30:
-            continue
         head, tail = heads[index[name]], heads[index[child]]
         along = tail - head
+        if skin is not None and any(part in name for part in ('Arm', 'Leg')):
+            reach = (positions - head) @ along / max(float(along @ along), 1e-12)
+            rows = rows & (reach <= 1.0)  # skin past the tail is the hand's or the foot's, which a swap replaces
+        if rows.sum() < 30:
+            continue
         t = np.clip((positions[rows] - head) @ along / max(float(along @ along), 1e-12), 0.0, 1.0)
         across = positions[rows] - (head + t[:, None] * along)
         shift = float(np.linalg.norm(across.mean(axis=0)))
@@ -496,6 +499,10 @@ GARMENT_FACES = (4, 5, 6, 7, 8, 16, 17)
 SKIN_FACES = (11, 12, 13, 14, 15)
 
 
+WIDE_REACH = 3.0  # how many reaches round a face its garment is read over, to tell a patch of skin colour from a garment that has it
+WIDE_SHARE = 0.3  # the share of skin-coloured faces over that reach at which they are the garment's own colour
+
+
 def check_texture(
     positions: np.ndarray,
     triangles: np.ndarray,
@@ -510,7 +517,7 @@ def check_texture(
     Each face takes the colour of the atlas at its centre.  Among the faces labelled as garments, ``patchiness`` is the share whose colour differs by more than 30
     (CIE Lab) from the median of the garment faces within ``reach`` (metres, scaled to the figure's ``height``), and ``skin_on_garment`` the share that is
     within 15 of the figure's skin colour (the median of the faces labelled face, arm or leg) where the garment's own median colour is more than 25 away, and the face touches no skin face (a label
-    boundary a face out is not a flank): skin baked where a garment should be, as a hidden flank filled from an arm.  Patterns (stripes, prints) show as patchiness, and
+    boundary a face out is not a flank, and where a third or more of the garment faces within three reaches are skin-coloured too, which is a garment of that colour): skin baked where a garment should be, as a hidden flank filled from an arm.  Patterns (stripes, prints) show as patchiness, and
     ``outliers`` ranks them against other figures.
     """
     from scipy.spatial import cKDTree
@@ -549,7 +556,12 @@ def check_texture(
     beside_skin = np.isin(welded[triangles[rows]], np.unique(welded[triangles[skin]])).any(
         axis=1
     )  # a label boundary a face out is not skin baked on a garment
-    skinny = float((like_skin & away & ~beside_skin).mean())
+    wide = tree.query_ball_point(centres[rows], WIDE_REACH * reach * height / 1.7)
+    share = np.array([like_skin[neighbours].mean() for neighbours in wide])
+    stray = (
+        share < WIDE_SHARE
+    )  # a skin-coloured apron is wide; a flank filled from an arm is a patch in a garment of another colour
+    skinny = float((like_skin & away & ~beside_skin & stray).mean())
     results.judge(
         'patchiness', patchy, f'{patchy:.1%} of garment faces differ in colour from their neighbours'
     )

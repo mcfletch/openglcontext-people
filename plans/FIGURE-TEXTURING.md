@@ -144,6 +144,8 @@ The baker's grafted head sat a half head-width forward of her torso in the side 
 
 FACE_CORE, the share of the head region's radius within which every label counts as the head, is 0.7 (it was 0.5). The guard's beard is labelled upper-clothes by the segmenter, and with the mouth and nose beyond 0.5 radii of the face-labelled centroid the head picture left them to the body photograph, which has the beard there: fidelity over the face oval was 11.8 / 0.62 (Lab distance / edge agreement) and is 4.1 / 0.88 at 0.7; the fighter went from 8.1 / 0.80 to 5.5 / 0.89. Across all 17 figures with a grafted head the face-oval fidelity after the volume and this change is 2.4 to 7.2 colour and 0.87 to 0.99 edges; forge's generated head does not register against its body (0.0447 of height) and keeps the body model's head.
 
+Rig checks after the rebuild (2026-11-16): all 18 figures pass `check.json`. Three checks were judging the wrong thing and were corrected: `bone_offset` took the hand's skin beyond a wrist as the forearm's (northman), `skin_on_garment` read a cream apron as skin on a garment (baker) and a beard labelled upper-clothes as one (farmer, guard). The bake and the check now share the face-core rule (`labels.face_core`).
+
 What it does not change: the generated face is shallow front to back, so the cheek between the nose and the ear is narrower than the photograph's and the scarf's edge sits close to the face in profile.
 
 ## First bake (2026-11-15)

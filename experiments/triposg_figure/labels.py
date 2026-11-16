@@ -18,6 +18,7 @@ __all__ = [
     'FACE',
     'FrontCamera',
     'SKIN_LABELS',
+    'face_core',
     'fit_front_camera',
     'head_region',
     'region_table',
@@ -203,6 +204,21 @@ def unify_skin(positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray
     inside = np.linalg.norm(positions[faces].mean(axis=1) - centre, axis=1) < radius
     out = face_labels.copy()
     out[inside & np.isin(face_labels, SKIN_LABELS)] = FACE
+    return out
+
+
+def face_core(positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray, fraction: float) -> np.ndarray:
+    """``face_labels`` with every garment label (``GARMENTS``) within ``fraction`` of the head region's radius of its centre made the face.
+
+    The segmenter calls a beard a jacket; a head picture paints such a face (``atlas_bake.FACE_CORE``), so a judgement of colour by label must call it the face too.
+    """
+    region = head_region(positions, faces, face_labels)
+    if region is None:
+        return face_labels
+    centre, radius = region
+    inside = np.linalg.norm(positions[faces].mean(axis=1) - centre, axis=1) < fraction * radius
+    out = face_labels.copy()
+    out[inside & np.isin(face_labels, GARMENTS)] = FACE
     return out
 
 
