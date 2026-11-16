@@ -14,7 +14,7 @@ import numpy as np
 import trimesh
 from scipy.spatial import cKDTree
 
-__all__ = ['boundary_loops', 'bridge', 'collar_faces', 'collar_zone', 'figure_path', 'graft', 'labels_path', 'quietest_plane', 'register', 'slice_open']
+__all__ = ['boundary_loops', 'bridge', 'collar_faces', 'collar_zone', 'figure_path', 'graft', 'labels_path', 'quietest_plane', 'register', 'slice_open', 'smooth_region']
 
 
 def figure_path(work: Path) -> Path:
@@ -211,6 +211,27 @@ def quietest_plane(positions: np.ndarray, faces: np.ndarray, heights: np.ndarray
         if best_count is None or count < best_count:
             best, best_count = float(height), count
     return best
+
+
+def smooth_region(
+    positions: np.ndarray, faces: np.ndarray, selected: np.ndarray, iterations: int = 8, shrink: float = 0.5, inflate: float = -0.53
+) -> np.ndarray:
+    """``positions`` with the ``selected`` vertices (a boolean per vertex) smoothed by Taubin's filter: ``iterations`` of a step toward the mean of the neighbours by ``shrink`` and one away by ``inflate``, the others held.
+
+    Strands of hair that a generator models as sheets and shards crumple the surface; the filter takes the roughness out and gives back the volume it takes in.
+    """
+    out = np.asarray(positions, float).copy()
+    edges = np.vstack([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+    edges = np.vstack([edges, edges[:, ::-1]])
+    count = np.bincount(edges[:, 0], minlength=len(out)).astype(float)
+    for _ in range(iterations):
+        for factor in (shrink, inflate):
+            total = np.zeros_like(out)
+            np.add.at(total, edges[:, 0], out[edges[:, 1]])
+            mean = total / np.maximum(count, 1.0)[:, None]
+            step = np.where(selected[:, None] & (count[:, None] > 0), factor * (mean - out), 0.0)
+            out = out + step
+    return out
 
 
 def collar_faces(

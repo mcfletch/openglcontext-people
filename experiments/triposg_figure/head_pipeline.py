@@ -28,7 +28,7 @@ def keep_edge_pass(before: dict | None, after: dict | None, tolerance: float = T
 
 
 def steps(edges: bool) -> list[tuple[str, list[str]]]:
-    """The scripts of one round, in order, each with its arguments: the corrected head is grafted, its landmarks and cameras found again, then labelled and baked."""
+    """The scripts of one round, in order, each with its arguments: the corrected head is grafted, its landmarks and cameras found again, then labelled, its hair smoothed and baked."""
     return [
         ('face_cameras', []),
         ('conform_head', ['--edges'] if edges else []),
@@ -36,6 +36,7 @@ def steps(edges: bool) -> list[tuple[str, list[str]]]:
         ('face_landmarks', []),
         ('face_cameras', []),
         ('apply_labels', []),
+        ('smooth_head', []),
         ('apply_bake', []),
     ]
 

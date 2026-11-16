@@ -31,7 +31,7 @@ class TestSteps:
             < names.index('face_landmarks')
             < last_cameras
         )
-        assert last_cameras < names.index('apply_labels') < names.index('apply_bake')
+        assert last_cameras < names.index('apply_labels') < names.index('smooth_head') < names.index('apply_bake')
 
     def test_the_landmark_pass_does_not_use_edge_fields(self):
         assert ('conform_head', ['--edges']) not in [(n, a) for n, a, *_ in head_pipeline.steps(edges=False)]

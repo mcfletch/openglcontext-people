@@ -172,3 +172,31 @@ class TestPaths:
         assert head_graft.figure_path(tmp_path).name == 'figure_head.glb'
         assert head_graft.labels_path(tmp_path).name == 'face_labels_head.npy'
 
+
+
+class TestSmoothRegion:
+    def noisy_ball(self):
+        ball = trimesh.creation.icosphere(subdivisions=3, radius=1.0)
+        positions = np.asarray(ball.vertices).copy()
+        rng = np.random.default_rng(4)
+        positions *= (1.0 + rng.normal(0, 0.05, len(positions)))[:, None]
+        return positions, np.asarray(ball.faces)
+
+    def roughness(self, positions, faces):
+        radius = np.linalg.norm(positions, axis=1)
+        return float(np.std(radius))
+
+    def test_the_selected_vertices_lose_their_noise_without_shrinking(self):
+        positions, faces = self.noisy_ball()
+        selected = positions[:, 1] > 0.0
+        smooth = head_graft.smooth_region(positions, faces, selected, iterations=8)
+        before = np.linalg.norm(positions[selected], axis=1)
+        after = np.linalg.norm(smooth[selected], axis=1)
+        assert after.std() < 0.5 * before.std()
+        assert after.mean() == pytest.approx(before.mean(), abs=0.03)
+
+    def test_the_vertices_not_selected_do_not_move(self):
+        positions, faces = self.noisy_ball()
+        selected = positions[:, 1] > 0.0
+        smooth = head_graft.smooth_region(positions, faces, selected, iterations=8)
+        assert np.array_equal(smooth[~selected], positions[~selected])
