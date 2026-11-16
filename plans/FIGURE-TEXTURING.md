@@ -164,6 +164,8 @@ The boy's crown flaps are in the generated head and not in the volume: the head 
 
 A voxel opening of the high-resolution head (4 mm voxels, two iterations, vertices more than two voxels outside the opened solid snapped to it) moved 40 thousand vertices of the boy's head, flattened his face's features into large facets and left the crown's shards in place, since they are thicker than the opening removes. Not kept. A clean-up of the crown needs to leave the face alone and to separate a shard from the hair beneath it, which a volume does not.
 
+The scholar's dome (2026-11-16): his head masks are clean (the picture's mask follows the hair and bun exactly), so the lavender, pink and pale patches over the crown are not background bleeding. The picture's white hair is strands with dark lines between them; the baked dome is a smooth pale gradient carrying pastel tints, painted at a grazing angle by the restored picture and from the turned pictures, whose tone is matched only on skin. The archer's aligned picture carries a translucent rectangular ghost over the forehead and a jaw outline pulled outward by the silhouette pairs, which the baked fringe reproduces as a dark smear. Both are in the alignment and the head pictures; neither is changed yet.
+
 What it does not change: the generated face is shallow front to back, so the cheek between the nose and the ear is narrower than the photograph's and the scarf's edge sits close to the face in profile.
 
 ## First bake (2026-11-15)
