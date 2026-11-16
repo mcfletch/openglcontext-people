@@ -391,6 +391,11 @@ and after for the redhead are in the report):
   are dark where the pictures show them in shadow; the fur and jacket edges at the shoulders are the body
   shell's own and unchanged.
 
+All 18 rigged figures pass `figure_check` (no errors; the northman's `skin_on_garment` flag no longer occurs). The neck is cut from the
+chin landmark, 0.25 to 0.45 head heights below it: the labels' chin runs down the neck where the skin is labelled face, which put the cut under the
+shoulder joints on the ranger and dancer, and `rig_figure.py` binds everything above the cut rigidly to the head bone (stretch errors).
+Texels no picture sees are filled by diffusion from the seen ones.
+
 Faults found on the way: the painter's 3 mm distance to the head's surface excluded texels that hair smoothing
 had moved by a few millimetres, so patches of the old baked colour remained (now 8 mm); a picture
 painted a skull from 75 degrees where the picture's head is larger than the skull, reading its neighbours
