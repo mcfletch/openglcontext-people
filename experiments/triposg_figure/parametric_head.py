@@ -174,6 +174,15 @@ def table_points(head: HeadMesh) -> tuple[np.ndarray, np.ndarray]:
     return index, np.einsum('nk,nkc->nc', rows[:, 1:], corners)
 
 
+CHIN = 152  # MediaPipe's landmark at the bottom of the chin
+
+
+def chin_height(positions: np.ndarray, triangles: np.ndarray) -> float:
+    """The height of the chin landmark on a fitted head whose vertices are ``positions`` and triangles ``triangles``."""
+    index, points = table_points(HeadMesh(positions, triangles, np.zeros((len(positions), 2)), 0))
+    return float(points[list(index).index(CHIN), 1])
+
+
 def photo_landmarks(work: Path) -> tuple[np.ndarray, np.ndarray]:
     """(points, valid): the 468 landmarks of the photograph's face in the body's frame, (468, 3), and which of them fall on the body.
 

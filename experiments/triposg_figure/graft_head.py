@@ -21,6 +21,7 @@ import conform
 import head_graft
 import labels
 import numpy as np
+import parametric_head
 import run_corpus
 import trimesh
 import triposg_figure
@@ -44,14 +45,16 @@ def neck_height(
     radius: float,
     floor: float = -np.inf,
     reach: tuple[float, float] = (0.05, 1.0),
+    chin: float | None = None,
 ) -> float:
-    """The height of the cut: of twenty heights between ``reach[0]`` and ``reach[1]`` of a head's radius below the chin, the one whose plane crosses the body in the fewest loops.
+    """The height of the cut: of twenty heights between ``reach[0]`` and ``reach[1]`` times ``radius`` below the chin, the one whose plane crosses the body in the fewest loops.
 
-    The chin is the low end of the face label.  Hair that hangs below it makes a cut there several loops; a lower cut crosses the neck alone.  Heights at or below ``floor``,
+    The chin is the low end of the face label.  Hair that hangs below it makes a cut there several loops; a lower cut crosses the neck alone.  ``chin`` overrides the chin found from the labels, where the head is known to have one.  Heights at or below ``floor``,
     the lowest point of the head mesh, are left out: a cut below the head has no loop to meet.
     """
     face = labels.head_vertices(positions, faces, face_labels)
-    chin = float(np.percentile(positions[face][:, 1], 5))
+    if chin is None:
+        chin = float(np.percentile(positions[face][:, 1], 5))
     heights = chin - np.linspace(reach[0], reach[1], 20) * radius
     return head_graft.quietest_plane(
         positions, faces, heights[heights > floor] if (heights > floor).any() else heights[:1]
@@ -72,7 +75,7 @@ def head_picture(work: Path) -> Path | None:
 
 COLLAR_LABELS = (4, 5, 7, 17)  # upper-clothes, skirt, dress and scarf: what rises past the neck cut round the neck is the body's own
 COLLAR_REACH = 0.04  # how far below the cut a collar face may reach and still be kept whole
-PARAMETRIC_REACH = (0.4, 0.9)  # a fitted head has a neck of its own: the cut is made lower, where the neck is a plain cylinder, so that it does not cross the jaw
+PARAMETRIC_REACH = (0.25, 0.45)  # in head heights below the chin: a fitted head has a neck of its own, cut where the neck is a plain cylinder, above the shoulders (everything above the cut is bound rigid to the head)
 NECK_RADIUS = 0.32  # the neck's radius from the head's axis, in radii of the head region
 OPTIONS = 'graft_options.json'  # a figure's own choices for its graft, in its work directory; none means the defaults
 STAGE = 10  # the open head is first reduced to this many times the budget, with its boundary held loosely, and then to the budget with its boundary held
@@ -230,16 +233,19 @@ def graft_figure(name: str, url: str, budget: int, regenerate: bool) -> dict | N
         trimesh.Trimesh(((moved - shift) / scale) @ rotation, np.asarray(head.faces), process=False),
         (scale, rotation, shift),
     )
+    chin = float(np.percentile(positions[labels.head_vertices(positions, faces, found)][:, 1], 5))
+    if parametric:
+        chin = parametric_head.chin_height(moved, np.asarray(head.faces))  # the labels' chin runs down the neck where the skin is labelled face
     plane = neck_height(
         positions,
         faces,
         found,
-        radius,
+        float(moved[:, 1].max()) - chin if parametric else radius,  # the reach is in head heights for a fitted head
         floor=float(moved[:, 1].min()) + 0.02 * height,
+        chin=chin if parametric else None,
         **({'reach': PARAMETRIC_REACH} if parametric else {}),
     )
     axis = np.array([centre[0], centre[2]])
-    chin = float(np.percentile(positions[labels.head_vertices(positions, faces, found)][:, 1], 5))
     neck = NECK_RADIUS * radius
     head_faces = np.asarray(head.faces)
     collar = np.zeros(len(faces), bool)

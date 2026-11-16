@@ -207,3 +207,13 @@ class TestFillByLabel:
         ]
         colour, _ = painter(points, normals, groups)
         assert np.allclose(colour[len(sheet) :], (200, 20, 20), atol=1)
+
+
+class TestChinHeight:
+    def test_the_height_is_that_of_the_chin_landmark(self, sphere_head, tmp_path, monkeypatch):
+        table = {str(parametric_head.CHIN): [0, 1.0, 0.0, 0.0]}
+        path = tmp_path / 'chin.json'
+        path.write_text(json.dumps(table))
+        monkeypatch.setattr(parametric_head, 'TABLE', path)
+        height = parametric_head.chin_height(sphere_head.positions, sphere_head.triangles)
+        assert height == pytest.approx(sphere_head.positions[sphere_head.triangles[0, 0], 1])

@@ -162,8 +162,8 @@ eyelids and lips on a smooth surface. `parametric_head_landmarks.json` places Me
 frame through the front camera, `similarity` puts the base head over them with weights that discount the points the rest disagree with, and a thin-plate spline carries the
 head the rest of the way in x and y (the base head's depth stays: MediaPipe's depth is noisy) with 400 vertices far from every landmark held in place. The result is `head.glb`
 in the body's frame, with `{"parametric": true}` added to `graft_options.json`; the conform fields of a generated head are removed. `graft_head.py` then joins it without a registration
-and cuts the neck lower (`PARAMETRIC_REACH`, 0.4 to 0.9 of a head radius below the chin, where the neck is a cylinder; the generated head's cut at the chin crossed the jaw
-and showed as a torn strip).
+and cuts the neck lower (`PARAMETRIC_REACH`, 0.25 to 0.45 of a head's height below the chin landmark (the labels' chin runs down the neck where the skin is labelled face), where the neck is a cylinder; the generated head's cut at the chin crossed the jaw
+and showed as a torn strip). The cut stays above the shoulders because `rig_figure.py` binds everything above it rigidly to the head bone.
 
 `parametric_head.HeadPainter` colours the head's texels for `atlas_bake.bake` (its `painter` argument): each restored picture (`restore`, `left`, `right`) is warped to the head's landmarks,
 seen through the camera `face_cameras.camera_from_pixels` fits to them, and a texel takes the average of the pictures that see it (depth test within 6 mm, masks eroded by 8 pixels,
