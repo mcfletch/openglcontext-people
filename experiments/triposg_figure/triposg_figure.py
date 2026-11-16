@@ -1,6 +1,6 @@
 """A game-budget figure mesh from a TripoSG geometry GLB.
 
-    python triposg_figure.py IN.glb OUT.glb [--faces 12000]
+    python triposg_figure.py IN.glb OUT.glb [--faces 25000]
 
 IN is the welded surface the flux-server ``/v1/3d/geometry`` endpoint answers (several hundred thousand
 faces).  OUT is the same figure without the ground sheet and the hidden surfaces, reduced to ``--faces``
@@ -30,7 +30,7 @@ def reduce_to(positions: np.ndarray, faces: np.ndarray, target: int, **options) 
     return result.attributes['POSITION'].astype(float), result.indices.reshape(-1, 3).astype(int)
 
 
-def figure_mesh(positions: np.ndarray, faces: np.ndarray, target: int = 12_000, piece: float = 0.01):
+def figure_mesh(positions: np.ndarray, faces: np.ndarray, target: int = 25_000, piece: float = 0.01):
     """The figure of ``positions`` and ``faces`` at ``target`` triangles, and its per-vertex normals.
 
     Pieces holding under ``piece`` of the faces are dropped after the cull (the specks of the grid).
@@ -63,7 +63,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('source')
     parser.add_argument('destination')
-    parser.add_argument('--faces', type=int, default=12_000)
+    parser.add_argument('--faces', type=int, default=25_000)
     arguments = parser.parse_args()
     started = time.time()
     mesh = trimesh.load(arguments.source, force='mesh', process=False)

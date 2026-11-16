@@ -1,6 +1,6 @@
 """Figure meshes for the corpus characters, with snapshots and a contact sheet.
 
-    python run_corpus.py [NAME ...] [--url http://172.17.0.1:8000] [--faces 12000]
+    python run_corpus.py [NAME ...] [--url http://172.17.0.1:8000] [--faces 25000]
 
 For each character (all of ``clothes_reduce/corpus`` by default) one request goes to the flux-server
 ``/v1/3d/geometry`` endpoint at a time, the answer goes through ``triposg_figure.figure_mesh``, and
@@ -155,7 +155,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('names', nargs='*')
     parser.add_argument('--url', default='http://172.17.0.1:8000')
-    parser.add_argument('--faces', type=int, default=12_000)
+    parser.add_argument('--faces', type=int, default=25_000)
     parser.add_argument('--reuse', action='store_true', help='keep an existing raw.glb and skip its request')
     arguments = parser.parse_args()
     names = arguments.names or sorted(p.name for p in CORPUS.iterdir() if (p / 'person.png').exists())

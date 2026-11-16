@@ -359,6 +359,5 @@ quick comparison so there is a measured before and after.
 - `opengl_people` passes preflight (lint, oglc-check, typecheck, tests) on that code. It is not
   tagged because `experiments/image_fit_scan/face_landmarks.json` carries an uncommitted
   one-line change from 14 November that I could not attribute.
-- The 18 figures on disk are built from the code at `bf7387a`, with a head budget of 4 000
-  triangles, six correction rounds on the redhead, the collar option on the redhead only.
+- All 18 figures were rebuilt at a 25 000 triangle body and a 10 000 triangle head (the defaults now: `triposg_figure.py`, `run_corpus.py`, `graft_head.py`), with the same correction rounds as before (six on the redhead) and the collar option on the redhead only. The 12 000 / 4 000 builds are kept in the scratch directory `backup_12k_4k`. All pass the rig checks except the northman, whose `skin_on_garment` is 4.4 per cent.
 - Not committed: nothing of mine. I reverted an uncommitted edit to the head budget default.

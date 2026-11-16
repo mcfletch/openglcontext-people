@@ -4,7 +4,7 @@
 thousand faces, no UVs, no skeleton, and two parts that are not figure. This folder turns it into a mesh at a
 game's triangle budget.
 
-    python triposg_figure.py IN.glb OUT.glb [--faces 12000]        (about 10 s for 900 000 faces)
+    python triposg_figure.py IN.glb OUT.glb [--faces 25000]        (about 10 s for 900 000 faces)
 
 - `cleanup.remove_ground` - the thin sheet TripoSG puts under the feet. Found within the lowest 2 % of the height as
   the layer where the outline seen from above is at least twice that of the next 3 % of the height and reaches past
@@ -73,7 +73,7 @@ faces absorbed into their surroundings), and each view is laid flat by orthograp
 sheet the figure from behind, the side sheets the flanks of the arms, legs and head. A face that another face covers from the view direction at 2 cm or more
 (a coat's lining) goes to a further sheet of that view, so no two faces of a sheet share texels. The head's faces (`apply_bake.head_faces`) form sheets of
 their own at twice the length scale. Sheets are packed whole, largest first, with 4 texels between them (`GUTTER` texels at a sheet's edge repeat its
-border colour, the rest of the atlas is flat grey). A 12 000 triangle figure packs at about 1.2 mm per texel for the body and 0.6 mm for the head.
+border colour, the rest of the atlas is flat grey). The figure's body is 25 000 triangles and its head 10 000 (`triposg_figure.py --faces`, `graft_head.py --budget`).
 Faces folded over in a projection share texels with the surface they fold onto; the rough fur and hair of a generated mesh does this.
 
 The head's sheets are laid out at `FACE_DENSITY` 3 (about 0.4 mm to a texel against 1.2 mm for the body) and the picture is resampled cubically in the landmark warp, the edge

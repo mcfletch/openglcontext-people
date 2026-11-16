@@ -5,7 +5,7 @@ flux-server ``/v1/3d/geometry`` endpoint, which writes ``corpus/NAME/work/tripos
 that head to ``figure.glb`` and joins the two at the neck, and ``figure_head.glb`` is the result, which
 ``apply_labels.py`` and ``apply_bake.py`` use in place of ``figure.glb`` when it exists.
 
-    python graft_head.py NAME ... [--url http://172.17.0.1:8000] [--budget 4000] [--regenerate]
+    python graft_head.py NAME ... [--url http://172.17.0.1:8000] [--budget 10000] [--regenerate]
 """
 
 from __future__ import annotations
@@ -247,7 +247,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('names', nargs='+')
     parser.add_argument('--url', default='http://172.17.0.1:8000')
-    parser.add_argument('--budget', type=int, default=4000, help='triangles of the head above the neck')
+    parser.add_argument('--budget', type=int, default=10000, help='triangles of the head above the neck')
     parser.add_argument(
         '--regenerate', action='store_true', help='ask the server again where head.glb exists'
     )
