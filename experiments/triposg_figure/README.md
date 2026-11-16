@@ -153,6 +153,26 @@ Because the head was modelled from the restored picture, the picture is register
   displacement, and applies it to the picture and its mask within a ring round the face's oval (`EDGE_BAND`, 12 per cent of the picture's side: the ears, the hairline and the jaw), since the strands of hair across the rest of the picture are all edges and match one another anywhere, and a field there ripples the hair. The refinement is kept where it raises `edge_register.agreement`, the correlation of the two edge maps over the head
   above the chin, by more than 0.01; both values are in `face_cameras.json` as `edge_agreement`. On the redhead the turned views went from 0.26 to 0.40.
 
+### A head fitted to the face landmarks
+
+`parametric_head.py NAME` builds the head from MakeHuman's base mesh (`opengl_people.bodyshape`) instead of asking the generator for one. The base head, shaped for the figure's
+`gender` and `age` in `work/attributes.json` (the triangles are those of the default female above 1.25 m, whatever the shape, with the two eyeballs), has ears with rims, nostrils,
+eyelids and lips on a smooth surface. `parametric_head_landmarks.json` places MediaPipe's 468 landmarks on it as a triangle number and barycentric weights each
+(`--landmark-table` rebuilds it from a render through `landmarks_of.py` in the MediaPipe environment). `photo_landmarks` lifts the photograph's landmarks into the body's
+frame through the front camera, `similarity` puts the base head over them with weights that discount the points the rest disagree with, and a thin-plate spline carries the
+head the rest of the way in x and y (the base head's depth stays: MediaPipe's depth is noisy) with 400 vertices far from every landmark held in place. The result is `head.glb`
+in the body's frame, with `{"parametric": true}` added to `graft_options.json`; the conform fields of a generated head are removed. `graft_head.py` then joins it without a registration
+and cuts the neck lower (`PARAMETRIC_REACH`, 0.4 to 0.9 of a head radius below the chin, where the neck is a cylinder; the generated head's cut at the chin crossed the jaw
+and showed as a torn strip).
+
+`parametric_head.HeadPainter` colours the head's texels for `atlas_bake.bake` (its `painter` argument): each restored picture (`restore`, `left`, `right`) is warped to the head's landmarks,
+seen through the camera `face_cameras.camera_from_pixels` fits to them, and a texel takes the average of the pictures that see it (depth test within 6 mm, masks eroded by 8 pixels,
+weight the cosine of the angle to the surface cubed). The weight of the painted colour against the baked one is 1 once the pictures add up to 0.1 and falls to nothing in the 4 cm above
+the neck plane, so the neck blends into the body's colours. Texels of the figure further than 3 mm from the head's surface are not the head's. Eyes are the eyeballs of the base mesh,
+coloured from the picture like the rest.
+
+`head_pipeline.py --parametric NAME` runs the sequence: `parametric_head`, `graft_head`, `face_landmarks`, `face_cameras`, `apply_labels`, `smooth_head`, `apply_bake`. The head's hair is the base skull painted from the pictures; hair that stands off the skull (a bun, loose curls, a hat's brim) is not modelled by it.
+
 ### The head moved toward its picture
 
 The generator models a face from one picture and gets its proportions a few per cent wrong; on the redhead the mouth corners were 9 per cent and the jaw angles 10 per cent

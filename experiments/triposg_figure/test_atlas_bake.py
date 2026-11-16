@@ -1040,3 +1040,24 @@ class TestHeadFill:
         head_group = np.ones(21, bool)
         filled = bake._fill_head(points, groups, colours, painted, head_group)
         assert np.abs(filled[10] - [210.0, 160.0, 130.0]).max() < 25.0
+
+
+class TestPainter:
+    def test_a_painter_replaces_the_baked_colour_in_proportion_to_its_weight(self, viewer):
+        positions, faces = ball()
+        face_labels = np.ones(len(faces), np.uint8)
+        new_positions, new_faces, uv = bake.unwrap(positions, faces, face_labels, resolution=128)
+        front = np.full((SIZE, SIZE, 3), (220, 30, 30), np.uint8)
+        cameras = {'front': labels.fit_front_camera(positions, faces, disc(), viewer)}
+        plain = bake.bake(new_positions, new_faces, uv, {'front': front}, cameras, viewer, 128)
+
+        def painter(points, normals):
+            return np.full((len(points), 3), (0.0, 255.0, 0.0)), np.where(points[:, 1] > 0, 1.0, 0.0)
+
+        painted = bake.bake(new_positions, new_faces, uv, {'front': front}, cameras, viewer, 128, painter=painter)
+        centre = new_positions[new_faces].mean(axis=1)
+        pixel = (uv[new_faces].mean(axis=1) * 127).astype(int)
+        upper = centre[:, 1] > 0.2
+        lower = centre[:, 1] < -0.2
+        assert (painted[pixel[upper, 1], pixel[upper, 0]][:, 1] > 200).mean() > 0.9
+        assert np.array_equal(painted[pixel[lower, 1], pixel[lower, 0]], plain[pixel[lower, 1], pixel[lower, 0]])

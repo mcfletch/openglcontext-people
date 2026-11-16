@@ -38,16 +38,21 @@ REGISTRATION_LIMIT = 0.01  # the head's mean distance to the body, as a share of
 
 
 def neck_height(
-    positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray, radius: float, floor: float = -np.inf
+    positions: np.ndarray,
+    faces: np.ndarray,
+    face_labels: np.ndarray,
+    radius: float,
+    floor: float = -np.inf,
+    reach: tuple[float, float] = (0.05, 1.0),
 ) -> float:
-    """The height of the cut: of twenty heights from the chin to a head's radius below it, the one whose plane crosses the body in the fewest loops.
+    """The height of the cut: of twenty heights between ``reach[0]`` and ``reach[1]`` of a head's radius below the chin, the one whose plane crosses the body in the fewest loops.
 
     The chin is the low end of the face label.  Hair that hangs below it makes a cut there several loops; a lower cut crosses the neck alone.  Heights at or below ``floor``,
     the lowest point of the head mesh, are left out: a cut below the head has no loop to meet.
     """
     face = labels.head_vertices(positions, faces, face_labels)
     chin = float(np.percentile(positions[face][:, 1], 5))
-    heights = chin - np.linspace(0.05, 1.0, 20) * radius
+    heights = chin - np.linspace(reach[0], reach[1], 20) * radius
     return head_graft.quietest_plane(
         positions, faces, heights[heights > floor] if (heights > floor).any() else heights[:1]
     )
@@ -67,6 +72,7 @@ def head_picture(work: Path) -> Path | None:
 
 COLLAR_LABELS = (4, 5, 7, 17)  # upper-clothes, skirt, dress and scarf: what rises past the neck cut round the neck is the body's own
 COLLAR_REACH = 0.04  # how far below the cut a collar face may reach and still be kept whole
+PARAMETRIC_REACH = (0.4, 0.9)  # a fitted head has a neck of its own: the cut is made lower, where the neck is a plain cylinder, so that it does not cross the jaw
 NECK_RADIUS = 0.32  # the neck's radius from the head's axis, in radii of the head region
 OPTIONS = 'graft_options.json'  # a figure's own choices for its graft, in its work directory; none means the defaults
 STAGE = 10  # the open head is first reduced to this many times the budget, with its boundary held loosely, and then to the budget with its boundary held
@@ -80,6 +86,12 @@ def keeps_collar(work: Path) -> bool:
     """
     path = work / OPTIONS
     return bool(json.loads(path.read_text()).get('collar', False)) if path.exists() else False
+
+
+def has_parametric_head(work: Path) -> bool:
+    """Whether the figure's ``graft_options.json`` says its ``head.glb`` is already in the body's frame (``{"parametric": true}``), as ``parametric_head.py`` writes it: no registration, no generator to ask."""
+    path = work / OPTIONS
+    return bool(json.loads(path.read_text()).get('parametric', False)) if path.exists() else False
 
 
 def reduce_open_head(positions: np.ndarray, faces: np.ndarray, budget: int) -> tuple[np.ndarray, np.ndarray]:
@@ -188,7 +200,8 @@ def graft_figure(name: str, url: str, budget: int, regenerate: bool) -> dict | N
     if picture is None:
         print(name, 'no usable restore view')
         return None
-    if regenerate or not (work / 'head.glb').exists():
+    parametric = has_parametric_head(work)
+    if not parametric and (regenerate or not (work / 'head.glb').exists()):
         run_corpus.request_geometry(url, picture, work / 'head.glb', depth=9, steps=20, chunk=100000)
     body = trimesh.load(work / 'figure.glb', force='mesh', process=False)
     head = trimesh.load(work / 'head.glb', force='mesh', process=False)
@@ -199,7 +212,10 @@ def graft_figure(name: str, url: str, budget: int, regenerate: bool) -> dict | N
         print(name, 'no face label')
         return None
     centre, radius = region
-    scale, rotation, shift, error = head_graft.register(head, body, centre, radius)
+    if parametric:
+        scale, rotation, shift, error = 1.0, np.eye(3), np.zeros(3), 0.0
+    else:
+        scale, rotation, shift, error = head_graft.register(head, body, centre, radius)
     height = float(np.ptp(positions[:, 1]))
     if error > REGISTRATION_LIMIT * height:
         print(name, f'head does not fit the body: {error:.4f}')
@@ -214,7 +230,14 @@ def graft_figure(name: str, url: str, budget: int, regenerate: bool) -> dict | N
         trimesh.Trimesh(((moved - shift) / scale) @ rotation, np.asarray(head.faces), process=False),
         (scale, rotation, shift),
     )
-    plane = neck_height(positions, faces, found, radius, floor=float(moved[:, 1].min()) + 0.02 * height)
+    plane = neck_height(
+        positions,
+        faces,
+        found,
+        radius,
+        floor=float(moved[:, 1].min()) + 0.02 * height,
+        **({'reach': PARAMETRIC_REACH} if parametric else {}),
+    )
     axis = np.array([centre[0], centre[2]])
     chin = float(np.percentile(positions[labels.head_vertices(positions, faces, found)][:, 1], 5))
     neck = NECK_RADIUS * radius

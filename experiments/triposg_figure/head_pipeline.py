@@ -1,6 +1,7 @@
 """Build a figure's head from its pictures: the whole sequence, and a decision about the edge-driven geometry.
 
     python head_pipeline.py NAME ...        workspace environment; set MEDIAPIPE_PYTHON to the scratch environment's interpreter
+    python head_pipeline.py --parametric NAME ...   with a head fitted to the figure's landmarks (``parametric_head.py``) in place of a generated one
 
 For each figure it makes the landmark correction and bakes (``baseline``), then adds the edge-driven geometry (``conform_head.py --edges``) and bakes again.  The edge pass is kept
 where it does not lower ``texture_fidelity``'s edge correlation by more than ``TOLERANCE``; otherwise its fields are removed and the baseline is rebuilt.  The edges of a beard or a mass of
@@ -98,6 +99,30 @@ def build(figure: str) -> dict:
     return {'baseline': baseline, 'edges': after, 'kept': kept}
 
 
+def parametric_steps() -> list[tuple[str, list[str]]]:
+    """The scripts that build a figure with a head fitted to its landmarks (``parametric_head.py``), in order: the head, its graft, the landmarks found on its render, the cameras, labels, hair smoothing and the bake."""
+    return [
+        ('parametric_head', []),
+        ('graft_head', []),
+        ('face_landmarks', []),
+        ('face_cameras', []),
+        ('apply_labels', []),
+        ('smooth_head', []),
+        ('apply_bake', []),
+    ]
+
+
+def build_parametric(figure: str) -> None:
+    """Run ``parametric_steps`` for ``figure``."""
+    for name, arguments in parametric_steps():
+        run_step(name, arguments, figure)
+
+
 if __name__ == '__main__':
-    for character in sys.argv[1:]:
-        print(character, build(character), flush=True)
+    parametric = '--parametric' in sys.argv
+    for character in (a for a in sys.argv[1:] if not a.startswith('--')):
+        if parametric:
+            build_parametric(character)
+            print(character, 'built with a parametric head', flush=True)
+        else:
+            print(character, build(character), flush=True)

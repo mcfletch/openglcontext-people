@@ -16,6 +16,7 @@ import conform
 import head_graft
 import labels
 import numpy as np
+import parametric_head
 import sheets
 import trimesh
 from PIL import Image
@@ -180,12 +181,17 @@ def texture_figure(name: str) -> None:
     photos.update(extra_photos)
     masks.update(extra_masks)
     cameras.update(extra_cameras)
+    painter = (
+        parametric_head.HeadPainter(work, neck[0], neck[1])
+        if neck is not None and parametric_head.has_painter(work)
+        else None
+    )  # a head fitted to the figure's landmarks is coloured from its pictures through the cameras those landmarks give
     new_positions, new_faces, uv = unwrap_figure(positions, faces, face_labels)
     stats: dict[str, int] = {}
     sources = np.zeros((SIZE, SIZE), np.uint8)
     texture = atlas_bake.bake(
         new_positions, new_faces, uv, photos, cameras, viewer, SIZE, masks=masks, face_labels=face_labels, stats=stats,
-        rotations=rotations, head=head, aligned=aligned, neck=neck, mirrors=mirrors, delight=True, sources=sources, skin_pixels=skin_pixels,
+        rotations=rotations, head=head, aligned=aligned, neck=neck, mirrors=mirrors, delight=True, sources=sources, skin_pixels=skin_pixels, painter=painter,
     )  # fmt: skip
     Image.fromarray(texture).save(work / 'atlas.png')
     Image.fromarray(sources * 60).save(

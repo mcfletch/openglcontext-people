@@ -36,3 +36,12 @@ class TestSteps:
     def test_the_landmark_pass_does_not_use_edge_fields(self):
         assert ('conform_head', ['--edges']) not in [(n, a) for n, a, *_ in head_pipeline.steps(edges=False)]
         assert ('conform_head', ['--edges']) in [(n, a) for n, a, *_ in head_pipeline.steps(edges=True)]
+
+
+class TestParametricSteps:
+    def test_the_fitted_head_is_made_before_it_is_grafted_and_there_are_no_conform_passes(self):
+        names = [step[0] for step in head_pipeline.parametric_steps()]
+        assert names[0] == 'parametric_head'
+        assert names.index('parametric_head') < names.index('graft_head') < names.index('face_landmarks')
+        assert names.index('face_landmarks') < names.index('face_cameras') < names.index('apply_bake')
+        assert 'conform_head' not in names

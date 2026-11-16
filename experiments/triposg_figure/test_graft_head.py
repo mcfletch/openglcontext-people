@@ -39,3 +39,20 @@ class TestKeepsCollar:
         assert graft_head.keeps_collar(tmp_path)
         (tmp_path / graft_head.OPTIONS).write_text('{}')
         assert not graft_head.keeps_collar(tmp_path)
+
+
+class TestParametricHead:
+    def test_a_figure_marks_its_head_as_fitted_in_its_options(self, tmp_path):
+        assert not graft_head.has_parametric_head(tmp_path)
+        (tmp_path / graft_head.OPTIONS).write_text('{"parametric": true, "collar": true}')
+        assert graft_head.has_parametric_head(tmp_path)
+        assert graft_head.keeps_collar(tmp_path)
+        (tmp_path / graft_head.OPTIONS).write_text('{"collar": true}')
+        assert not graft_head.has_parametric_head(tmp_path)
+
+    def test_the_cut_of_a_fitted_head_is_made_below_the_jaw(self):
+        positions, faces = flared_dome(0.0)
+        labelled = np.full(len(faces), 11)
+        high = graft_head.neck_height(positions, faces, labelled, 0.1)
+        low = graft_head.neck_height(positions, faces, labelled, 0.1, reach=graft_head.PARAMETRIC_REACH)
+        assert low < high
