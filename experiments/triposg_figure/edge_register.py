@@ -44,10 +44,10 @@ def warp(image: np.ndarray, field: np.ndarray) -> np.ndarray:
     rows, columns = np.mgrid[:height, :width]
     source = [rows + field[..., 1], columns + field[..., 0]]
     if image.ndim == 2:
-        return ndimage.map_coordinates(image, source, order=1, mode='nearest')
+        return ndimage.map_coordinates(image, source, order=3, mode='nearest')
     return np.stack(
         [
-            ndimage.map_coordinates(image[..., c], source, order=1, mode='nearest')
+            ndimage.map_coordinates(image[..., c], source, order=3, mode='nearest')
             for c in range(image.shape[2])
         ],
         axis=-1,

@@ -76,6 +76,11 @@ their own at twice the length scale. Sheets are packed whole, largest first, wit
 border colour, the rest of the atlas is flat grey). A 12 000 triangle figure packs at about 1.2 mm per texel for the body and 0.6 mm for the head.
 Faces folded over in a projection share texels with the surface they fold onto; the rough fur and hair of a generated mesh does this.
 
+The head's sheets are laid out at `FACE_DENSITY` 3 (about 0.4 mm to a texel against 1.2 mm for the body) and the picture is resampled cubically in the landmark warp, the edge
+refinement and the atlas sampling, since bilinear softens every pass; together they doubled the face's fine detail (the variance of its Laplacian through the picture's camera,
+1.3 to 2.7, against 8.3 for the aligned picture). A turned picture is generated and a pixel or two off the restored one, so where the restored picture sees a surface within about
+53 degrees of square (`SQUARE`) the turned pictures weigh less in proportion, and they fill the cheeks and sides.
+
 The head's normal map keeps `HEAD_RELIEF` (0.3) of its relief: the generated head has creases (a furrowed brow, a frown) that the photograph does not, and at full strength
 they shade into a different expression. The edge refinement leaves the face oval alone (`edge_register.outside`): the landmarks have placed the picture there, and the edges of
 a shaded render and of a photograph disagree about the eyes and lips; it moves the ears and the hair, where the landmarks say nothing.

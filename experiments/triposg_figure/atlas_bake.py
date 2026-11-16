@@ -67,6 +67,7 @@ NOT_HEAD = (
     16,
 )  # clothes, a belt and a bag: the head pictures show shoulders too, and they are not aligned to them
 PRIMARY_GATE = 30.0  # the Lab difference from the front and back photographs' colour at a texel beyond which a face view's colour is refused
+SQUARE = 0.4  # the facing, past the cutoff, at which the restored picture counts as seeing a surface squarely: a turned picture gives way to it from there
 FACE_GAIN = 6.0  # how much more a face view weighs than a primary one: it is sharper, and the head is what is looked at
 SIDE_FADE = 0.3  # a side view paints fully where the front and back weigh nothing, and not at all where they weigh this much
 
@@ -253,12 +254,12 @@ def _seen_colours(
     if mask is not None:
         visible &= mask[rows, columns]
     weight = np.where(visible, np.clip(normals[:, 2] - FACING, 0.0, None) ** 2, 0.0)
-    # bilinear: a head picture is sampled finer than a pixel where a chart is magnified
+    # cubic: a head picture is sampled finer than a pixel where a chart is magnified, and bilinear softens it
     from scipy.ndimage import map_coordinates
 
     where = [(pixel[:, 1] - 0.5).clip(0, camera.size - 1), (pixel[:, 0] - 0.5).clip(0, camera.size - 1)]
     colour = np.stack(
-        [map_coordinates(photo[..., c].astype(np.float64), where, order=1) for c in range(3)], axis=1
+        [map_coordinates(photo[..., c].astype(np.float64), where, order=3) for c in range(3)], axis=1
     )
     return colour, weight
 
@@ -505,7 +506,7 @@ def bake(
                 ~np.isin(groups, NOT_HEAD) | (distance < FACE_CORE * head[1])
             )  # a collar or a hood is clothes, but a face labelled so is still the face
         face_total = np.zeros_like(total)
-        restore_colour = restore_weight = None
+        restore_colour = restore_weight = front = None
         anchor, anchored = (
             primary_colour,
             painted,
@@ -515,6 +516,14 @@ def bake(
             sees = weight > 0
             # one exposure offset for the whole head: SegFormer calls parts of a face an arm or a leg, and an offset per label would step at their borders
             colour = _matched(colour, np.zeros_like(groups), anchor, anchored & sees, sees)
+            squareness = np.clip(
+                weight / SQUARE**2, 0.0, 1.0
+            )  # 1 where the view faces the surface within about 53 degrees
+            if name == 'face_restore':
+                front = squareness
+            elif front is not None:
+                # a turned picture is generated and a pixel or two off the restored one: where the restored picture sees squarely it is the face, and a blend of the two is softer
+                weight = weight * (1.0 - front)
             weight = (
                 weight**2 * region * FACE_GAIN
             )  # squared again: the view facing the surface squarely gives way to a turned one only at the edges

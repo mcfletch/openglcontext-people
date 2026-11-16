@@ -228,14 +228,18 @@ def warp_picture(picture: np.ndarray, placed: np.ndarray, found: np.ndarray, gri
         zoom(read[..., k], (height / grid, width / grid), order=1, mode='nearest')[:height, :width]
         for k in (0, 1)
     ]
-    channels = picture if picture.ndim == 3 else picture[..., None]
+    channels = (picture if picture.ndim == 3 else picture[..., None]).astype(float)
     out = np.stack(
         [
-            map_coordinates(channels[..., c], [full[1], full[0]], order=1, mode='nearest')
+            map_coordinates(
+                channels[..., c], [full[1], full[0]], order=3, mode='nearest'
+            )  # cubic: bilinear would soften every resample
             for c in range(channels.shape[2])
         ],
         axis=-1,
     )
+    if picture.dtype == np.uint8:
+        out = np.clip(np.rint(out), 0, 255).astype(np.uint8)
     return out if picture.ndim == 3 else out[..., 0]
 
 
@@ -534,7 +538,7 @@ def fit_face_cameras(name: str, limit: float = 30.0) -> dict:
             out[view].update(report)
             for kind, aligned in warped.items():
                 if field is not None:
-                    aligned = edge_register.warp(aligned, field)
+                    aligned = np.clip(np.rint(edge_register.warp(aligned.astype(float), field)), 0, 255)
                 Image.fromarray(aligned.astype(np.uint8)).save(work / f'face_{kind}{view}_aligned.png')
             out[view]['aligned'] = True
     staged = work / 'face_cameras.json.new'

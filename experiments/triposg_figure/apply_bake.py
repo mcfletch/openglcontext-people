@@ -28,7 +28,7 @@ CORPUS = HERE.parent / 'clothes_reduce' / 'corpus'
 SIZE = 2048
 NECK_FADE = 0.04  # the head pictures fade out over this length below the neck cut
 HEAD_RELIEF = 0.3  # the share of its relief the head's normal map keeps: the generated face is furrowed and the photograph's is not
-FACE_DENSITY = 2.0  # the face's charts get four times the texels per unit area
+FACE_DENSITY = 3.0  # the head's sheets get nine times the texels per unit area
 VIEWS = ('front', 'back', 'side')
 
 
