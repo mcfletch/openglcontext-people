@@ -106,6 +106,39 @@ class TestGraft:
         assert len(head_graft.boundary_loops(faces)) == 2  # the far ends of the two tubes
 
 
+class TestCollar:
+    def body(self):
+        """A neck tube of radius 1 and, round it, a collar tube of radius 2 that rises past the cut: positions, faces, a boolean per face of the collar."""
+        neck_positions, neck_faces = tube(1.0, 0.0, 1.0)
+        collar_positions, collar_faces = tube(2.0, 0.2, 1.4, rings=7)
+        positions = np.vstack([neck_positions, collar_positions])
+        faces = np.vstack([neck_faces, collar_faces + len(neck_positions)])
+        garment = np.zeros(len(faces), bool)
+        garment[len(neck_faces) :] = True
+        return positions, faces, garment
+
+    def test_a_garment_beyond_the_neck_above_the_cut_and_below_the_chin_is_a_collar(self):
+        positions, faces, garment = self.body()
+        found = head_graft.collar_faces(positions, faces, garment, 0.5, 1.2, np.array([0.0, 0.0]), 1.5)
+        assert found[garment].any() and not found[~garment].any()
+        assert positions[faces][found][:, :, 1].mean(axis=1).max() < 1.2
+
+    def test_the_collar_rises_past_the_cut_where_it_is_kept_and_is_cut_off_where_it_is_not(self):
+        positions, faces, garment = self.body()
+        head = tube(0.95, 0.0, 2.0, rings=9)
+        keep = head_graft.collar_faces(positions, faces, garment, 0.5, 1.2, np.array([0.0, 0.0]), 1.5)
+        kept_positions, _, _ = head_graft.graft((positions, faces), head, 0.5, lambda p, f: (p, f), keep=keep)
+        cut_positions, _, _ = head_graft.graft((positions, faces), head, 0.5, lambda p, f: (p, f))
+        high = lambda q: ((np.hypot(q[:, 0], q[:, 2]) > 1.9) & (q[:, 1] > 0.9)).any()  # noqa: E731
+        assert high(kept_positions) and not high(cut_positions)
+
+    def test_the_head_faces_that_are_collar_are_found_by_their_place(self):
+        positions, faces = tube(2.0, 0.2, 1.4, rings=7)
+        zone = head_graft.collar_zone(positions, faces, 0.8, np.array([0.0, 0.0]), 1.5)
+        assert zone.any() and not zone.all()
+        assert positions[faces][zone][:, :, 1].mean(axis=1).max() < 0.8
+
+
 class TestQuietestPlane:
     def test_a_height_crossing_one_loop_is_chosen_over_one_crossing_two(self):
         body = tube(1.0, 0.0, 1.0)
@@ -138,3 +171,4 @@ class TestPaths:
         (tmp_path / 'figure_head.glb').write_bytes(b'')
         assert head_graft.figure_path(tmp_path).name == 'figure_head.glb'
         assert head_graft.labels_path(tmp_path).name == 'face_labels_head.npy'
+

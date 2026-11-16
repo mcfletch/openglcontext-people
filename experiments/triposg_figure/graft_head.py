@@ -65,7 +65,21 @@ def head_picture(work: Path) -> Path | None:
     return picture
 
 
+COLLAR_LABELS = (4, 5, 7, 17)  # upper-clothes, skirt, dress and scarf: what rises past the neck cut round the neck is the body's own
+COLLAR_REACH = 0.04  # how far below the cut a collar face may reach and still be kept whole
+NECK_RADIUS = 0.32  # the neck's radius from the head's axis, in radii of the head region
+OPTIONS = 'graft_options.json'  # a figure's own choices for its graft, in its work directory; none means the defaults
 STAGE = 10  # the open head is first reduced to this many times the budget, with its boundary held loosely, and then to the budget with its boundary held
+
+
+def keeps_collar(work: Path) -> bool:
+    """Whether the figure's ``graft_options.json`` asks for the body's collar to be kept (``{"collar": true}``).
+
+    A high collar reaches the chin and the plane cuts the body shoulder wide; the generated head then carries a collar of its own, guessed from the picture, and stands as a slab on the body's.
+    Whether a figure has one is a judgement of the picture, so it is the figure's to say; no label separates a collar from a shirt's neck.
+    """
+    path = work / OPTIONS
+    return bool(json.loads(path.read_text()).get('collar', False)) if path.exists() else False
 
 
 def reduce_open_head(positions: np.ndarray, faces: np.ndarray, budget: int) -> tuple[np.ndarray, np.ndarray]:
@@ -201,11 +215,24 @@ def graft_figure(name: str, url: str, budget: int, regenerate: bool) -> dict | N
         (scale, rotation, shift),
     )
     plane = neck_height(positions, faces, found, radius, floor=float(moved[:, 1].min()) + 0.02 * height)
+    axis = np.array([centre[0], centre[2]])
+    chin = float(np.percentile(positions[labels.head_vertices(positions, faces, found)][:, 1], 5))
+    neck = NECK_RADIUS * radius
+    head_faces = np.asarray(head.faces)
+    collar = np.zeros(len(faces), bool)
+    if keeps_collar(work):
+        head_faces = head_faces[
+            ~head_graft.collar_zone(moved, head_faces, chin, axis, neck)
+        ]  # the picture's collar and shoulders, as guessed
+        collar = head_graft.collar_faces(
+            positions, faces, np.isin(found, COLLAR_LABELS), plane - COLLAR_REACH, chin, axis, neck
+        )  # from below the cut, so the faces that meet the kept ones are whole and nothing is cut beside them
     result, triangles, report = head_graft.graft(
         (positions, faces),
-        (moved, np.asarray(head.faces)),
+        (moved, head_faces),
         plane,
         lambda p, f: reduce_open_head(p, f, budget),
+        keep=collar,
     )
     trimesh.Trimesh(result, triangles, process=False).export(work / 'figure_head.glb')
     summary = {'scale': scale, 'error': error, 'plane': plane, 'faces': len(triangles), **report}

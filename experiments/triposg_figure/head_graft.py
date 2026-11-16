@@ -14,7 +14,7 @@ import numpy as np
 import trimesh
 from scipy.spatial import cKDTree
 
-__all__ = ['boundary_loops', 'bridge', 'figure_path', 'graft', 'labels_path', 'quietest_plane', 'register', 'slice_open']
+__all__ = ['boundary_loops', 'bridge', 'collar_faces', 'collar_zone', 'figure_path', 'graft', 'labels_path', 'quietest_plane', 'register', 'slice_open']
 
 
 def figure_path(work: Path) -> Path:
@@ -213,6 +213,34 @@ def quietest_plane(positions: np.ndarray, faces: np.ndarray, heights: np.ndarray
     return best
 
 
+def collar_faces(
+    positions: np.ndarray,
+    faces: np.ndarray,
+    garment: np.ndarray,
+    low: float,
+    high: float,
+    axis: np.ndarray,
+    radius: float,
+) -> np.ndarray:
+    """A boolean per face: a ``garment`` face with a vertex above the plane ``y = low`` and its centre below ``high`` and beyond ``radius`` of ``axis`` (the (x, z) of the head).
+
+    A collar or a scarf round the neck rises past the neck cut, and the cut that slices it leaves a flat ledge: these faces are kept whole.  ``radius`` is the neck's, ``high`` the chin's.
+    """
+    triangle = positions[faces]
+    centre = triangle.mean(axis=1)
+    lateral = np.linalg.norm(centre[:, [0, 2]] - axis, axis=1)
+    return garment & (triangle[:, :, 1].max(axis=1) > low) & (centre[:, 1] < high) & (lateral > radius)
+
+
+def collar_zone(positions: np.ndarray, faces: np.ndarray, high: float, axis: np.ndarray, radius: float) -> np.ndarray:
+    """A boolean per face: its centre lies below ``high`` and beyond ``radius`` of ``axis``.
+
+    A head generated from a picture carries the collar and shoulders the picture shows, as the generator guessed them; this finds those of the head that the body's own replace.
+    """
+    centre = positions[faces].mean(axis=1)
+    return (centre[:, 1] < high) & (np.linalg.norm(centre[:, [0, 2]] - axis, axis=1) > radius)
+
+
 def graft(
     body: tuple[np.ndarray, np.ndarray],
     head: tuple[np.ndarray, np.ndarray],
@@ -220,14 +248,16 @@ def graft(
     reduce_head,
     *,
     reach: float = 0.15,
+    keep: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, dict]:
-    """(positions, faces, report): ``body`` below the plane ``y = height`` and ``head`` above it, joined.
+    """(positions, faces, report): ``body`` below the plane ``y = height`` and ``head`` above it, joined.  The faces of ``body`` that ``keep`` (a boolean per face, ``collar_faces`` gives one) marks are kept whole, whatever side of the plane they lie.
 
     ``head`` is already registered to the body's frame; ``reduce_head(positions, faces)`` reduces its open
     part before the loops are read.  A loop of one side with no loop of the other whose centre lies within ``reach`` of its own is closed by a fan; a loop is bridged to the nearest centre, so the
     neck and a ring of hair round it, concentric and of different sizes, are joined.
     """
-    low_p, low_f = slice_open(body[0], body[1], height, above=False)
+    kept = body[1][keep] if keep is not None and keep.any() else None
+    low_p, low_f = slice_open(body[0], body[1] if kept is None else body[1][~keep], height, above=False)
     high_p, high_f = slice_open(head[0], head[1], height, above=True)
     high_p, high_f = reduce_head(high_p, high_f)
     positions = np.vstack([low_p, high_p])
@@ -257,4 +287,9 @@ def graft(
         strips.append(fan)
         unmatched['body'] += 1
     report = {'body_loops': len(low_loops), 'head_loops': len(high_loops), 'unmatched': unmatched}
-    return positions, np.vstack([faces, *strips]), report
+    pieces = [faces, *strips]
+    if kept is not None:
+        used, inverse = np.unique(kept, return_inverse=True)
+        pieces.append(inverse.reshape(-1, 3) + len(positions))
+        positions = np.vstack([positions, body[0][used]])
+    return positions, np.vstack(pieces), report

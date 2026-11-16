@@ -30,3 +30,12 @@ class TestReduceOpenHead:
         positions, faces = flared_dome(0.0)
         _, reduced_faces = graft_head.reduce_open_head(positions, faces, 1500)
         assert 1000 < len(reduced_faces) < 3000
+
+
+class TestKeepsCollar:
+    def test_a_figure_asks_for_its_collar_in_its_options_and_has_none_without_them(self, tmp_path):
+        assert not graft_head.keeps_collar(tmp_path)
+        (tmp_path / graft_head.OPTIONS).write_text('{"collar": true}')
+        assert graft_head.keeps_collar(tmp_path)
+        (tmp_path / graft_head.OPTIONS).write_text('{}')
+        assert not graft_head.keeps_collar(tmp_path)
