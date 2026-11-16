@@ -165,11 +165,15 @@ def texture_figure(name: str) -> None:
     cameras.update(extra_cameras)
     new_positions, new_faces, uv = unwrap_figure(positions, faces, face_labels)
     stats: dict[str, int] = {}
+    sources = np.zeros((SIZE, SIZE), np.uint8)
     texture = atlas_bake.bake(
         new_positions, new_faces, uv, photos, cameras, viewer, SIZE, masks=masks, face_labels=face_labels, stats=stats,
-        rotations=rotations, head=head, aligned=aligned, neck=neck, mirrors=mirrors, delight=True,
+        rotations=rotations, head=head, aligned=aligned, neck=neck, mirrors=mirrors, delight=True, sources=sources,
     )  # fmt: skip
     Image.fromarray(texture).save(work / 'atlas.png')
+    Image.fromarray(sources * 60).save(
+        work / 'sources.png'
+    )  # which view painted each texel: 60 front or back, 120 side, 180 filled, 240 a head picture
     surface = atlas_bake.roughness_atlas(new_faces, uv, face_labels, SIZE)
     Image.fromarray(surface).save(work / 'roughness.png')
     detail_points, detail_normals = detail_cloud(work)

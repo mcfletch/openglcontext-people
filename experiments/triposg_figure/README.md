@@ -60,9 +60,10 @@ writes `face_labels.npy` and `labels.glb`. `labels.py` holds the camera fit and 
     python back_view.py                      scratch environment with rembg; writes back.png and the person masks
     python graft_head.py NAME ...            workspace environment, image service; writes head.glb, head_render.png, figure_head.glb
     python conform_head.py NAME ...          workspace environment; writes conform_<n>.npz (see The head moved toward its picture)
-    python apply_bake.py NAME ...            workspace environment; writes atlas.png and textured.glb (2048 atlas, about 4 s per figure)
+    python apply_bake.py NAME ...            workspace environment; writes atlas.png, sources.png and textured.glb (2048 atlas, about 4 s per figure)
 
-`atlas_bake.py` holds `rasterise` and `bake`; `sheets.py` holds `unwrap_sheets`, the atlas layout.
+`sources.png` has one grey level per texel for the view that painted it (60 front or back, 120 side, 180 filled from its neighbours, 240 a head picture); seen through
+`texture_fidelity.through_camera` it shows what the bake could not paint. `atlas_bake.py` holds `rasterise` and `bake`; `sheets.py` holds `unwrap_sheets`, the atlas layout.
 
 ### The atlas is a set of sheets
 
