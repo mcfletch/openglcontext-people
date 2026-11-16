@@ -150,6 +150,8 @@ The redhead's jacket carries a one-pixel horizontal line at the neck plane. The 
 
 The redhead's ear, measured in the turned views (2026-11-16): the aligned head picture's ear and the mesh's ear coincide to a pixel or two in both cameras, and the generated head's ear is a cup of about twenty triangles. Raising the head budget from 4000 to 12000 triangles left the ear as it was and lowered the face-oval fidelity (2.73 / 0.954 to 2.84 / 0.925), so the budget stays at 4000. The mean Lab distance of the model against the aligned picture over the covered, masked pixels of the turned views is 23 to 27 against 2.7 over the face oval of the restored view; the error is in the hair, ear and neck, where the picture shows surfaces (a bare neck, the hair behind the ear) the grafted mesh holds differently. The ear's texture is a patchwork of the restored picture, the turned pictures and the side photograph (sources.png), which the next step should blend across their borders.
 
+The archer's head floated above her body: with the volume applied the single-pass reduction of the open head folded its 3736-vertex cut into a loop of five vertices nine centimetres tall, so no head loop lay in the plane (`graft.json` head_loops 0) and nothing was bridged. The two-stage `reduce_open_head` keeps the loops (2 head loops, none left unmatched on the body). The other sixteen figures bridged.
+
 What it does not change: the generated face is shallow front to back, so the cheek between the nose and the ear is narrower than the photograph's and the scarf's edge sits close to the face in profile.
 
 ## First bake (2026-11-15)

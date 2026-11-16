@@ -65,6 +65,20 @@ def head_picture(work: Path) -> Path | None:
     return picture
 
 
+STAGE = 10  # the open head is first reduced to this many times the budget, with its boundary held loosely, and then to the budget with its boundary held
+
+
+def reduce_open_head(positions: np.ndarray, faces: np.ndarray, budget: int) -> tuple[np.ndarray, np.ndarray]:
+    """The open head of ``positions`` and ``faces`` at about ``budget`` triangles with its cut boundary kept flat.
+
+    The cut of a generated head is thousands of vertices long, more than a budget of four thousand triangles can hold, and a reduction that must thin it as well as the surface
+    can fold it off its plane (a bob of hair collapsed to a loop of five vertices nine centimetres tall).  The first stage thins the boundary with the surface, and the second holds
+    what is left.
+    """
+    positions, faces = triposg_figure.reduce_to(positions, faces, STAGE * budget, boundary_weight=3.0)
+    return triposg_figure.reduce_to(positions, faces, budget, lock_boundary=True)
+
+
 def render_head(
     work: Path, head: trimesh.Trimesh, registration: tuple[float, np.ndarray, np.ndarray]
 ) -> None:
@@ -190,7 +204,7 @@ def graft_figure(name: str, url: str, budget: int, regenerate: bool) -> dict | N
         (positions, faces),
         (moved, np.asarray(head.faces)),
         plane,
-        lambda p, f: triposg_figure.reduce_to(p, f, budget, boundary_weight=3.0),
+        lambda p, f: reduce_open_head(p, f, budget),
     )
     trimesh.Trimesh(result, triangles, process=False).export(work / 'figure_head.glb')
     summary = {'scale': scale, 'error': error, 'plane': plane, 'faces': len(triangles), **report}
