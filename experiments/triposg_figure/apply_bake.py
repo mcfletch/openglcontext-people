@@ -28,6 +28,8 @@ CORPUS = HERE.parent / 'clothes_reduce' / 'corpus'
 SIZE = 2048
 NECK_FADE = 0.04  # the head pictures fade out over this length below the neck cut
 HEAD_RELIEF = 0.3  # the share of its relief the head's normal map keeps: the generated face is furrowed and the photograph's is not
+SKIN_CLASSES = (11, 12, 13, 14, 15)  # face, legs and arms in ``segformer_labels.CLASSES``
+SKIN_GROW = 4  # the pixels the segmenter's skin is grown by: its edge is a pixel or two off
 FACE_DENSITY = 3.0  # the head's sheets get nine times the texels per unit area
 VIEWS = ('front', 'back', 'side')
 
@@ -107,6 +109,20 @@ def detail_cloud(work: Path, samples: int = 2_000_000) -> tuple[np.ndarray, np.n
     return np.vstack([p for p, _ in sampled]), np.vstack([n for _, n in sampled])
 
 
+def side_skin(work: Path) -> dict[str, np.ndarray] | None:
+    """What ``segformer_labels.py --view side`` calls skin in the side photograph, grown by ``SKIN_GROW`` pixels, for ``side`` and its mirror ``side2``; None where there is no ``labels_side.png``.
+
+    The generated side photograph holds an arm against the torso where the mesh holds it out, and a garment must not be painted from it.
+    """
+    from scipy import ndimage
+
+    path = work / 'labels_side.png'
+    if not path.exists():
+        return None
+    skin = ndimage.binary_dilation(np.isin(np.asarray(Image.open(path)), SKIN_CLASSES), iterations=SKIN_GROW)
+    return {'side': skin, 'side2': skin[:, ::-1]}
+
+
 def head_faces(positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray) -> np.ndarray:
     """A boolean per face of the faces of the head: within one and three tenths of the head region's radius of its centre, and no more than nine tenths of a radius below it."""
     region = labels.head_region(positions, faces, face_labels)
@@ -144,6 +160,7 @@ def texture_figure(name: str) -> None:
         photos['side'][:, ::-1],
         masks['side'][:, ::-1],
     )  # the other flank, by symmetry
+    skin_pixels = side_skin(work)
     viewer = glview.Viewer(photos['front'].shape[0])
     cameras = {
         view: labels.fit_front_camera(positions @ atlas_bake.ROTATIONS[view].T, faces, masks[view], viewer)
@@ -168,7 +185,7 @@ def texture_figure(name: str) -> None:
     sources = np.zeros((SIZE, SIZE), np.uint8)
     texture = atlas_bake.bake(
         new_positions, new_faces, uv, photos, cameras, viewer, SIZE, masks=masks, face_labels=face_labels, stats=stats,
-        rotations=rotations, head=head, aligned=aligned, neck=neck, mirrors=mirrors, delight=True, sources=sources,
+        rotations=rotations, head=head, aligned=aligned, neck=neck, mirrors=mirrors, delight=True, sources=sources, skin_pixels=skin_pixels,
     )  # fmt: skip
     Image.fromarray(texture).save(work / 'atlas.png')
     Image.fromarray(sources * 60).save(

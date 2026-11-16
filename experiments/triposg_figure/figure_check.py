@@ -42,7 +42,10 @@ LIMITS = {
     'asymmetry': (0.25, 0.4),  # difference of left and right bone lengths over their mean
     'head_tilt': (15.0, 30.0),  # degrees the neck-to-head line is off the donor's
     'patchiness': (0.06, 0.15),  # share of garment faces whose colour is far from their neighbours'
-    'skin_on_garment': (0.01, 0.04),  # share of garment faces coloured like the figure's skin where their neighbours are not
+    'skin_on_garment': (
+        0.01,
+        0.04,
+    ),  # share of garment faces coloured like the figure's skin where their neighbours are not
 }
 SPIKE_SIZE = 0.05
 EXPOSURE_DEPTH = 0.01  # metres: a body vertex this far outside the cloth round it is showing
@@ -484,7 +487,9 @@ def _lab(rgb: np.ndarray) -> np.ndarray:
     xyz = linear @ np.array([[0.4124, 0.2126, 0.0193], [0.3576, 0.7152, 0.1192], [0.1805, 0.0722, 0.9505]])
     xyz = xyz / np.array([0.95047, 1.0, 1.08883])
     f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16.0 / 116.0)
-    return np.stack([116.0 * f[:, 1] - 16.0, 500.0 * (f[:, 0] - f[:, 1]), 200.0 * (f[:, 1] - f[:, 2])], axis=1)
+    return np.stack(
+        [116.0 * f[:, 1] - 16.0, 500.0 * (f[:, 0] - f[:, 1]), 200.0 * (f[:, 1] - f[:, 2])], axis=1
+    )
 
 
 GARMENT_FACES = (4, 5, 6, 7, 8, 16, 17)
@@ -492,14 +497,20 @@ SKIN_FACES = (11, 12, 13, 14, 15)
 
 
 def check_texture(
-    positions: np.ndarray, triangles: np.ndarray, uv: np.ndarray, atlas: np.ndarray, face_labels: np.ndarray, height: float, reach: float = 0.04
+    positions: np.ndarray,
+    triangles: np.ndarray,
+    uv: np.ndarray,
+    atlas: np.ndarray,
+    face_labels: np.ndarray,
+    height: float,
+    reach: float = 0.04,
 ) -> dict:
     """Judge the colours of a figure's garments: ``{'measures', 'flags'}`` for ``patchiness`` and ``skin_on_garment``.
 
     Each face takes the colour of the atlas at its centre.  Among the faces labelled as garments, ``patchiness`` is the share whose colour differs by more than 30
     (CIE Lab) from the median of the garment faces within ``reach`` (metres, scaled to the figure's ``height``), and ``skin_on_garment`` the share that is
-    within 15 of the figure's skin colour (the median of the faces labelled face, arm or leg) where the garment's own median colour is more than 25 away: skin
-    baked where a garment should be, as a hidden flank filled from an arm.  Patterns (stripes, prints) show as patchiness, and
+    within 15 of the figure's skin colour (the median of the faces labelled face, arm or leg) where the garment's own median colour is more than 25 away, and the face touches no skin face (a label
+    boundary a face out is not a flank): skin baked where a garment should be, as a hidden flank filled from an arm.  Patterns (stripes, prints) show as patchiness, and
     ``outliers`` ranks them against other figures.
     """
     from scipy.spatial import cKDTree
@@ -526,9 +537,26 @@ def check_texture(
         differ[k] = np.linalg.norm(colour[rows[k]] - surrounding[k])
     patchy = float((differ > 30.0).mean())
     like_skin = np.linalg.norm(colour[rows] - skin_colour, axis=1) < 15.0
-    typical = {label: np.median(colour[rows[face_labels[rows] == label]], axis=0) for label in np.unique(face_labels[rows])}
-    away = np.array([np.linalg.norm(typical[label] - skin_colour) > 25.0 for label in face_labels[rows]])  # a garment that is itself skin-coloured is not judged
-    skinny = float((like_skin & away).mean())
-    results.judge('patchiness', patchy, f'{patchy:.1%} of garment faces differ in colour from their neighbours')
-    results.judge('skin_on_garment', skinny, f'{skinny:.1%} of garment faces are skin-coloured among faces that are not')
-    return {'measures': {k: round(v, 4) for k, v in results.measures.items()}, 'flags': [flag.as_dict() for flag in results.flags]}
+    typical = {
+        label: np.median(colour[rows[face_labels[rows] == label]], axis=0)
+        for label in np.unique(face_labels[rows])
+    }
+    away = np.array(
+        [np.linalg.norm(typical[label] - skin_colour) > 25.0 for label in face_labels[rows]]
+    )  # a garment that is itself skin-coloured is not judged
+    _, welded = np.unique(np.round(positions, 6), axis=0, return_inverse=True)
+    welded = welded.reshape(-1)
+    beside_skin = np.isin(welded[triangles[rows]], np.unique(welded[triangles[skin]])).any(
+        axis=1
+    )  # a label boundary a face out is not skin baked on a garment
+    skinny = float((like_skin & away & ~beside_skin).mean())
+    results.judge(
+        'patchiness', patchy, f'{patchy:.1%} of garment faces differ in colour from their neighbours'
+    )
+    results.judge(
+        'skin_on_garment', skinny, f'{skinny:.1%} of garment faces are skin-coloured among faces that are not'
+    )
+    return {
+        'measures': {k: round(v, 4) for k, v in results.measures.items()},
+        'flags': [flag.as_dict() for flag in results.flags],
+    }

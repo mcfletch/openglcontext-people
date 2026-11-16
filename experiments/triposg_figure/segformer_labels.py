@@ -1,6 +1,6 @@
-"""Garment and body-part labels for the corpus fronts: python segformer_labels.py [NAME ...]
+"""Garment and body-part labels for the corpus pictures: python segformer_labels.py [--view front|side|back] [NAME ...]
 
-For each character writes ``corpus/NAME/work/triposg/labels_front.png``, a mode-L picture the size of ``front.png`` whose pixel
+For each character writes ``corpus/NAME/work/triposg/labels_front.png`` (``labels_side.png`` for ``--view side``), a mode-L picture the size of ``front.png`` whose pixel
 values are the class numbers of ``mattmdjaga/segformer_b2_clothes`` (``CLASSES``; 0 is background).  The photograph is cut
 out by a rembg model first and the segmenter sees the person's bounding box, so it is not given the backdrop.
 
@@ -39,22 +39,32 @@ def label_photo(photo: Image.Image, processor, model) -> np.ndarray:
     crop = photo.crop((left, top, right, bottom))
     with torch.no_grad():
         logits = model(**processor(images=crop, return_tensors='pt')).logits
-    up = torch.nn.functional.interpolate(logits, size=(bottom - top, right - left), mode='bilinear', align_corners=False)
+    up = torch.nn.functional.interpolate(
+        logits, size=(bottom - top, right - left), mode='bilinear', align_corners=False
+    )
     labels = np.zeros((photo.height, photo.width), np.uint8)
     labels[top:bottom, left:right] = up.argmax(1)[0].numpy()
     return labels
 
 
 def main() -> None:
-    names = sys.argv[1:] or sorted(p.name for p in CORPUS.iterdir() if (p / 'work' / 'triposg' / 'front.png').exists())
+    arguments = sys.argv[1:]
+    view = 'front'
+    if '--view' in arguments:
+        at = arguments.index('--view')
+        view = arguments[at + 1]
+        del arguments[at : at + 2]
+    names = arguments or sorted(
+        p.name for p in CORPUS.iterdir() if (p / 'work' / 'triposg' / f'{view}.png').exists()
+    )
     processor = SegformerImageProcessor.from_pretrained(MODEL)
     model = AutoModelForSemanticSegmentation.from_pretrained(MODEL).eval()
     assert [model.config.id2label[i].lower() for i in range(len(CLASSES))] == CLASSES
     for name in names:
         work = CORPUS / name / 'work' / 'triposg'
-        photo = Image.open(work / 'front.png').convert('RGB')
+        photo = Image.open(work / f'{view}.png').convert('RGB')
         labels = label_photo(photo, processor, model)
-        Image.fromarray(labels, 'L').save(work / 'labels_front.png')
+        Image.fromarray(labels, 'L').save(work / f'labels_{view}.png')
         print(name, {CLASSES[k]: int((labels == k).sum()) for k in np.unique(labels) if k})
 
 

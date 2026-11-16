@@ -91,6 +91,10 @@ The side photograph shows the arm hanging at the figure's side, which the A-pose
 the figure's skin hue, as light as the skin or within `SKIN_LIGHTNESS` of it and not grey (`_cloth_not_skin`), judged on the picture's own colour before the exposure match darkens it. The
 skin colour is the median of the arm and leg texels the front and back photographs paint.
 
+`segformer_labels.py --view side` labels the side photograph too (`labels_side.png`), and `apply_bake.side_skin` passes what it calls skin (face, arms, legs, grown 4 pixels) to the bake: a
+garment texel takes nothing from those pixels, which is what removes the arm hanging at the figure's side from a torso that the mesh holds it away from. That works where colour cannot,
+since a cream apron is the colour of skin. `figure_check`'s `skin_on_garment` ignores a garment face that touches a skin face, as a label boundary a face out is not a ghost.
+
 The generated full-body side photograph does not paint the head of a figure whose head has pictures of its own: a texel those leave bare takes its colour from the head, and the side photograph's tone showed as flat pale patches on the cheeks and jaw.
 
 A turned head picture is glossier or flatter than the restored one, and one exposure offset leaves a pale slab with a hard edge where they meet. `atlas_bake._tone_match` brings

@@ -878,3 +878,39 @@ class TestSkinOnClothLighter:
             [[235.0, 190.0, 170.0], [80.0, 50.0, 35.0], [40.0, 40.0, 40.0], [210.0, 215.0, 220.0]]
         )  # paler skin, brown leather, black, pale grey
         assert bake._cloth_not_skin(groups, colours, skin).tolist() == [False, True, True, True]
+
+
+class TestSkinColour:
+    def test_the_limbs_give_the_skin_colour_when_there_are_enough_of_them(self):
+        groups = np.array([12] * 300 + [11] * 300)
+        colours = np.vstack(
+            [np.tile([200.0, 150.0, 130.0], (300, 1)), np.tile([230.0, 180.0, 160.0], (300, 1))]
+        )
+        assert bake._figure_skin(groups, colours, np.ones(600, bool)).tolist() == [200.0, 150.0, 130.0]
+
+    def test_the_face_gives_it_where_sleeves_and_trousers_hide_the_limbs(self):
+        groups = np.array([12] * 20 + [11] * 300)
+        colours = np.vstack(
+            [np.tile([200.0, 150.0, 130.0], (20, 1)), np.tile([230.0, 180.0, 160.0], (300, 1))]
+        )
+        assert bake._figure_skin(groups, colours, np.ones(320, bool)).tolist() == [230.0, 180.0, 160.0]
+
+    def test_with_neither_there_is_none(self):
+        groups = np.array([4] * 400)
+        assert bake._figure_skin(groups, np.ones((400, 3)), np.ones(400, bool)) is None
+
+
+class TestPictureFlag:
+    def test_a_point_takes_the_value_of_the_picture_where_the_camera_puts_it(self):
+        camera = labels.FrontCamera(
+            scale=100.0, cx=0.0, cy=0.0, size=200
+        )  # the picture's middle is the origin, 100 pixels to a unit
+        picture = np.zeros((200, 200), bool)
+        picture[80:120, 150:190] = True  # to the right of the middle, and a little above it
+        points = np.array([[0.7, 0.0, 0.3], [-0.7, 0.0, 0.3], [0.0, 0.0, 0.3]])
+        assert bake._picture_flag(points, camera, picture).tolist() == [True, False, False]
+
+    def test_a_point_outside_the_picture_is_not_flagged(self):
+        camera = labels.FrontCamera(scale=100.0, cx=0.0, cy=0.0, size=200)
+        picture = np.ones((200, 200), bool)
+        assert not bake._picture_flag(np.array([[5.0, 0.0, 0.0]]), camera, picture).any()

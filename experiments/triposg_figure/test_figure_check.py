@@ -220,6 +220,22 @@ class TestTexture:
         assert report['measures']['skin_on_garment'] > 0.03
         assert [flag for flag in report['flags'] if flag['code'] == 'skin_on_garment']
 
+    def test_a_garment_face_touching_skin_is_not_flagged_for_being_skin_coloured(self):
+        positions, triangles, uv, labels = self.sheet()
+        labels = labels.copy()
+        labels[:20] = 14
+        atlas = self.atlas(np.s_[:3, :])
+        atlas[4:5, :] = (
+            200,
+            150,
+            120,
+        )  # the row of garment faces beside the skin: where a label boundary is a face out
+        report = figure_check.check_texture(positions, triangles, uv, atlas, labels, 1.7)
+        assert report['measures']['skin_on_garment'] == 0.0
+
     def test_a_figure_with_no_skin_faces_is_not_judged(self):
         positions, triangles, uv, labels = self.sheet()
-        assert figure_check.check_texture(positions, triangles, uv, self.atlas(), labels, 1.7) == {'measures': {}, 'flags': []}
+        assert figure_check.check_texture(positions, triangles, uv, self.atlas(), labels, 1.7) == {
+            'measures': {},
+            'flags': [],
+        }

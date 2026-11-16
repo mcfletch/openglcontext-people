@@ -285,6 +285,27 @@ def _like_skin(
     return np.linalg.norm(lab - np.median(lab[labelled], axis=0), axis=1) < reach
 
 
+def _figure_skin(
+    groups: np.ndarray, colours: np.ndarray, painted: np.ndarray, minimum: int = 200
+) -> np.ndarray | None:
+    """The median colour (3,) of the ``painted`` texels labelled arm or leg, or where sleeves and trousers leave fewer than ``minimum`` of them, of those labelled face; None with neither."""
+    for labels in (LIMB_SKIN_LABELS, (FACE_LABEL,)):
+        chosen = painted & np.isin(groups, labels)
+        if chosen.sum() >= minimum:
+            return np.median(colours[chosen], axis=0)
+    return None
+
+
+def _picture_flag(points: np.ndarray, camera, picture: np.ndarray) -> np.ndarray:
+    """A boolean per point: the (``size``, ``size``) boolean ``picture`` at the pixel the front ``camera`` puts it, False for a point outside the picture."""
+    pixel = camera.project(points)
+    columns, rows = np.rint(pixel[:, 0] - 0.5).astype(int), np.rint(pixel[:, 1] - 0.5).astype(int)
+    inside = (columns >= 0) & (columns < camera.size) & (rows >= 0) & (rows < camera.size)
+    out = np.zeros(len(points), bool)
+    out[inside] = picture[rows[inside], columns[inside]]
+    return out
+
+
 def _cloth_not_skin(groups: np.ndarray, colours: np.ndarray, skin: np.ndarray | None) -> np.ndarray:
     """A boolean per texel, False for a garment-labelled texel whose ``colours`` are skin: of the hue of the figure's ``skin`` colour (3,), as light as it or lighter, and not grey.
 
@@ -488,6 +509,7 @@ def bake(
     neck: tuple[float, float] | None = None,
     mirrors: dict[str, float] | None = None,
     delight: bool = False,
+    skin_pixels: dict[str, np.ndarray] | None = None,
 ) -> np.ndarray:
     """The atlas picture, (size, size, 3) uint8, of the mesh painted from the ``photos`` of its ``cameras`` ('front', 'back' and 'side').
 
@@ -500,7 +522,7 @@ def bake(
     clothes (``NOT_HEAD``) within ``head``, a centre and a radius: full weight inside the radius and none beyond one and four tenths of it, at ``FACE_GAIN`` times the weight a primary view
     has, so they take the head over from the front and back photographs where they see it.  They are matched to the primary views in exposure first, and a face colour is refused where it is far from the palette of its label or from the front and back photographs'
     colour, unless ``aligned``: a head picture the head's mesh was modelled from has its eyes, lips and brows where the mesh has them, and those differ from the skin around them.
-    ``delight`` lifts the baked shadows of clothes and limbs (``delight_surface``).  ``mirrors`` names views whose picture is of the head's other side: it maps the view to the x of the head's midline, and the view is seen through its camera by the head reflected in that plane.
+    ``skin_pixels`` maps a side view's name to a boolean picture of what the segmenter calls skin in it; a garment texel takes nothing from there.  ``delight`` lifts the baked shadows of clothes and limbs (``delight_surface``).  ``mirrors`` names views whose picture is of the head's other side: it maps the view to the x of the head's midline, and the view is seen through its camera by the head reflected in that plane.
     With ``aligned`` a turned picture's weight also falls where its colour is far from the restored picture's.  ``neck``, a height and a fade length below it, makes the head region
     everything above the height except what is labelled as clothes beyond ``FACE_CORE`` of the head's radius from its centre (a grafted head ends at its neck; a collar is not the head) and fades it out over the fade.  The texels of the head region that no view sees are
     filled from the painted ones of the whole region, not those of their own label.
@@ -646,8 +668,7 @@ def bake(
     by_primary = primary_mass > MIN_MASS
     if by_primary.any():
         known = primary_colour[by_primary]
-        limbs = by_primary & np.isin(groups, LIMB_SKIN_LABELS)
-        limb_skin = np.median(primary_colour[limbs], axis=0) if limbs.sum() >= 200 else None
+        limb_skin = _figure_skin(groups, primary_colour, by_primary)
         fade = np.clip(
             1.0 - (primary_mass + face_mass) / SIDE_FADE, 0.0, 1.0
         )  # a side view gives way to the front and back, and to a head picture, where they see squarely
@@ -659,6 +680,11 @@ def bake(
             allowed = _cloth_not_skin(
                 groups, colour, limb_skin
             )  # on the picture's own colours: the exposure match below would darken a skin out of recognition
+            if skin_pixels is not None and name in skin_pixels:
+                shown = _picture_flag(points @ views[name].T, cameras[name], skin_pixels[name])
+                allowed &= ~(
+                    np.isin(groups, CLOTH_LABELS) & shown
+                )  # the segmenter calls this pixel skin: the arm at the figure's side, say
             colour = _matched(colour, groups, primary_colour, by_primary & sees, sees)
             weight = weight * fade * allowed
             if aligned:
