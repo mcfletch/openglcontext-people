@@ -54,7 +54,7 @@ LIFT_GROUPS = (
     15,
 )  # the labels whose baked shadows ``delight_surface`` lifts: clothes and the skin of arms and legs
 SAME_HUE = 8.0  # the CIE a-b distance from the surrounding colour at which a dark texel's lift has fallen to a third: past it, it is a pattern and not a shadow
-FACE_CORE = 0.5  # the share of the head region's radius within which every label is the head
+FACE_CORE = 0.7  # the share of the head region's radius within which every label is the head
 FACE_FEATURES = 0.45  # the share of the head region's radius within which the eyes, lips and brows lie: skin-labelled texels there keep their label whatever their colour
 NECK_BAND = 1.2  # head radii below the neck cut that the skin of the neck and chest is evened out
 HEAD_GROUP = 255  # the group every texel of the head region is filled as, whatever its label

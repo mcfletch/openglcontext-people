@@ -318,6 +318,20 @@ class TestGraftedHead:
         assert above.sum() > 5
         assert (painted_by[above] == 4).sum() == 0
 
+    def test_a_clothes_label_within_seven_tenths_of_the_radius_is_still_the_face(self, viewer):
+        centre, _, painted_by = TestFaceViews().scene(
+            viewer,
+            lambda c: np.full(len(c), 4, np.uint8),
+            (220, 30, 30),
+            (np.array([0.0, 0.0, 0.0]), 1.0),
+            aligned=True,
+            neck=(0.1, 0.1),
+        )  # a beard the segmenter calls a jacket lies about 0.6 radii from the face's centre
+        surface = np.linalg.norm(centre, axis=1)
+        above = (centre[:, 2] > 0.3) & (centre[:, 1] > 0.15)
+        assert above.sum() > 5 and 0.5 < (surface[above] / 1.0).mean() < 0.7
+        assert (painted_by[above] == 4).mean() > 0.9
+
     def test_a_turned_picture_that_disagrees_with_the_restored_one_loses_to_it(self, viewer):
         positions, faces = ball()
         face_labels = np.full(len(faces), 11, np.uint8)
@@ -942,3 +956,4 @@ class TestSideOnAlignedHead:
         flank = np.abs(middle[:, 0]) > 0.5
         assert flank.sum() > 10
         assert (painted_by[flank] == 2).mean() > 0.5
+

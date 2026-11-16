@@ -183,26 +183,28 @@ class Volume:
 
     The generator models a head from a picture of the face, and what lies behind it (a headscarf's drape, a bun, the hair's volume) it makes as a bare skull.  The body model sees the
     whole figure and has that bulk, though not the face.  ``profile`` is the (``ELEVATIONS``, ``AZIMUTHS``) grid of the farthest distance from ``centre`` at which the body's head
-    surface lies in each direction, 0 where it has none.  ``apply`` pushes a point outward to that distance, never inward and by no more than ``LIMIT`` radii, with a weight that is
-    nothing across the face (``FACE_FROM`` to ``FACE_TO`` of the way to straight ahead, +z) and above the neck cut, so the face and the join to the neck stay as they are.
+    surface lies in each direction, 0 where it has none.  ``apply`` pushes a point outward to that distance, never inward and by no more than ``LIMIT`` radii.  ``centre`` is the middle
+    of the face's surface, so the weight is nothing for a point ahead of it or less than ``FACE_FROM`` of the figure's ``height`` behind it, rising to the whole at ``FACE_TO``: the
+    face and its cheeks stay as the generator made them and the weight is the same to either side.  It is also nothing below the neck cut, so the join to the neck stays as it is.
     """
 
     ELEVATIONS = 36
     AZIMUTHS = 72
     LIMIT = 0.5  # the most a point moves outward, in head radii
     FACE_FROM, FACE_TO = (
-        0.2,
-        0.6,
-    )  # the cosine to straight ahead at which the weight starts to fall and at which it is nothing
+        0.02,
+        0.06,
+    )  # the depth behind the face's centre, in figure heights, at which the weight starts to rise and at which it is whole
     NECK_FROM, NECK_TO = (
         -0.5,
         -0.2,
     )  # the sine of the elevation below which the weight is nothing and above which it is whole
 
-    def __init__(self, profile: np.ndarray, centre: np.ndarray, radius: float):
+    def __init__(self, profile: np.ndarray, centre: np.ndarray, radius: float, height: float):
         self.profile = profile
         self.centre = centre
         self.radius = radius
+        self.height = height
 
     @staticmethod
     def _bins(direction: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -214,8 +216,8 @@ class Volume:
         return rows, columns
 
     @classmethod
-    def build(cls, body: np.ndarray, centre: np.ndarray, radius: float) -> Volume:
-        """The volume of the head in ``body`` ((N, 3) points on its surface, the body's own and any ``rear_outline`` adds): the points within two radii of ``centre`` and above the neck's elevation, farthest first in each direction."""
+    def build(cls, body: np.ndarray, centre: np.ndarray, radius: float, height: float) -> Volume:
+        """The volume of the head in ``body`` ((N, 3) points on its surface, the body's own and any ``rear_outline`` adds) for a figure ``height`` tall: the points within two radii of ``centre`` and above the neck's elevation, farthest first in each direction."""
         from scipy import ndimage
 
         offset = np.asarray(body, float) - centre
@@ -232,6 +234,7 @@ class Volume:
             ndimage.gaussian_filter(profile, 1.0, mode=('nearest', 'wrap')),
             np.asarray(centre, float),
             float(radius),
+            float(height),
         )
 
     def apply(self, points: np.ndarray) -> np.ndarray:
@@ -241,7 +244,8 @@ class Volume:
         direction = offset / np.maximum(distance, 1e-12)[:, None]
         rows, columns = self._bins(direction)
         wanted = self.profile[rows, columns]
-        weight = _smooth((self.FACE_TO - direction[:, 2]) / (self.FACE_TO - self.FACE_FROM)) * _smooth(
+        behind = -offset[:, 2] / self.height
+        weight = _smooth((behind - self.FACE_FROM) / (self.FACE_TO - self.FACE_FROM)) * _smooth(
             (direction[:, 1] - self.NECK_FROM) / (self.NECK_TO - self.NECK_FROM)
         )
         extra = np.clip(wanted - distance, 0.0, self.LIMIT * self.radius) * weight * (wanted > 0.0)
@@ -249,13 +253,13 @@ class Volume:
 
     def save(self, path: Path) -> None:
         """Write the volume to ``path`` (an .npz)."""
-        np.savez(path, profile=self.profile, centre=self.centre, radius=self.radius)
+        np.savez(path, profile=self.profile, centre=self.centre, radius=self.radius, height=self.height)
 
     @classmethod
     def load(cls, path: Path) -> Volume:
         """The volume ``save`` wrote to ``path``."""
         data = np.load(path)
-        return cls(data['profile'], data['centre'], float(data['radius']))
+        return cls(data['profile'], data['centre'], float(data['radius']), float(data['height']))
 
 
 def rear_outline(

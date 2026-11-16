@@ -135,6 +135,7 @@ class TestVolume:
 
     CENTRE = np.array([0.0, 0.6, 0.0])
     RADIUS = 0.4
+    HEIGHT = 2.0
 
     def body_head(self):
         """A ball of radius 0.4, and a second ball of radius 0.3 centred 0.15 behind it, so the body is 0.25 deeper behind."""
@@ -146,7 +147,7 @@ class TestVolume:
         return np.vstack([front, rear])
 
     def volume(self):
-        return conform.Volume.build(self.body_head(), self.CENTRE, self.RADIUS)
+        return conform.Volume.build(self.body_head(), self.CENTRE, self.RADIUS, self.HEIGHT)
 
     def test_the_back_is_pushed_out_to_the_body(self):
         point = self.CENTRE + [0.0, 0.0, -0.4]
@@ -156,6 +157,15 @@ class TestVolume:
     def test_the_face_does_not_move(self):
         point = self.CENTRE + [0.0, 0.0, 0.4]
         assert np.allclose(self.volume().apply(point[None]), point)
+
+    def test_a_cheek_beside_the_face_does_not_move(self):
+        point = self.CENTRE + [0.35, 0.0, -0.03]  # level with the face's middle and far to one side
+        assert np.allclose(self.volume().apply(point[None]), point)
+
+    def test_a_point_well_behind_the_face_is_pushed_whatever_its_direction(self):
+        point = self.CENTRE + [0.12, 0.0, -0.3]
+        moved = self.volume().apply(point[None])[0]
+        assert moved[0] > point[0] + 0.01 and moved[2] < point[2] - 0.01
 
     def test_a_point_below_the_neck_cut_does_not_move(self):
         point = self.CENTRE + [0.0, -0.4, -0.05]
@@ -208,7 +218,10 @@ class TestRearOutline:
         outline = np.column_stack([np.zeros(40), np.linspace(0.45, 0.75, 40), np.full(40, -0.55)])
         plain = TestVolume().volume()
         extended = conform.Volume.build(
-            np.vstack([TestVolume().body_head(), outline]), TestVolume.CENTRE, TestVolume.RADIUS
+            np.vstack([TestVolume().body_head(), outline]),
+            TestVolume.CENTRE,
+            TestVolume.RADIUS,
+            TestVolume.HEIGHT,
         )
         point = TestVolume.CENTRE + [0.0, 0.0, -0.42]
         assert extended.apply(point[None])[0][2] < plain.apply(point[None])[0][2] - 0.03
