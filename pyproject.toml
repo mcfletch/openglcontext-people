@@ -69,10 +69,14 @@ addopts = "-ra --doctest-modules --import-mode=importlib"
 
 [tool.openglcontext-checks]
 select = ["OGC121", "OGC131", "OGC141", "OGC223"]
+# the exploratory scripts of earlier fitting trials: written as one-off drivers, not gated; experiments/triposg_figure and the package are
+exclude = ["experiments/clothes_reduce/*", "experiments/image_fit/*", "experiments/image_fit_scan/*", "experiments/triposr_trial/*"]
 
 [tool.ruff]
 line-length = 110
 target-version = "py310"
+# the exploratory scripts of earlier fitting trials: written as one-off drivers (semicolons, star imports), not gated; experiments/triposg_figure and the package are
+extend-exclude = ["experiments/clothes_reduce", "experiments/image_fit", "experiments/image_fit_scan", "experiments/triposr_trial"]
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "B", "I", "UP", "SIM", "C4", "PGH003", "PGH004", "PLE0604", "PLE0605",
