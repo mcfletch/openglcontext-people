@@ -150,7 +150,7 @@ Because the head was modelled from the restored picture, the picture is register
 - The landmarks and the outline leave out whatever has neither, the ears above all (MediaPipe has no ear points). `face_cameras.refine_alignment` renders the head at 200 000
   triangles through the view's camera, so the ear's helix and the folds of the lips are edges, and `edge_register.register` matches patches of that render's edge map to the
   warped picture's by normalised cross-correlation (patches of 96 pixels searched within 48, then 48 within 14), carries the matches over the picture as a smooth, fold-free
-  displacement, and applies it to the picture and its mask. The refinement is kept where it raises `edge_register.agreement`, the correlation of the two edge maps over the head
+  displacement, and applies it to the picture and its mask within a ring round the face's oval (`EDGE_BAND`, 12 per cent of the picture's side: the ears, the hairline and the jaw), since the strands of hair across the rest of the picture are all edges and match one another anywhere, and a field there ripples the hair. The refinement is kept where it raises `edge_register.agreement`, the correlation of the two edge maps over the head
   above the chin, by more than 0.01; both values are in `face_cameras.json` as `edge_agreement`. On the redhead the turned views went from 0.26 to 0.40.
 
 ### The head moved toward its picture

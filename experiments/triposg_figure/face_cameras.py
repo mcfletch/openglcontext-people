@@ -332,6 +332,9 @@ def lit_render(
     return lit, covered
 
 
+EDGE_BAND = 0.12  # the width, in shares of the picture's side, of the ring round the face's oval in which the edges of the render move the picture
+
+
 def refine_alignment(
     lit: np.ndarray, covered: np.ndarray, picture: np.ndarray, chin: float, oval: np.ndarray | None
 ) -> tuple[np.ndarray | None, dict, np.ndarray | None]:
@@ -339,7 +342,7 @@ def refine_alignment(
 
     ``lit`` is a render of the high-resolution head, so it has the ear's helix and the folds of the lips as edges, which the landmarks of the warp do not.  Only the
     rows above ``chin`` count, the outline of the render is left out, and the face's own oval (``oval``, the landmarks' face outline, (N, 2) pixels of the render; None leaves the picture as it is)
-    is left alone: the landmarks have placed the picture there to within a few pixels, and the edges of a shaded render and of a photograph do not agree well enough to move it.  The report has the edge agreement before and after.
+    is left alone: the landmarks have placed the picture there to within a few pixels, and the edges of a shaded render and of a photograph do not agree well enough to move it.  Beyond ``EDGE_BAND`` of the oval the picture is left alone too.  The report has the edge agreement before and after.
     """
     import edge_register
     from PIL import Image
@@ -350,15 +353,21 @@ def refine_alignment(
     if oval is None:
         return None, {}, None
     weight = edge_register.outside(oval, lit.shape)
+    band = 1.0 - edge_register.outside(
+        oval, lit.shape, grow=int(EDGE_BAND * size)
+    )  # beside the face (the ears, the hairline, the jaw), not across the hair, whose strands are all edges and match one another anywhere
     region = ndimage.binary_erosion(covered, iterations=6) & (weight > 0.3)
     region[int(chin) :] = False
     mesh_edges = np.where(region, edge_register.edge_map(lit), 0.0)
     picture_edges = np.where(
         ndimage.binary_dilation(region, iterations=30), edge_register.edge_map(grey), 0.0
     )
-    field = edge_register.register(mesh_edges, picture_edges, region) * weight[..., None]
-    before = edge_register.agreement(mesh_edges, picture_edges, region)
-    after = edge_register.agreement(mesh_edges, edge_register.warp(picture_edges, field), region)
+    field = edge_register.register(mesh_edges, picture_edges, region) * (weight * band)[..., None]
+    judged = region & (band > 0.3)  # where the field is applied
+    if not judged.any():
+        return None, {}, None
+    before = edge_register.agreement(mesh_edges, picture_edges, judged)
+    after = edge_register.agreement(mesh_edges, edge_register.warp(picture_edges, field), judged)
     report = {'edge_agreement': [round(before, 3), round(after, 3)]}
     if after <= before + 0.01:
         return None, report, None

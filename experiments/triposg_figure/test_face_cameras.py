@@ -158,3 +158,30 @@ class TestWarp:
         # a point of the mesh at (c, r) takes the picture at (c + 12, r - 7): the block appears 12 px left and 7 px lower
         assert out[550 + 7, 562 - 12] == 255
         assert out[550 + 7, 562 + 80] == 0
+
+
+class TestRefineAlignment:
+    def scene(self):
+        from scipy.ndimage import gaussian_filter
+
+        size = 416
+        rng = np.random.default_rng(2)
+        texture = np.zeros((size, size))
+        rows, columns = rng.integers(20, size - 20, (2, 160))
+        texture[rows, columns] = rng.uniform(0.5, 1.0, 160)  # scattered spots, each its own landmark to match
+        texture = gaussian_filter(texture, 4.0)
+        texture = (texture - texture.min()) / np.ptp(texture)
+        lit = np.dstack([texture] * 3)
+        picture = np.roll(texture, 6, axis=1)  # the picture lies six pixels to the right of the render
+        angles = np.linspace(0.0, 2 * np.pi, 36, endpoint=False)
+        oval = np.column_stack([208 + 60 * np.cos(angles), 190 + 70 * np.sin(angles)])
+        covered = np.ones((size, size), bool)
+        return lit, covered, (np.dstack([picture] * 3) * 255).astype(np.uint8), oval
+
+    def test_the_correction_is_made_beside_the_face_and_not_far_from_it(self):
+        lit, covered, picture, oval = self.scene()
+        field, _, _ = face_cameras.refine_alignment(lit[..., 0] * 255, covered, picture, 400.0, oval)
+        assert field is not None
+        row, near, far = 190, 208 + 85, 40  # beside the face's oval, and in the corner of the picture
+        assert abs(field[row, near, 0]) > 3.0
+        assert abs(field[row, far, 0]) < 1.0
