@@ -702,6 +702,10 @@ def bake(
                     np.isin(groups, CLOTH_LABELS) & shown
                 )  # the segmenter calls this pixel skin: the arm at the figure's side, say
             allowed[sees] = _vote(points[sees], allowed[sees])
+            if aligned:
+                allowed &= ~(
+                    head_group & (groups == FACE_LABEL)
+                )  # a face has its head pictures; a side photograph's tone differs from theirs, and where they meet the border shows as a patch
             colour = _matched(colour, groups, primary_colour, by_primary & sees, sees)
             weight = weight * fade * allowed
             candidate = weight > MIN_MASS

@@ -931,9 +931,9 @@ class TestPictureFlag:
 
 
 class TestSideOnAlignedHead:
-    def test_the_side_photograph_paints_the_flank_of_a_head_that_the_head_picture_does_not_see(self, viewer):
+    def baked(self, viewer, label):
         positions, faces = ball()
-        face_labels = np.full(len(faces), 11, np.uint8)
+        face_labels = np.full(len(faces), label, np.uint8)
         new_positions, new_faces, uv = bake.unwrap(positions, faces, face_labels, resolution=128)
         red = np.zeros((SIZE, SIZE, 3), np.uint8)
         red[:] = (220, 30, 30)
@@ -952,10 +952,19 @@ class TestSideOnAlignedHead:
         )  # fmt: skip
         pixel = (uv[new_faces].mean(axis=1) * 127).astype(int)
         painted_by = sources[pixel[:, 1], pixel[:, 0]]
-        middle = new_positions[new_faces].mean(axis=1)
-        flank = np.abs(middle[:, 0]) > 0.5
+        flank = np.abs(new_positions[new_faces].mean(axis=1)[:, 0]) > 0.5
+        return painted_by, flank
+
+    def test_the_side_photograph_paints_the_flank_of_a_hooded_head_that_the_head_picture_does_not_see(self, viewer):
+        painted_by, flank = self.baked(viewer, 4)  # a scarf or a hood, labelled clothes
         assert flank.sum() > 10
         assert (painted_by[flank] == 2).mean() > 0.5
+
+    def test_the_side_photograph_does_not_paint_the_skin_of_the_face(self, viewer):
+        painted_by, flank = self.baked(viewer, 11)
+        assert flank.sum() > 10
+        assert (painted_by[flank] == 2).sum() == 0  # its tone is not the head picture's, and a border between them shows as a patch
+
 
 
 
