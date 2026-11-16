@@ -187,33 +187,3 @@ class TestObliqueTexels:
         colour, weight = painter(sheet, near)
         assert (weight > 0.9).all() and np.allclose(colour, (200, 20, 20), atol=1)
         assert (painter(sheet, oblique)[1] == 0).all()  # nothing is seen, so nothing is filled from
-
-
-class TestFillByLabel:
-    def test_a_texel_no_picture_sees_takes_the_colour_of_its_own_label(self):
-        painter, sheet, behind = TestHeadPainter().painter()
-        points = np.vstack([sheet, behind])
-        normals = np.vstack([np.tile([0.0, 0.0, 1.0], (len(sheet), 1)), np.tile([0.0, 0.0, -1.0], (len(behind), 1))])
-        # the front sheet is half label 2 (red) and half label 11; give the label-11 half a green picture by painting it through a second view
-        groups = np.concatenate([np.where(sheet[:, 0] < 0, 2, 11), np.full(len(behind), 2)])
-        size = parametric_head.PICTURE
-        green = np.full((size, size, 3), (20, 200, 20), np.uint8)
-        left_half = np.zeros((size, size), bool)
-        left_half[:, : size // 2] = True  # the columns of x < 0: x grows with the column
-        red_view = painter.views[0]
-        painter.views = [
-            (red_view[0], red_view[1], red_view[2], red_view[3], red_view[4] & left_half, red_view[5]),
-            (red_view[0], red_view[1], red_view[2], green, red_view[4] & ~left_half, red_view[5]),
-        ]
-        colour, _ = painter(points, normals, groups)
-        assert np.allclose(colour[len(sheet) :], (200, 20, 20), atol=1)
-
-
-class TestChinHeight:
-    def test_the_height_is_that_of_the_chin_landmark(self, sphere_head, tmp_path, monkeypatch):
-        table = {str(parametric_head.CHIN): [0, 1.0, 0.0, 0.0]}
-        path = tmp_path / 'chin.json'
-        path.write_text(json.dumps(table))
-        monkeypatch.setattr(parametric_head, 'TABLE', path)
-        height = parametric_head.chin_height(sphere_head.positions, sphere_head.triangles)
-        assert height == pytest.approx(sphere_head.positions[sphere_head.triangles[0, 0], 1])

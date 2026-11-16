@@ -165,11 +165,13 @@ in the body's frame, with `{"parametric": true}` added to `graft_options.json`; 
 and cuts the neck lower (`PARAMETRIC_REACH`, 0.25 to 0.45 of a head's height below the chin landmark (the labels' chin runs down the neck where the skin is labelled face), where the neck is a cylinder; the generated head's cut at the chin crossed the jaw
 and showed as a torn strip). The cut stays above the shoulders because `rig_figure.py` binds everything above it rigidly to the head bone.
 
-`parametric_head.HeadPainter` colours the head's texels for `atlas_bake.bake` (its `painter` argument): each restored picture (`restore`, `left`, `right`) is warped to the head's landmarks,
-seen through the camera `face_cameras.camera_from_pixels` fits to them, and a texel takes the average of the pictures that see it (depth test within 6 mm, masks eroded by 8 pixels,
-weight the cosine of the angle to the surface cubed, none beyond 60 degrees: the base skull is smaller than the head in the picture, and a texel seen obliquely reads what lies beside it). The weight of the painted colour against the baked one is 1 once the pictures add up to 0.1 and falls to nothing in the 4 cm above
-the neck plane, so the neck blends into the body's colours. A texel no picture sees takes the distance-weighted average of the 16 nearest seen ones, so the back of the head carries on the hair or skin round it. Texels of the figure further than 8 mm from the head's surface are not the head's. Eyes are the eyeballs of the base mesh,
-coloured from the picture like the rest.
+`parametric_head.HeadPainter` colours the head's texels for `atlas_bake.bake` (its `painter` argument): each restored picture (`restore`, `left`, `right`) is warped to the head's landmarks and its mask
+eroded by 8 pixels, and seen through the camera `face_cameras.camera_from_pixels` fits to the landmarks. A picture's weight at a texel is the squared rise of the cosine of the angle to
+the surface from 0.3 to 0.8 (depth test within 6 mm), and the weights of the three pictures add. A texel with a weight of 0.5 or more is painted from the pictures alone; below that its colour is
+the share of the pictures and the rest a fill: a diffusion from the nearest painted texels (12 nearest seeds, then 40 rounds of neighbour means), which has no edge where two seeds are equally near, and does not follow the segmenter's hair and skin
+regions, whose edges are ragged. The base skull is smaller than the head in the picture, so a picture that sees a texel obliquely reads what lies beside it; that is why the weight falls to nothing
+at 72 degrees. The weight of the painted colour against the baked one is 1 on the head, and falls to nothing in the 4 cm above the neck plane, so the neck blends into the body's colours. A texel of the figure further than 8 mm from the head's surface
+is not the head's. Eyes are the eyeballs of the base mesh, coloured from the picture like the rest.
 
 `head_pipeline.py --parametric NAME` runs the sequence: `parametric_head`, `graft_head`, `face_landmarks`, `face_cameras`, `apply_labels`, `smooth_head`, `apply_bake`. The head's hair is the base skull painted from the pictures; hair that stands off the skull (a bun, loose curls, a hat's brim) is not modelled by it.
 

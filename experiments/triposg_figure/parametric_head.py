@@ -48,10 +48,10 @@ ANCHORS = 400  # points far from every landmark held where the similarity put th
 ANCHOR_DISTANCE = 0.04  # metres from the nearest landmark beyond which a vertex may be an anchor
 VISIBLE_DEPTH = 0.006  # metres: how far a texel's depth may differ from the picture's depth buffer where it is seen
 MASK_MARGIN = 8  # pixels the head pictures' masks are eroded by, so that a texel never reads the backdrop
-FACING_POWER = 3.0
-FACING_MIN = 0.5  # the cosine of the angle to the surface below which a picture does not paint: the base skull is smaller than the head in the picture, and a texel seen obliquely reads what lies beside it
-FULL_MASS = 0.1  # the picture weight at which a texel is painted wholly from the pictures
-FILL_NEIGHBOURS = 12  # the points a texel no picture sees takes its colour from
+FACING_MIN = 0.3  # the cosine of the angle to the surface below which a picture does not paint: the base skull is smaller than the head in the picture, and a texel seen obliquely reads what lies beside it
+FACING_RAMP = 0.5  # the cosine's rise over which a picture's weight grows from nothing to its full, squared
+FULL_MASS = 0.5  # the picture weight at which a texel is painted wholly from the pictures
+FILL_NEIGHBOURS = 12  # the points a texel the pictures do not see takes its colour from
 FILL_ROUNDS = 40  # the rounds of averaging that spread the seen colours over the unseen ones
 ON_HEAD = 0.008  # metres: how far a texel of the figure may lie from the head's surface and be the head's: smoothing the hair moves it by millimetres
 
@@ -291,32 +291,27 @@ def write_head(name: str) -> Path:
     return target
 
 
-def diffuse(
-    points: np.ndarray, colour: np.ndarray, seen: np.ndarray, unseen: np.ndarray, kinds: np.ndarray
-) -> np.ndarray:
-    """``colour`` (N, 3) with the ``unseen`` points given the smooth continuation of the ``seen`` ones of their own label.
+def diffuse(points: np.ndarray, colour: np.ndarray, seen: np.ndarray, unseen: np.ndarray) -> np.ndarray:
+    """``colour`` (N, 3) with the ``unseen`` points given the smooth continuation of the ``seen`` ones.
 
     Each unseen point starts at the mean of its ``FILL_NEIGHBOURS`` nearest seen points and then takes the mean of its nearest points, seen or not,
-    ``FILL_ROUNDS`` times, the seen points staying as they are: the fill is a diffusion, with no edge where two seen points are equally near.  A label with too few seen points
-    takes the seen points of every label.
+    ``FILL_ROUNDS`` times, the seen points staying as they are: the fill is a diffusion, with no edge where two seen points are equally near.  Labels play no part: the
+    segmenter's hair and skin regions have ragged edges that the fill would trace.
     """
     from scipy.spatial import cKDTree
 
+    group = np.nonzero(unseen | seen)[0]
+    known = seen[group]
+    wanted = np.nonzero(~known)[0]
     out = colour.copy()
-    for kind in np.unique(kinds[unseen]):
-        group = np.nonzero((unseen | seen) & (kinds == kind))[0]
-        if (seen[group]).sum() < FILL_NEIGHBOURS:
-            group = np.nonzero(unseen | seen)[0]
-        known = seen[group]
-        wanted = np.nonzero(~known)[0]
-        _, nearest = cKDTree(points[group[known]]).query(points[group[wanted]], k=FILL_NEIGHBOURS)
-        field = out[group].copy()
-        field[wanted] = field[known][nearest].mean(axis=1)  # the seen points nearest each unseen one seed the fill
-        _, around = cKDTree(points[group]).query(points[group[wanted]], k=FILL_NEIGHBOURS + 1)
-        around = around[:, 1:]
-        for _ in range(FILL_ROUNDS):
-            field[wanted] = field[around].mean(axis=1)
-        out[group[wanted]] = field[wanted]
+    _, nearest = cKDTree(points[group[known]]).query(points[group[wanted]], k=FILL_NEIGHBOURS)
+    field = out[group].copy()
+    field[wanted] = field[known][nearest].mean(axis=1)  # the seen points nearest each unseen one seed the fill
+    _, around = cKDTree(points[group]).query(points[group[wanted]], k=FILL_NEIGHBOURS + 1)
+    around = around[:, 1:]
+    for _ in range(FILL_ROUNDS):
+        field[wanted] = field[around].mean(axis=1)
+    out[group[wanted]] = field[wanted]
     return out
 
 
@@ -358,9 +353,7 @@ class HeadPainter:
             depth, _, identity = viewer.render((0.0, 0.0, 1.0), (centre[0], centre[1], 0.0), PICTURE / (2.0 * scale))[:3]
             self.views.append((rotation, scale, centre, warped, inside & (identity >= 0), depth))
 
-    def __call__(
-        self, points: np.ndarray, normals: np.ndarray, groups: np.ndarray | None = None
-    ) -> tuple[np.ndarray, np.ndarray]:
+    def __call__(self, points: np.ndarray, normals: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         from scipy import ndimage
 
         total, mass = np.zeros((len(points), 3)), np.zeros(len(points))
@@ -372,7 +365,7 @@ class HeadPainter:
             c, r = np.clip(column.astype(int), 0, PICTURE - 1), np.clip(row.astype(int), 0, PICTURE - 1)
             visible = inside & seen[r, c] & (np.abs(depth[r, c] - turned[:, 2]) < VISIBLE_DEPTH)
             facing = normals @ rotation[2]
-            weight = np.where(visible & (facing >= FACING_MIN), np.clip(facing, 0.0, 1.0) ** FACING_POWER, 0.0)
+            weight = np.where(visible, np.clip((facing - FACING_MIN) / FACING_RAMP, 0.0, 1.0) ** 2, 0.0)
             colour = np.stack(
                 [ndimage.map_coordinates(picture[..., k].astype(float), [row - 0.5, column - 0.5], order=1, mode='nearest') for k in range(3)],
                 axis=1,
@@ -381,13 +374,16 @@ class HeadPainter:
             mass += weight
         on_head = self.surface.query(points)[0] < ON_HEAD
         colour = total / np.maximum(mass, 1e-12)[:, None]
-        fade = np.clip((points[:, 1] - self.plane) / self.fade, 0.0, 1.0)
-        seen = on_head & (mass >= FULL_MASS)
-        weight = np.clip(mass / FULL_MASS, 0.0, 1.0) * on_head * fade
+        fade = np.clip((points[:, 1] - self.plane) / self.fade, 0.0, 1.0) * on_head
+        share = np.clip(mass / FULL_MASS, 0.0, 1.0)
+        seen = on_head & (share >= 1.0)
         unseen = on_head & ~seen
+        weight = share * fade
         if seen.sum() >= FILL_NEIGHBOURS and unseen.any():
-            colour[unseen] = diffuse(points, colour, seen, unseen, np.zeros(len(points), int) if groups is None else np.asarray(groups))[unseen]
-            weight[unseen] = np.maximum(weight[unseen], fade[unseen])
+            # a texel the pictures see only a little takes the rest of its colour from the fill, so there is no edge where the pictures stop
+            filled = diffuse(points, colour, seen, unseen)
+            colour[unseen] = (share[unseen, None] * colour[unseen] + (1.0 - share[unseen, None]) * filled[unseen])
+            weight[unseen] = fade[unseen]
         return colour, weight
 
 
