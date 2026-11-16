@@ -740,3 +740,104 @@ class TestNormalStrength:
 
     def test_a_face_of_strength_a_half_leans_half_as_far(self):
         assert self.lean(np.array([0.5, 0.5])) == pytest.approx(0.5 * self.lean(None), abs=0.03)
+
+
+class TestToneMatch:
+    def scene(self):
+        axis = np.linspace(0.0, 1.0, 60)
+        grid_x, grid_y = np.meshgrid(axis, axis)
+        points = np.column_stack([grid_x.ravel(), grid_y.ravel(), np.zeros(3600)])
+        rng = np.random.default_rng(3)
+        base = np.tile([150.0, 110.0, 90.0], (3600, 1))
+        reference = base + rng.normal(0.0, 6.0, (3600, 3))  # each picture has fine detail of its own
+        gloss = (
+            40.0 * points[:, 0][:, None] * np.ones(3)
+        )  # the other is glossier toward the right: a smooth brightening
+        other_detail = rng.normal(0.0, 6.0, (3600, 3))
+        return points, reference, base + gloss + other_detail, gloss
+
+    def test_a_smooth_difference_is_removed_where_both_see_and_carried_a_little_beyond(self):
+        points, reference, other, _ = self.scene()
+        both = points[:, 0] < 0.6  # the reference sees the left 60 per cent
+        out = bake._tone_match(points, other, np.ones(3600, bool), reference, both)
+        offset = (out - reference).mean(
+            axis=1
+        )  # the pictures' own detail averages out over a region; what is left is tone
+        assert abs(offset[points[:, 0] < 0.5].mean()) < 1.0
+        assert (
+            abs(offset[(points[:, 0] > 0.6) & (points[:, 0] < 0.64)].mean()) < 6.0
+        )  # just beyond the overlap the correction is carried on
+        assert offset[points[:, 0] > 0.8].mean() > 30.0  # far from it, nothing is borrowed
+
+    def test_the_pictures_own_fine_detail_is_kept(self):
+        points, reference, other, gloss = self.scene()
+        everywhere = np.ones(3600, bool)
+        out = bake._tone_match(points, other, everywhere, reference, everywhere)
+        assert (
+            np.abs(out - (other - gloss)).mean() < 2.5
+        )  # the correction is the gloss, and not the other picture's detail
+
+    def test_with_no_overlap_nothing_changes(self):
+        points, reference, other, _ = self.scene()
+        none = np.zeros(3600, bool)
+        assert np.array_equal(bake._tone_match(points, other, np.ones(3600, bool), reference, none), other)
+
+
+class TestToneMatchMaterials:
+    def test_each_material_takes_its_own_correction(self):
+        axis = np.linspace(0.0, 1.0, 60)
+        grid_x, grid_y = np.meshgrid(axis, axis)
+        points = np.column_stack([grid_x.ravel(), grid_y.ravel(), np.zeros(3600)])
+        skin = points[:, 0] < 0.5  # skin on the left and hair on the right, touching
+        reference = np.where(skin[:, None], [200.0, 150.0, 130.0], [120.0, 60.0, 40.0])
+        other = np.where(
+            skin[:, None], [225.0, 175.0, 155.0], [100.0, 45.0, 30.0]
+        )  # glossier skin, flatter hair
+        out = bake._tone_match(points, other, np.ones(3600, bool), reference, np.ones(3600, bool))
+        assert np.abs(out[skin] - reference[skin]).mean() < 3.0
+        assert np.abs(out[~skin] - reference[~skin]).mean() < 3.0
+
+    def test_a_correction_is_not_borrowed_from_another_material_beyond_the_overlap(self):
+        axis = np.linspace(0.0, 1.0, 60)
+        grid_x, grid_y = np.meshgrid(axis, axis)
+        points = np.column_stack([grid_x.ravel(), grid_y.ravel(), np.zeros(3600)])
+        skin = points[:, 0] < 0.5
+        reference = np.where(skin[:, None], [200.0, 150.0, 130.0], [120.0, 60.0, 40.0])
+        other = np.where(skin[:, None], [225.0, 175.0, 155.0], [120.0, 60.0, 40.0])  # the hair already agrees
+        overlap = skin  # only the skin is seen by both
+        out = bake._tone_match(points, other, np.ones(3600, bool), reference, overlap)
+        assert (
+            np.abs(out[~skin] - other[~skin]).max() < 1.0
+        )  # the hair keeps its colour: skin's brightening is not carried across
+
+
+class TestLikeSkin:
+    def test_texels_near_the_colour_of_the_face_are_skin_whatever_their_label(self):
+        groups = np.array([11, 11, 11, 2, 2, 2, 2])
+        colours = np.array(
+            [
+                [210, 160, 140],
+                [200, 150, 130],
+                [205, 155, 135],
+                [208, 158, 138],
+                [110, 50, 30],
+                [100, 45, 28],
+                [215, 165, 145],
+            ],
+            float,
+        )
+        like = bake._like_skin(groups, colours, np.ones(7, bool), minimum=3)
+        assert like.tolist() == [
+            True,
+            True,
+            True,
+            True,
+            False,
+            False,
+            True,
+        ]  # a hair-labelled cheek is skin, and auburn hair is not
+
+    def test_a_head_with_too_little_face_has_none(self):
+        groups = np.array([11, 2, 2])
+        colours = np.array([[210, 160, 140], [200, 150, 130], [110, 50, 30]], float)
+        assert not bake._like_skin(groups, colours, np.ones(3, bool), minimum=5).any()

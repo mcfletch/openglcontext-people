@@ -304,6 +304,10 @@ FACE_OVAL = (
 )
 
 
+#: The fewest of ``FACE_OVAL``'s landmarks that outline a face.
+MINIMUM_OVAL = 28
+
+
 def lit_render(
     viewer,
     points: np.ndarray,
@@ -330,8 +334,8 @@ def lit_render(
 
 def refine_alignment(
     lit: np.ndarray, covered: np.ndarray, picture: np.ndarray, chin: float, oval: np.ndarray | None
-) -> tuple[np.ndarray | None, dict]:
-    """(field, report): the displacement, in pixels of ``picture``, that lays the warped ``picture`` (H, W, 3) on the edges of the render ``lit``; None where it does not agree better.
+) -> tuple[np.ndarray | None, dict, np.ndarray | None]:
+    """(field, report, render field): the displacement, in pixels of ``picture``, that lays the warped ``picture`` (H, W, 3) on the edges of the render ``lit``, and the same in pixels of ``lit``; None where it does not agree better.
 
     ``lit`` is a render of the high-resolution head, so it has the ear's helix and the folds of the lips as edges, which the landmarks of the warp do not.  Only the
     rows above ``chin`` count, the outline of the render is left out, and the face's own oval (``oval``, the landmarks' face outline, (N, 2) pixels of the render; None leaves the picture as it is)
@@ -344,7 +348,7 @@ def refine_alignment(
     size = lit.shape[0]
     grey = np.asarray(Image.fromarray(picture[..., :3]).convert('L').resize((size, size)), float) / 255.0
     if oval is None:
-        return None, {}
+        return None, {}, None
     weight = edge_register.outside(oval, lit.shape)
     region = ndimage.binary_erosion(covered, iterations=6) & (weight > 0.3)
     region[int(chin) :] = False
@@ -357,10 +361,10 @@ def refine_alignment(
     after = edge_register.agreement(mesh_edges, edge_register.warp(picture_edges, field), region)
     report = {'edge_agreement': [round(before, 3), round(after, 3)]}
     if after <= before + 0.01:
-        return None, report
+        return None, report, None
     ratio = picture.shape[0] / size
     full = np.stack([ndimage.zoom(field[..., k], ratio, order=1) * ratio for k in (0, 1)], axis=-1)
-    return full, report
+    return full, report, field
 
 
 def fit_face_cameras(name: str, limit: float = 30.0) -> dict:
@@ -448,6 +452,7 @@ def fit_face_cameras(name: str, limit: float = 30.0) -> dict:
         if plane is not None:
             detail_faces = detail_faces[detail_points[detail_faces][:, :, 1].min(axis=1) > plane]
     cameras: dict[str, np.ndarray] = {}
+    edge_fields: dict[str, tuple] = {}
     out: dict = {'front_overlap': front.overlap, 'lifted': int(on_mesh.sum())}
     for view in ('restore', 'left', 'right'):
         landmarks = found.get(view)
@@ -528,14 +533,18 @@ def fit_face_cameras(name: str, limit: float = 30.0) -> dict:
             lit, covered = lit_render(
                 viewer, detail_points, detail_faces, rotation, scale, centre, front.size
             )
-            oval_index = [*FACE_OVAL]
+            oval_index = [
+                index for index in FACE_OVAL if on_mesh[index]
+            ]  # a landmark that did not land on the mesh is left out of the outline
             oval = (
                 project(lifted[oval_index], rotation, scale, centre, front.size)
-                if on_mesh[oval_index].all()
+                if len(oval_index) >= MINIMUM_OVAL
                 else None
             )
-            field, report = refine_alignment(lit, covered, warped[''], chin, oval)
+            field, report, render_field = refine_alignment(lit, covered, warped[''], chin, oval)
             out[view].update(report)
+            if render_field is not None:
+                edge_fields[view] = (render_field, rotation, scale, centre, front.size)
             for kind, aligned in warped.items():
                 if field is not None:
                     aligned = np.clip(np.rint(edge_register.warp(aligned.astype(float), field)), 0, 255)
@@ -544,6 +553,19 @@ def fit_face_cameras(name: str, limit: float = 30.0) -> dict:
     staged = work / 'face_cameras.json.new'
     staged.write_text(json.dumps(out))
     os.replace(staged, work / 'face_cameras.json')
+    arrays = {}
+    for view, (field, rotation, scale, centre, size) in edge_fields.items():
+        arrays.update(
+            {
+                f'{view}_field': field,
+                f'{view}_rotation': rotation,
+                f'{view}_scale': scale,
+                f'{view}_centre': centre,
+                f'{view}_size': size,
+            }
+        )
+    np.savez(work / 'edge_fields.new.npz', **arrays)
+    os.replace(work / 'edge_fields.new.npz', work / 'edge_fields.npz')
     return out
 
 

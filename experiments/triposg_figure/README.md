@@ -81,6 +81,16 @@ refinement and the atlas sampling, since bilinear softens every pass; together t
 1.3 to 2.7, against 8.3 for the aligned picture). A turned picture is generated and a pixel or two off the restored one, so where the restored picture sees a surface within about
 53 degrees of square (`SQUARE`) the turned pictures weigh less in proportion, and they fill the cheeks and sides.
 
+The edge fields that `face_cameras.refine_alignment` measures are also written to `edge_fields.npz`, and `conform_head.py --edges NAME` turns them into geometry: one
+`conform_<n>.npz` for each view (`Conform.from_field`), moving the mesh in that camera's picture plane by what the picture's edges ask, from the jaw upward (`JAW`) and for the
+side of the head the camera sees. That is what gives the ears their size: the generated head's ears are small and the picture's protrude. The sequence for a figure is
+`face_cameras.py`, `conform_head.py --edges`, `graft_head.py`, `face_landmarks.py`, `face_cameras.py`, `apply_labels.py`, `apply_bake.py`; a second round of edge fields
+began to pull the neck into streaks, and one is enough.
+
+A turned head picture is glossier or flatter than the restored one, and one exposure offset leaves a pale slab with a hard edge where they meet. `atlas_bake._tone_match` brings
+its tone to the restored picture's wherever both see the surface, from the nearest such texels in space and in colour (`TONE_SPACE`, `TONE_COLOUR`), so skin follows skin; only skin is
+matched (`_like_skin`, by colour against the face's own, since the segmenter labels cheeks hair), because the pictures disagree about the colour of the hair and the body photograph's is the truth.
+
 The head's normal map keeps `HEAD_RELIEF` (0.3) of its relief: the generated head has creases (a furrowed brow, a frown) that the photograph does not, and at full strength
 they shade into a different expression. The edge refinement leaves the face oval alone (`edge_register.outside`): the landmarks have placed the picture there, and the edges of
 a shaded render and of a photograph disagree about the eyes and lips; it moves the ears and the hair, where the landmarks say nothing.

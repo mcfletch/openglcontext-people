@@ -84,6 +84,47 @@ class Conform:
             float(limit),
         )
 
+    @classmethod
+    def from_field(
+        cls,
+        field: np.ndarray,
+        rotation: np.ndarray,
+        scale: float,
+        centre: np.ndarray,
+        size: int,
+        head: np.ndarray,
+        plane: float,
+        ramp: float,
+        limit: float = 40.0,
+    ) -> Conform:
+        """The field that moves each point of the camera's picture by ``field`` ((size, size, 2) displacement in (column, row) pixels of the ``size`` picture), for the (V, 3) ``head`` points.
+
+        ``field`` is what ``edge_register.register`` found between the mesh's render and the picture: a feature of the mesh at a pixel lies at that pixel plus the displacement in the picture.
+        Where the field is nothing nothing moves.  The move is for the side of the head the camera sees, as ``build``'s is.
+        """
+        from scipy.ndimage import map_coordinates
+
+        axis = np.linspace(0.0, PICTURE - 1.0, LATTICE)
+        columns, rows = np.meshgrid(axis, axis)
+        at = [rows * (size / PICTURE), columns * (size / PICTURE)]
+        step = np.stack(
+            [map_coordinates(field[..., k], at, order=1, mode='nearest') for k in (0, 1)], axis=-1
+        ) * (PICTURE / size)
+        read = np.stack([columns, rows], axis=-1) + step
+        depth = (head[head[:, 1] > plane] @ np.asarray(rotation).T)[:, 2]
+        return cls(
+            read,
+            np.asarray(rotation),
+            float(scale),
+            np.asarray(centre, float),
+            int(size),
+            float(plane),
+            float(ramp),
+            float(np.median(depth)),
+            float(np.percentile(depth, 99)),
+            float(limit),
+        )
+
     def apply(self, points: np.ndarray) -> np.ndarray:
         """``points`` (N, 3) moved: the step the field gives at the pixel the camera puts each at, across the picture plane, by its weight."""
         from scipy.ndimage import map_coordinates

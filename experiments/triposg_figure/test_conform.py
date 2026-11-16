@@ -87,3 +87,44 @@ class TestConform:
             - conform.project(points, rotation, scale, centre, size)
         ) * (1024.0 / size)
         assert np.abs(step).max() <= 30.0 + 1e-6
+
+
+class TestFromField:
+    def field(self, shift):
+        """A dense displacement over the camera's picture: ``shift`` (column, row) pixels of the camera's size everywhere inside a window, none outside."""
+        field = np.zeros((SIZE, SIZE, 2))
+        field[300:540, 300:540] = shift
+        return field
+
+    def build(self, shift):
+        points = head()
+        return points, conform.Conform.from_field(self.field(shift), *camera(), points, plane=0.3, ramp=0.1)
+
+    def test_a_point_seen_where_the_field_is_nonzero_moves_by_it(self):
+        points, field = self.build(np.array([16.0, 0.0]))
+        moved = field.apply(points)
+        rotation, scale, centre, size = camera()
+        before = conform.project(points, rotation, scale, centre, size)
+        after = conform.project(moved, rotation, scale, centre, size)
+        near = (
+            (points[:, 2] > 0.3)
+            & (points[:, 1] > 0.65)
+            & (np.abs(before[:, 0] - 420) < 60)
+            & (np.abs(before[:, 1] - 420) < 60)
+        )
+        assert near.sum() > 20
+        assert np.median(after[near, 0] - before[near, 0]) == pytest.approx(16.0, abs=2.0)
+
+    def test_a_point_outside_the_window_stays(self):
+        points, field = self.build(np.array([16.0, 0.0]))
+        moved = field.apply(points)
+        rotation, scale, centre, size = camera()
+        before = conform.project(points, rotation, scale, centre, size)
+        outside = (points[:, 2] > 0.1) & (before[:, 0] < 270)
+        assert np.abs(moved[outside] - points[outside]).max() < 1e-3
+
+    def test_the_far_side_of_the_head_stays(self):
+        points, field = self.build(np.array([16.0, 0.0]))
+        moved = field.apply(points)
+        behind = points[:, 2] < -0.1
+        assert np.abs(moved[behind] - points[behind]).max() < 1e-9

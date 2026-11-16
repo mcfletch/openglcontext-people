@@ -68,6 +68,9 @@ NOT_HEAD = (
 )  # clothes, a belt and a bag: the head pictures show shoulders too, and they are not aligned to them
 PRIMARY_GATE = 30.0  # the Lab difference from the front and back photographs' colour at a texel beyond which a face view's colour is refused
 SQUARE = 0.4  # the facing, past the cutoff, at which the restored picture counts as seeing a surface squarely: a turned picture gives way to it from there
+FACE_LABEL = 11  # ``labels.FACE``
+TONE_SPACE = 0.02  # the distance, in the mesh's units, that counts as one step when a tone correction looks for its neighbours
+TONE_COLOUR = 12.0  # the CIE Lab distance that counts as one step
 FACE_GAIN = 6.0  # how much more a face view weighs than a primary one: it is sharper, and the head is what is looked at
 SIDE_FADE = 0.3  # a side view paints fully where the front and back weigh nothing, and not at all where they weigh this much
 
@@ -262,6 +265,56 @@ def _seen_colours(
         [map_coordinates(photo[..., c].astype(np.float64), where, order=3) for c in range(3)], axis=1
     )
     return colour, weight
+
+
+def _like_skin(
+    groups: np.ndarray, colours: np.ndarray, head: np.ndarray, minimum: int = 200, reach: float = 32.0
+) -> np.ndarray:
+    """A boolean per texel: its colour lies within ``reach`` CIE Lab of the median colour of the texels of the ``head`` labelled face.
+
+    The segmenter labels part of a cheek hair and part of a lock skin, so what is skin is decided by colour against the face's own.  A head with fewer than ``minimum`` face-labelled texels has no skin colour and none of it is like skin.
+    """
+    labelled = head & (groups == FACE_LABEL)
+    if labelled.sum() < minimum:
+        return np.zeros(len(groups), bool)
+    lab = _lab(colours)
+    return np.linalg.norm(lab - np.median(lab[labelled], axis=0), axis=1) < reach
+
+
+def _tone_match(
+    points: np.ndarray,
+    colour: np.ndarray,
+    sees: np.ndarray,
+    reference: np.ndarray,
+    overlap: np.ndarray,
+    neighbours: int = 48,
+    reach: float = 2.5,
+) -> np.ndarray:
+    """``colour`` (N, 3) with its tone brought to ``reference``'s where both see the surface, and the correction carried smoothly over the rest of what ``sees`` it.
+
+    A generated turned picture is lit differently from the restored one (a glossy cheek against a matte one), and a single exposure offset leaves a pale slab with a hard edge
+    where the two meet.  The correction at a texel is the mean difference of the ``neighbours`` nearest ``overlap`` texels, nearest in 3D (a unit is ``TONE_SPACE`` of the mesh) and in
+    colour (a unit is ``TONE_COLOUR`` of CIE Lab), so skin is corrected by skin and hair by hair; those more than ``reach`` away borrow nothing.  The correction is smooth, so the picture's own fine detail stays.
+    """
+    from scipy.spatial import cKDTree
+
+    both = np.nonzero(overlap & sees)[0]
+    if len(both) < neighbours:
+        return colour
+    lab = _lab(colour)
+    feature = np.column_stack([points / TONE_SPACE, lab / TONE_COLOUR])
+    difference = reference[both] - colour[both]
+    where = np.nonzero(sees)[0]
+    distance, near = cKDTree(feature[both]).query(
+        feature[where], k=neighbours, distance_upper_bound=reach, workers=-1
+    )
+    found = np.isfinite(distance)
+    padded = np.vstack([difference, np.zeros((1, 3))])
+    chosen = padded[np.where(found, near, len(both))]
+    count = found.sum(axis=1)
+    out = colour.copy()
+    out[where] = colour[where] + chosen.sum(axis=1) / np.maximum(count, 1)[:, None]
+    return out
 
 
 def _reclaim_skin(
@@ -516,6 +569,14 @@ def bake(
             sees = weight > 0
             # one exposure offset for the whole head: SegFormer calls parts of a face an arm or a leg, and an offset per label would step at their borders
             colour = _matched(colour, np.zeros_like(groups), anchor, anchored & sees, sees)
+            if name != 'face_restore' and restore_colour is not None:
+                # a turned picture is glossier or flatter than the restored one: its tone follows the restored picture's wherever both see the surface
+                head_only = (
+                    (region > 0) & _like_skin(groups, colour, (region > 0.5) & sees)
+                )  # skin only: the pictures disagree about hair colour, and the body photograph's is the truth
+                colour = _tone_match(
+                    points, colour, sees & head_only, restore_colour, (restore_weight > MIN_MASS) & head_only
+                )
             squareness = np.clip(
                 weight / SQUARE**2, 0.0, 1.0
             )  # 1 where the view faces the surface within about 53 degrees
