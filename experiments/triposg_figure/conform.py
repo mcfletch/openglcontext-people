@@ -182,7 +182,7 @@ class Volume:
     """The head's bulk behind the face, taken from the body's own head.
 
     The generator models a head from a picture of the face, and what lies behind it (a headscarf's drape, a bun, the hair's volume) it makes as a bare skull.  The body model sees the
-    whole figure and has that bulk, though not the face.  ``profile`` is the (``ELEVATIONS``, ``AZIMUTHS``) grid of the farthest distance from ``centre`` at which the body's head
+    whole figure and has that bulk, though not the face.  ``profile`` is the (``ELEVATIONS``, ``AZIMUTHS``) grid of the distance from ``centre`` out to which the body's head
     surface lies in each direction, 0 where it has none.  ``apply`` pushes a point outward to that distance, never inward and by no more than ``LIMIT`` radii.  ``centre`` is the middle
     of the face's surface, so the weight is nothing for a point ahead of it or less than ``FACE_FROM`` of the figure's ``height`` behind it, rising to the whole at ``FACE_TO``: the
     face and its cheeks stay as the generator made them and the weight is the same to either side.  It is also nothing below the neck cut, so the join to the neck stays as it is.
@@ -191,6 +191,7 @@ class Volume:
     ELEVATIONS = 36
     AZIMUTHS = 72
     LIMIT = 0.5  # the most a point moves outward, in head radii
+    PERCENTILE = 90.0  # the share of a direction's surface samples the profile reaches: a wisp of hair beyond the rest does not set it
     FACE_FROM, FACE_TO = (
         0.02,
         0.06,
@@ -216,8 +217,10 @@ class Volume:
         return rows, columns
 
     @classmethod
-    def build(cls, body: np.ndarray, centre: np.ndarray, radius: float, height: float) -> Volume:
-        """The volume of the head in ``body`` ((N, 3) points on its surface, the body's own and any ``rear_outline`` adds) for a figure ``height`` tall: the points within two radii of ``centre`` and above the neck's elevation, farthest first in each direction."""
+    def build(
+        cls, body: np.ndarray, centre: np.ndarray, radius: float, height: float, outline: np.ndarray | None = None
+    ) -> Volume:
+        """The volume of the head in ``body`` ((N, 3) points on its surface, the body's own and any ``rear_outline`` adds) for a figure ``height`` tall: the ``PERCENTILE``-th percentile, in each direction, of the distances of the points within two radii of ``centre`` and above the neck's elevation.  ``outline`` (N, 3) points, such as ``rear_outline`` gives, count at their full distance."""
         from scipy import ndimage
 
         offset = np.asarray(body, float) - centre
@@ -226,7 +229,20 @@ class Volume:
         near = (distance < 2.0 * radius) & (direction[:, 1] > cls.NECK_FROM)
         rows, columns = cls._bins(direction[near])
         profile = np.zeros((cls.ELEVATIONS, cls.AZIMUTHS))
-        np.maximum.at(profile, (rows, columns), distance[near])
+        bins = rows * cls.AZIMUTHS + columns
+        order = np.argsort(bins, kind='stable')
+        sorted_bins, sorted_distance = bins[order], distance[near][order]
+        starts = np.flatnonzero(np.diff(sorted_bins, prepend=-1))
+        ends = np.append(starts[1:], len(sorted_bins))
+        for start, end in zip(starts, ends, strict=True):
+            profile.flat[sorted_bins[start]] = np.percentile(sorted_distance[start:end], cls.PERCENTILE)
+        if outline is not None and len(outline):
+            reach = np.asarray(outline, float) - centre
+            length = np.linalg.norm(reach, axis=1)
+            keep = (length < 2.0 * radius) & (reach[:, 1] / np.maximum(length, 1e-12) > cls.NECK_FROM)
+            if keep.any():
+                found_rows, found_columns = cls._bins(reach[keep] / length[keep, None])
+                np.maximum.at(profile, (found_rows, found_columns), length[keep])
         profile = ndimage.grey_closing(
             profile, size=(1, 3)
         )  # a bin the samples missed takes its neighbours' distance

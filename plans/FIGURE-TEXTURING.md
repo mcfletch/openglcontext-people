@@ -152,6 +152,8 @@ The redhead's ear, measured in the turned views (2026-11-16): the aligned head p
 
 The archer's head floated above her body: with the volume applied the single-pass reduction of the open head folded its 3736-vertex cut into a loop of five vertices nine centimetres tall, so no head loop lay in the plane (`graft.json` head_loops 0) and nothing was bridged. The two-stage `reduce_open_head` keeps the loops (2 head loops, none left unmatched on the body). The other sixteen figures bridged.
 
+The volume profile takes the 90th percentile of the distances in each direction rather than the maximum, with the rear outline counted in full: stray hair in the body model no longer sets a direction's reach. The boy's crown still carries pale sheets of hair geometry beyond his real silhouette, which come from the generated head and are not changed by it. After rebuilding all 17 heads, re-baking and re-rigging, face-oval fidelity is 2.7 to 7.1 colour and 0.86 to 0.99 edges and every `check.json` passes.
+
 What it does not change: the generated face is shallow front to back, so the cheek between the nose and the ear is narrower than the photograph's and the scarf's edge sits close to the face in profile.
 
 ## First bake (2026-11-15)

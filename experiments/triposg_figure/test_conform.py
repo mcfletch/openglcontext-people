@@ -154,6 +154,14 @@ class TestVolume:
         moved = self.volume().apply(point[None])[0]
         assert moved[2] == pytest.approx(-0.45, abs=0.02)
 
+    def test_a_few_stray_points_beyond_the_surface_do_not_set_the_distance(self):
+        spikes = self.CENTRE + np.array([0.0, 0.0, -0.7]) + np.random.default_rng(4).normal(0, 0.005, (12, 3))  # a wisp of hair
+        volume = conform.Volume.build(
+            np.vstack([self.body_head(), spikes]), self.CENTRE, self.RADIUS, self.HEIGHT
+        )
+        moved = volume.apply((self.CENTRE + [0.0, 0.0, -0.4])[None])[0]
+        assert moved[2] == pytest.approx(-0.45, abs=0.03)
+
     def test_the_face_does_not_move(self):
         point = self.CENTRE + [0.0, 0.0, 0.4]
         assert np.allclose(self.volume().apply(point[None]), point)
@@ -218,10 +226,11 @@ class TestRearOutline:
         outline = np.column_stack([np.zeros(40), np.linspace(0.45, 0.75, 40), np.full(40, -0.55)])
         plain = TestVolume().volume()
         extended = conform.Volume.build(
-            np.vstack([TestVolume().body_head(), outline]),
+            TestVolume().body_head(),
             TestVolume.CENTRE,
             TestVolume.RADIUS,
             TestVolume.HEIGHT,
+            outline=outline,
         )
         point = TestVolume.CENTRE + [0.0, 0.0, -0.42]
         assert extended.apply(point[None])[0][2] < plain.apply(point[None])[0][2] - 0.03

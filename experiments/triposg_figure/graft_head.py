@@ -152,8 +152,9 @@ def head_volume(
             centre[1] + 1.3 * radius,
             float(centre[0]),
         )
-        surface = np.vstack([surface, rear])
-    return conform.Volume.build(surface, centre, radius, float(np.ptp(positions[:, 1])))
+    else:
+        rear = None
+    return conform.Volume.build(surface, centre, radius, float(np.ptp(positions[:, 1])), outline=rear)
 
 
 def graft_figure(name: str, url: str, budget: int, regenerate: bool) -> dict | None:
