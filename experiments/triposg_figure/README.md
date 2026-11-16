@@ -87,6 +87,8 @@ side of the head the camera sees. That is what gives the ears their size: the ge
 `face_cameras.py`, `conform_head.py --edges`, `graft_head.py`, `face_landmarks.py`, `face_cameras.py`, `apply_labels.py`, `apply_bake.py`; a second round of edge fields
 began to pull the neck into streaks, and one is enough.
 
+The generated full-body side photograph does not paint the head of a figure whose head has pictures of its own: a texel those leave bare takes its colour from the head, and the side photograph's tone showed as flat pale patches on the cheeks and jaw.
+
 A turned head picture is glossier or flatter than the restored one, and one exposure offset leaves a pale slab with a hard edge where they meet. `atlas_bake._tone_match` brings
 its tone to the restored picture's wherever both see the surface, from the nearest such texels in space and in colour (`TONE_SPACE`, `TONE_COLOUR`), so skin follows skin; only skin is
 matched (`_like_skin`, by colour against the face's own, since the segmenter labels cheeks hair), because the pictures disagree about the colour of the hair and the body photograph's is the truth.
