@@ -21,6 +21,7 @@ __all__ = [
     'face_core',
     'fit_front_camera',
     'head_region',
+    'head_vertices',
     'region_table',
     'relabel_trunk',
     'transfer_labels',
@@ -31,6 +32,8 @@ CLASS_NAMES = [
     'background', 'hat', 'hair', 'sunglasses', 'upper-clothes', 'skirt', 'pants', 'dress', 'belt',
     'left-shoe', 'right-shoe', 'face', 'left-leg', 'right-leg', 'left-arm', 'right-arm', 'bag', 'scarf',
 ]  # fmt: skip
+WIDEST_HEAD = 0.3  # a head region wider than this share of the figure's height is not a head
+HEAD_DEPTH = 0.12  # the share of the figure's height below the highest face-labelled vertex that the head spans
 LIMB_SKIN = (12, 13, 14, 15)  # the legs and arms
 GARMENTS = (4, 5, 6, 7, 8, 16, 17)
 FACE = 11  # ``segformer_labels.CLASSES`` number of the face
@@ -177,18 +180,36 @@ def transfer_labels(
     return _nearest(positions, faces, spread).astype(np.uint8), seen
 
 
-def head_region(
-    positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray
-) -> tuple[np.ndarray, float] | None:
-    """(centre, radius) of the head: the face-labelled surface's middle, and 1.7 times the distance within which 95 per cent of it lies.
+def head_vertices(positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray) -> np.ndarray:
+    """The indices of the vertices of the head: those of the face-labelled faces, or where that surface is wider than ``WIDEST_HEAD`` of the figure's height (the segmenter calls the bare skin of a torso the face too) its top ``HEAD_DEPTH`` of the height.
 
-    None where fewer than twenty vertices carry the face label.
+    Fewer than twenty where the figure has no face label.
     """
     face = np.unique(faces[face_labels == FACE])
     if len(face) < 20:
+        return face
+    height = float(np.ptp(positions[:, 1]))
+    if _head_spread(positions[face]) > WIDEST_HEAD * height:
+        face = face[positions[face][:, 1] > positions[face][:, 1].max() - HEAD_DEPTH * height]
+    return face
+
+
+def _head_spread(points: np.ndarray) -> float:
+    """1.7 times the distance from the middle of ``points`` within which 95 per cent of them lie."""
+    return 1.7 * float(np.percentile(np.linalg.norm(points - points.mean(axis=0), axis=1), 95))
+
+
+def head_region(
+    positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray
+) -> tuple[np.ndarray, float] | None:
+    """(centre, radius) of the head: the middle of ``head_vertices`` and 1.7 times the distance within which 95 per cent of them lie.
+
+    None where fewer than twenty vertices carry the face label.
+    """
+    face = head_vertices(positions, faces, face_labels)
+    if len(face) < 20:
         return None
-    centre = positions[face].mean(axis=0)
-    return centre, 1.7 * float(np.percentile(np.linalg.norm(positions[face] - centre, axis=1), 95))
+    return positions[face].mean(axis=0), _head_spread(positions[face])
 
 
 def unify_skin(positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray) -> np.ndarray:

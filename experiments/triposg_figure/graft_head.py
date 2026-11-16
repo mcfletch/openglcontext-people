@@ -38,14 +38,14 @@ REGISTRATION_LIMIT = 0.01  # the head's mean distance to the body, as a share of
 
 
 def neck_height(
-    positions: np.ndarray, faces: np.ndarray, labels: np.ndarray, radius: float, floor: float = -np.inf
+    positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray, radius: float, floor: float = -np.inf
 ) -> float:
     """The height of the cut: of twenty heights from the chin to a head's radius below it, the one whose plane crosses the body in the fewest loops.
 
     The chin is the low end of the face label.  Hair that hangs below it makes a cut there several loops; a lower cut crosses the neck alone.  Heights at or below ``floor``,
     the lowest point of the head mesh, are left out: a cut below the head has no loop to meet.
     """
-    face = np.unique(faces[labels == 11])
+    face = labels.head_vertices(positions, faces, face_labels)
     chin = float(np.percentile(positions[face][:, 1], 5))
     heights = chin - np.linspace(0.05, 1.0, 20) * radius
     return head_graft.quietest_plane(

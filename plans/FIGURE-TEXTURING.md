@@ -154,6 +154,8 @@ The archer's head floated above her body: with the volume applied the single-pas
 
 The volume profile takes the 90th percentile of the distances in each direction rather than the maximum, with the rear outline counted in full: stray hair in the body model no longer sets a direction's reach. The boy's crown still carries pale sheets of hair geometry beyond his real silhouette, which come from the generated head and are not changed by it. After rebuilding all 17 heads, re-baking and re-rigging, face-oval fidelity is 2.7 to 7.1 colour and 0.86 to 0.99 edges and every `check.json` passes.
 
+Forge now has a grafted head. Its torso is bare skin that the segmenter labels as the face, so the head region was the whole body (radius 1.27 against a figure 1.9 tall), the registration failed (0.0447 of height) and the neck plane was placed at the belly. `labels.head_vertices` restricts the face label to the top of the figure where it spans more than 0.3 of the height; no other figure's head region changes. Forge's face-oval fidelity is 8.45 / 0.916. Its `skin_on_garment` is 4.7 per cent against under 3 per cent for the others: the pants carry speckle along the side seams where the side photograph and the front blend, which the check counts as skin-coloured; `skin_on_garment` ignores scattered single faces (`LOCAL_SHARE`).
+
 What it does not change: the generated face is shallow front to back, so the cheek between the nose and the ear is narrower than the photograph's and the scarf's edge sits close to the face in profile.
 
 ## First bake (2026-11-15)

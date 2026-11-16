@@ -240,6 +240,17 @@ class TestTexture:
         assert report['measures']['skin_on_garment'] > 0.03
         assert [flag for flag in report['flags'] if flag['code'] == 'skin_on_garment']
 
+    def test_single_skin_coloured_faces_scattered_over_a_garment_are_not_flagged(self):
+        positions, triangles, uv, labels = self.sheet()
+        labels = labels.copy()
+        labels[:20] = 14
+        atlas = self.atlas(np.s_[:3, :])
+        for row in range(10, 60, 10):
+            for column in range(6, 60, 12):
+                atlas[row, column] = (200, 150, 120)  # a light fold of the cloth, one face wide
+        report = figure_check.check_texture(positions, triangles, uv, atlas, labels, 1.7)
+        assert report['measures']['skin_on_garment'] == 0.0
+
     def test_a_wide_skin_coloured_region_of_a_garment_label_is_not_flagged(self):
         positions, triangles, uv, labels = self.sheet()
         labels = labels.copy()

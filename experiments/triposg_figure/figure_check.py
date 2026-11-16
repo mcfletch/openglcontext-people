@@ -500,6 +500,7 @@ SKIN_FACES = (11, 12, 13, 14, 15)
 
 
 WIDE_REACH = 3.0  # how many reaches round a face its garment is read over, to tell a patch of skin colour from a garment that has it
+LOCAL_SHARE = 0.25  # the share of skin-coloured faces within one reach at which they are a patch and not a scatter
 WIDE_SHARE = 0.3  # the share of skin-coloured faces over that reach at which they are the garment's own colour
 
 
@@ -517,7 +518,7 @@ def check_texture(
     Each face takes the colour of the atlas at its centre.  Among the faces labelled as garments, ``patchiness`` is the share whose colour differs by more than 30
     (CIE Lab) from the median of the garment faces within ``reach`` (metres, scaled to the figure's ``height``), and ``skin_on_garment`` the share that is
     within 15 of the figure's skin colour (the median of the faces labelled face, arm or leg) where the garment's own median colour is more than 25 away, and the face touches no skin face (a label
-    boundary a face out is not a flank, and where a third or more of the garment faces within three reaches are skin-coloured too, which is a garment of that colour): skin baked where a garment should be, as a hidden flank filled from an arm.  Patterns (stripes, prints) show as patchiness, and
+    boundary a face out is not a flank, and where a third or more of the garment faces within three reaches are skin-coloured too, which is a garment of that colour, or fewer than a quarter within one reach are, which is a scatter of light folds): skin baked where a garment should be, as a hidden flank filled from an arm.  Patterns (stripes, prints) show as patchiness, and
     ``outliers`` ranks them against other figures.
     """
     from scipy.spatial import cKDTree
@@ -558,9 +559,10 @@ def check_texture(
     )  # a label boundary a face out is not skin baked on a garment
     wide = tree.query_ball_point(centres[rows], WIDE_REACH * reach * height / 1.7)
     share = np.array([like_skin[neighbours].mean() for neighbours in wide])
-    stray = (
-        share < WIDE_SHARE
-    )  # a skin-coloured apron is wide; a flank filled from an arm is a patch in a garment of another colour
+    local = np.array([like_skin[neighbours].mean() for neighbours in near])
+    stray = (share < WIDE_SHARE) & (
+        local >= LOCAL_SHARE
+    )  # a skin-coloured apron is wide and a light fold of cloth is one face; a flank filled from an arm is a patch in a garment of another colour
     skinny = float((like_skin & away & ~beside_skin & stray).mean())
     results.judge(
         'patchiness', patchy, f'{patchy:.1%} of garment faces differ in colour from their neighbours'

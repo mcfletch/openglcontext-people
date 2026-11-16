@@ -101,7 +101,7 @@ class TestTransfer:
 class TestUnifySkin:
     def scene(self):
         positions, faces = sphere(centre=(0.0, 0.0, 0.0), radius=0.3)
-        far_positions, far_faces = sphere(centre=(3.0, 0.0, 0.0), radius=0.3)
+        far_positions, far_faces = sphere(centre=(3.0, -5.0, 0.0), radius=0.3)  # far below, which also makes the figure tall as a head is small to
         return (
             np.vstack([positions, far_positions]),
             np.vstack([faces, far_faces + len(positions)]),
@@ -129,6 +129,31 @@ class TestUnifySkin:
         positions, faces, _ = self.scene()
         found = np.full(len(faces), 14, np.uint8)
         assert (labels.unify_skin(positions, faces, found) == found).all()
+
+
+class TestHeadRegion:
+    def figure(self):
+        """A head of radius 0.1 at the top of a 1.8 tall figure and a torso of face-labelled skin below it: positions, faces, labels."""
+        head, head_faces = sphere(centre=(0.0, 1.7, 0.0), radius=0.1)
+        torso, torso_faces = sphere(centre=(0.0, 1.0, 0.0), radius=0.5)
+        torso = torso * [1.0, 1.0, 0.5] + [0.0, 0.0, 0.0]
+        positions = np.vstack([head, torso])
+        faces = np.vstack([head_faces, torso_faces + len(head)])
+        return positions, faces, np.full(len(faces), 11, np.uint8)
+
+    def test_a_bare_torso_labelled_face_does_not_make_the_head_region_the_whole_figure(self):
+        positions, faces, found = self.figure()
+        centre, radius = labels.head_region(positions, faces, found)
+        assert centre[1] > 1.55
+        assert radius < 0.5
+
+    def test_a_head_alone_is_unchanged(self):
+        positions, faces = sphere(centre=(0.0, 1.7, 0.0), radius=0.1)
+        found = np.full(len(faces), 11, np.uint8)
+        far = np.vstack([positions, [[0.0, 0.0, 0.0]] * 3])  # a figure's feet make the height
+        extra = np.array([[0, len(positions), len(positions) + 1]])
+        centre, radius = labels.head_region(far, np.vstack([faces, extra]), np.append(found, 4).astype(np.uint8))
+        assert centre[1] == pytest.approx(1.7, abs=0.01)
 
 
 class TestFaceCore:
@@ -250,3 +275,11 @@ class TestSmallRegions:
         faces = np.vstack([faces, [len(positions) - 3, len(positions) - 2, len(positions) - 1]])
         face_labels = np.append(face_labels, 12).astype(np.uint8)
         assert labels_module.absorb_small_regions(positions, faces, face_labels, minimum=30)[-1] == 12
+
+
+class TestHeadVertices:
+    def test_a_bare_torso_labelled_face_is_cut_back_to_the_head(self):
+        positions, faces, found = TestHeadRegion().figure()
+        chosen = labels.head_vertices(positions, faces, found)
+        assert positions[chosen][:, 1].min() > 1.5
+
