@@ -51,7 +51,8 @@ MASK_MARGIN = 8  # pixels the head pictures' masks are eroded by, so that a texe
 FACING_POWER = 3.0
 FACING_MIN = 0.5  # the cosine of the angle to the surface below which a picture does not paint: the base skull is smaller than the head in the picture, and a texel seen obliquely reads what lies beside it
 FULL_MASS = 0.1  # the picture weight at which a texel is painted wholly from the pictures
-FILL_NEIGHBOURS = 16  # the seen texels a texel no picture sees takes its colour from
+FILL_NEIGHBOURS = 12  # the points a texel no picture sees takes its colour from
+FILL_ROUNDS = 40  # the rounds of averaging that spread the seen colours over the unseen ones
 ON_HEAD = 0.008  # metres: how far a texel of the figure may lie from the head's surface and be the head's: smoothing the hair moves it by millimetres
 
 
@@ -290,6 +291,35 @@ def write_head(name: str) -> Path:
     return target
 
 
+def diffuse(
+    points: np.ndarray, colour: np.ndarray, seen: np.ndarray, unseen: np.ndarray, kinds: np.ndarray
+) -> np.ndarray:
+    """``colour`` (N, 3) with the ``unseen`` points given the smooth continuation of the ``seen`` ones of their own label.
+
+    Each unseen point starts at the mean of its ``FILL_NEIGHBOURS`` nearest seen points and then takes the mean of its nearest points, seen or not,
+    ``FILL_ROUNDS`` times, the seen points staying as they are: the fill is a diffusion, with no edge where two seen points are equally near.  A label with too few seen points
+    takes the seen points of every label.
+    """
+    from scipy.spatial import cKDTree
+
+    out = colour.copy()
+    for kind in np.unique(kinds[unseen]):
+        group = np.nonzero((unseen | seen) & (kinds == kind))[0]
+        if (seen[group]).sum() < FILL_NEIGHBOURS:
+            group = np.nonzero(unseen | seen)[0]
+        known = seen[group]
+        wanted = np.nonzero(~known)[0]
+        _, nearest = cKDTree(points[group[known]]).query(points[group[wanted]], k=FILL_NEIGHBOURS)
+        field = out[group].copy()
+        field[wanted] = field[known][nearest].mean(axis=1)  # the seen points nearest each unseen one seed the fill
+        _, around = cKDTree(points[group]).query(points[group[wanted]], k=FILL_NEIGHBOURS + 1)
+        around = around[:, 1:]
+        for _ in range(FILL_ROUNDS):
+            field[wanted] = field[around].mean(axis=1)
+        out[group[wanted]] = field[wanted]
+    return out
+
+
 class HeadPainter:
     """Colours of the fitted head's surface from the restored head pictures of a figure, for ``atlas_bake.bake``.
 
@@ -356,18 +386,7 @@ class HeadPainter:
         weight = np.clip(mass / FULL_MASS, 0.0, 1.0) * on_head * fade
         unseen = on_head & ~seen
         if seen.sum() >= FILL_NEIGHBOURS and unseen.any():
-            # a texel no picture sees takes the distance-weighted average of the nearest seen ones of its own label (hair from hair, skin from skin), so the back of the head carries on what is round it
-            from scipy.spatial import cKDTree
-
-            kinds = np.zeros(len(points), int) if groups is None else np.asarray(groups)
-            for kind in np.unique(kinds[unseen]):
-                wanted = unseen & (kinds == kind)
-                source = seen & (kinds == kind)
-                if source.sum() < FILL_NEIGHBOURS:
-                    source = seen
-                distance, neighbour = cKDTree(points[source]).query(points[wanted], k=FILL_NEIGHBOURS)
-                share = 1.0 / (distance + 1e-4)
-                colour[wanted] = np.einsum('nk,nkc->nc', share, colour[source][neighbour]) / share.sum(1, keepdims=True)
+            colour[unseen] = diffuse(points, colour, seen, unseen, np.zeros(len(points), int) if groups is None else np.asarray(groups))[unseen]
             weight[unseen] = np.maximum(weight[unseen], fade[unseen])
         return colour, weight
 
