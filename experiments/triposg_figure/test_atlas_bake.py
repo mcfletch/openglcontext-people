@@ -957,3 +957,52 @@ class TestSideOnAlignedHead:
         assert flank.sum() > 10
         assert (painted_by[flank] == 2).mean() > 0.5
 
+
+
+class TestGrazingVisibility:
+    SLOPE = 3.87  # depth change per unit of height: a surface whose normal faces the view at 0.25, just past the cutoff
+
+    def seen(self, viewer):
+        columns, rows = np.meshgrid(np.linspace(-0.3, 0.3, 40), np.linspace(-0.1, 0.1, 20))
+        vertices = np.column_stack([columns.ravel(), rows.ravel(), self.SLOPE * rows.ravel()])
+        index = np.arange(40 * 20).reshape(20, 40)
+        faces = np.concatenate(
+            [
+                np.stack([index[:-1, :-1].ravel(), index[:-1, 1:].ravel(), index[1:, :-1].ravel()], axis=1),
+                np.stack([index[:-1, 1:].ravel(), index[1:, 1:].ravel(), index[1:, :-1].ravel()], axis=1),
+            ]
+        )
+        viewer.upload(vertices.astype(np.float32), faces.astype(np.uint32))
+        rng = np.random.default_rng(5)
+        points = np.column_stack(
+            [rng.uniform(-0.28, 0.28, 4000), rng.uniform(-0.09, 0.09, 4000), np.zeros(4000)]
+        )
+        points[:, 2] = self.SLOPE * points[:, 1]
+        normals = np.tile([0.0, -self.SLOPE, 1.0], (4000, 1)) / np.sqrt(1.0 + self.SLOPE**2)
+        camera = labels.FrontCamera(scale=SIZE / 0.8, cx=0.0, cy=0.0, size=SIZE)
+        photo = np.zeros((SIZE, SIZE, 3), np.uint8)
+        _, weight = bake._seen_colours(points, normals, photo, camera, viewer, 0.004, None)
+        return weight > 0
+
+    def test_a_surface_turned_nearly_edge_on_is_seen_whole_and_not_in_dots(self, viewer):
+        assert self.seen(viewer).mean() > 0.98
+
+
+class TestVote:
+    def line(self):
+        return np.column_stack([np.linspace(0.0, 1.0, 81), np.zeros(81), np.zeros(81)])
+
+    def test_scattered_acceptances_among_refusals_are_overruled(self):
+        accepted = np.zeros(81, bool)
+        accepted[::7] = True
+        assert not bake._vote(self.line(), accepted).any()
+
+    def test_a_lone_refusal_among_accepted_texels_is_overruled(self):
+        accepted = np.ones(81, bool)
+        accepted[40] = False
+        assert bake._vote(self.line(), accepted).all()
+
+    def test_a_clear_boundary_stays_where_it_is(self):
+        accepted = np.arange(81) < 40
+        voted = bake._vote(self.line(), accepted)
+        assert voted[:25].all() and not voted[55:].any()

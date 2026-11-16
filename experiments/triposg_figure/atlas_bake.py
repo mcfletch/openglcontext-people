@@ -14,6 +14,7 @@ __all__ = ['ROTATIONS', 'ROUGHNESS', 'bake', 'rasterise', 'roughness_atlas', 'sm
 
 GUTTER = 4  # texels round a sheet that take its edge colour, so a filter never reads the flat colour of the empty atlas
 BACKGROUND = 128.0  # the grey of an atlas texel no sheet covers
+SLOPE_PIXELS = 1.5  # the pixels of depth change, at the slope of the surface, a depth test forgives
 FACING = 0.2  # a surface turned more than about 78 degrees from the view, seen nearly edge on, is left to another view
 MARGIN = 4  # pixels inside the person's mask that a view does not paint from, where the photograph blends with its backdrop
 # the mesh turned so that a view becomes a front view (looking down -z, +x to the right): ``p @ ROTATIONS[view].T``.  The side picture faces right, so its
@@ -241,6 +242,19 @@ def _consistent(
     return accept
 
 
+def _vote(points: np.ndarray, accepted: np.ndarray, neighbours: int = 25) -> np.ndarray:
+    """``accepted`` (a boolean per point) set to the majority among each point's ``neighbours`` nearest points in 3D, itself included.
+
+    A palette test that decides each texel alone leaves a confetti of accepted and refused texels where the colours straddle its limit; the texels round one decide it instead.
+    """
+    from scipy.spatial import cKDTree
+
+    if len(points) <= neighbours:
+        return accepted
+    _, found = cKDTree(points).query(points, k=neighbours)
+    return accepted[found].mean(axis=1) > 0.5
+
+
 def _seen_colours(
     points: np.ndarray,
     normals: np.ndarray,
@@ -257,7 +271,9 @@ def _seen_colours(
     inside = (columns >= 0) & (columns < camera.size) & (rows >= 0) & (rows < camera.size)
     columns, rows = columns.clip(0, camera.size - 1), rows.clip(0, camera.size - 1)
     nearest = depth[rows, columns]
-    visible = inside & np.isfinite(nearest) & (points[:, 2] >= nearest - tolerance)
+    # the depth of the surface changes across one pixel by its pixel size over the facing, so a surface nearly edge on needs a tolerance that grows with it
+    slope = np.sqrt(np.clip(1.0 - normals[:, 2] ** 2, 0.0, 1.0)) / np.maximum(normals[:, 2], FACING)
+    visible = inside & np.isfinite(nearest) & (points[:, 2] >= nearest - tolerance - SLOPE_PIXELS * slope / camera.scale)
     if mask is not None:
         visible &= mask[rows, columns]
     weight = np.where(visible, np.clip(normals[:, 2] - FACING, 0.0, None) ** 2, 0.0)
@@ -685,14 +701,16 @@ def bake(
                 allowed &= ~(
                     np.isin(groups, CLOTH_LABELS) & shown
                 )  # the segmenter calls this pixel skin: the arm at the figure's side, say
+            allowed[sees] = _vote(points[sees], allowed[sees])
             colour = _matched(colour, groups, primary_colour, by_primary & sees, sees)
             weight = weight * fade * allowed
             candidate = weight > MIN_MASS
             if not candidate.any():
                 continue
             use = candidate.copy()
-            use[candidate] = _consistent(
-                colour[candidate], groups[candidate], known, groups[by_primary], PALETTE_SIDE
+            use[candidate] = _vote(
+                points[candidate],
+                _consistent(colour[candidate], groups[candidate], known, groups[by_primary], PALETTE_SIDE),
             )
             total[use] += colour[use] * weight[use][:, None]
             mass[use] += weight[use]

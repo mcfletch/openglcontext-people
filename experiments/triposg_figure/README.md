@@ -121,7 +121,7 @@ The normal map is written in the frame a renderer reads it in: tangents summed p
 
 The side photograph (`side.png`, generated, facing right) paints the flank of the figure the front and back cameras see edge on, and its mirror
 paints the other flank (`side2`); each is matched to the front and back in Lab per label where they overlap, must lie within three standard
-deviations of the colours those gave the label, and fades out where the front or back see the surface squarely. What nothing sees takes the
+deviations of the colours those gave the label, and fades out where the front or back see the surface squarely. A photograph's depth test forgives one and a half pixels of depth change at the slope of the surface (`SLOPE_PIXELS`), so a surface turned nearly edge on is seen whole and not in dots, and the palette test and the skin exclusion are each decided by the majority of the 25 nearest texels (`_vote`) so that a texel near a limit does not leave a confetti. What nothing sees takes the
 blend of the nearest painted texels of its label in 3D.
 
 The head has its own pictures. `face_views.py` crops the head and asks the image service for a sharper picture and two 45 degree turns, and
