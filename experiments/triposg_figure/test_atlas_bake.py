@@ -914,3 +914,31 @@ class TestPictureFlag:
         camera = labels.FrontCamera(scale=100.0, cx=0.0, cy=0.0, size=200)
         picture = np.ones((200, 200), bool)
         assert not bake._picture_flag(np.array([[5.0, 0.0, 0.0]]), camera, picture).any()
+
+
+class TestSideOnAlignedHead:
+    def test_the_side_photograph_paints_the_flank_of_a_head_that_the_head_picture_does_not_see(self, viewer):
+        positions, faces = ball()
+        face_labels = np.full(len(faces), 11, np.uint8)
+        new_positions, new_faces, uv = bake.unwrap(positions, faces, face_labels, resolution=128)
+        red = np.zeros((SIZE, SIZE, 3), np.uint8)
+        red[:] = (220, 30, 30)
+        mask = disc()
+        photos = {'front': red, 'back': red, 'side': red, 'side2': red[:, ::-1], 'face_front': red}
+        cameras = {
+            name: labels.fit_front_camera(positions @ bake.ROTATIONS[name].T, faces, mask, viewer)
+            for name in ('front', 'back', 'side', 'side2')
+        }
+        cameras['face_front'] = cameras['front']
+        sources = np.zeros((128, 128), np.uint8)
+        bake.bake(
+            new_positions, new_faces, uv, photos, cameras, viewer, 128, masks=dict.fromkeys(photos, mask), face_labels=face_labels,
+            rotations={**bake.ROTATIONS, 'face_front': np.eye(3)}, head=(np.array([0.0, 0.0, 0.0]), 2.0), aligned=True,
+            neck=(-2.0, 0.1), sources=sources,
+        )  # fmt: skip
+        pixel = (uv[new_faces].mean(axis=1) * 127).astype(int)
+        painted_by = sources[pixel[:, 1], pixel[:, 0]]
+        middle = new_positions[new_faces].mean(axis=1)
+        flank = np.abs(middle[:, 0]) > 0.5
+        assert flank.sum() > 10
+        assert (painted_by[flank] == 2).mean() > 0.5

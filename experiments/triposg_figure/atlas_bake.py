@@ -687,10 +687,6 @@ def bake(
                 )  # the segmenter calls this pixel skin: the arm at the figure's side, say
             colour = _matched(colour, groups, primary_colour, by_primary & sees, sees)
             weight = weight * fade * allowed
-            if aligned:
-                weight = (
-                    weight * ~head_group
-                )  # the head has pictures of its own; a texel they leave bare is filled from the head, and not painted in another picture's tone
             candidate = weight > MIN_MASS
             if not candidate.any():
                 continue
