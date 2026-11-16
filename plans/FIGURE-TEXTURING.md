@@ -162,6 +162,8 @@ The dotted green and blue texels in the side sheets of the forge's trousers (the
 
 The boy's crown flaps are in the generated head and not in the volume: the head grafted without the volume carries the same crumpled shards over the crown (thin wisps of hair that the 4000-triangle reduction turns into sheets), and a clamp that pulled head points more than 0.15 radii beyond the body's head surface back to it, at the rear and over the crown, left them as they were because the body model's own profile holds the same strands. Not kept. The remaining lever is a clean-up of thin protrusions in the high-resolution head before it is reduced.
 
+A voxel opening of the high-resolution head (4 mm voxels, two iterations, vertices more than two voxels outside the opened solid snapped to it) moved 40 thousand vertices of the boy's head, flattened his face's features into large facets and left the crown's shards in place, since they are thicker than the opening removes. Not kept. A clean-up of the crown needs to leave the face alone and to separate a shard from the hair beneath it, which a volume does not.
+
 What it does not change: the generated face is shallow front to back, so the cheek between the nose and the ear is narrower than the photograph's and the scarf's edge sits close to the face in profile.
 
 ## First bake (2026-11-15)
