@@ -343,6 +343,13 @@ replacement for A or B; it is a condition for either.
 My recommendation is A with C's discipline, and the head budget raised in the existing pipeline as a
 quick comparison so there is a measured before and after.
 
+Evidence for option A's geometry: the MakeHuman base body that `opengl_people.bodyshape.Shaper` produces
+with default sliders (14 517 vertices and 26 756 triangles for the whole body), lit by the engine with a flat skin
+colour and no texture, has an ear with a rim, a nose with nostrils, eyelids and lips, and a smooth lit surface. It
+is the topology the generated head lacks. It carries no likeness: the face is the mean face. Fitting it to a portrait
+(shape targets against MediaPipe landmarks), and the texture projection through the fitting camera, are the work
+this option adds.
+
 ## 7. What needs your decision
 
 1. Whether a parametric head with a likeness fit is acceptable, or the generated likeness is a
