@@ -93,6 +93,10 @@ A turned head picture is glossier or flatter than the restored one, and one expo
 its tone to the restored picture's wherever both see the surface, from the nearest such texels in space and in colour (`TONE_SPACE`, `TONE_COLOUR`), so skin follows skin; only skin is
 matched (`_like_skin`, by colour against the face's own, since the segmenter labels cheeks hair), because the pictures disagree about the colour of the hair and the body photograph's is the truth.
 
+`head_pipeline.py NAME ...` runs that whole sequence for a figure (set `MEDIAPIPE_PYTHON` to the scratch environment's interpreter): the landmark correction and a bake, then the edge
+pass and a second bake, and it keeps the edge pass only if `texture_fidelity`'s edge correlation does not fall by more than 0.02. The edges of a beard or a mass of curls dominate
+the edge maps, and a figure like that can come out worse for the pass (the guard's nose tore and his beard sat low when the pass ran unchecked). About six minutes a figure.
+
 The head's normal map keeps `HEAD_RELIEF` (0.3) of its relief: the generated head has creases (a furrowed brow, a frown) that the photograph does not, and at full strength
 they shade into a different expression. The edge refinement leaves the face oval alone (`edge_register.outside`): the landmarks have placed the picture there, and the edges of
 a shaded render and of a photograph disagree about the eyes and lips; it moves the ears and the hair, where the landmarks say nothing.
