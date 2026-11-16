@@ -470,6 +470,13 @@ def _even_skin(
     return out
 
 
+def _fill_head(
+    points: np.ndarray, groups: np.ndarray, colours: np.ndarray, painted: np.ndarray, head_group: np.ndarray
+) -> np.ndarray:
+    """``colours`` with the unpainted texels filled (``_fill_by_label``), those of the head in two groups, the face and the rest: a face texel takes the skin round it and not the hair beside it, and the other way about."""
+    return _fill_by_label(points, np.where(head_group, HEAD_GROUP + (groups == FACE_LABEL), groups), colours, painted)
+
+
 def _fill_by_label(
     points: np.ndarray, groups: np.ndarray, colours: np.ndarray, painted: np.ndarray, neighbours: int = 12
 ) -> np.ndarray:
@@ -726,7 +733,7 @@ def bake(
             painted = mass > MIN_MASS
     colours = np.where(painted[:, None], total / np.maximum(mass, 1e-12)[:, None], 0.0)
     if painted.any() and not painted.all():
-        colours = _fill_by_label(points, np.where(head_group, HEAD_GROUP, groups), colours, painted)
+        colours = _fill_head(points, groups, colours, painted, head_group)
     counted['filled'] = int((~painted).sum())
     if delight:
         colours = delight_surface(points, groups, colours)

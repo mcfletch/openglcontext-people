@@ -171,7 +171,7 @@ the broad turn of a cheek into shade stays.
 
 In the bake, a head picture replaces the front and back photographs over the head region (everything above the neck plane whatever its label, faded out over
 0.04 below it), the turned pictures are matched in exposure to the restored one and weighted down where their colour is far from it (a strand of hair across a
-cheek), the side photographs give way to the head pictures, texels of the head that no view sees are filled from the whole head and not from their own label, and the palette and photograph gates that guard a misaligned picture are off. The face's
+cheek), the side photographs give way to the head pictures, texels of the head that no view sees are filled from the painted texels of the head in two groups, those labelled face and the rest (a face texel takes the skin round it and not the hair beside it), and not from their own label, and the palette and photograph gates that guard a misaligned picture are off. The face's
 sheets are laid out as if the face were twice as long in each direction, which gives it four times the texels per unit area, and the exported
 mesh carries smooth normals (without them a viewer shades each triangle flat).
 

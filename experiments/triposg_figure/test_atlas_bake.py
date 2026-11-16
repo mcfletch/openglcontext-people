@@ -1025,3 +1025,18 @@ class TestVote:
         accepted = np.arange(81) < 40
         voted = bake._vote(self.line(), accepted)
         assert voted[:25].all() and not voted[55:].any()
+
+
+class TestHeadFill:
+    def test_a_face_texel_nobody_saw_takes_the_skin_beside_it_and_not_the_nearer_hair(self):
+        # along a line: skin (label 11) at 0..0.4, the unpainted face texel at 0.5, hair (label 2) at 0.55..1.0
+        heights = np.linspace(0.0, 1.0, 21)
+        points = np.column_stack([heights, np.zeros(21), np.zeros(21)])
+        groups = np.where(heights < 0.45, bake.FACE_LABEL, 2).astype(np.int64)
+        groups[10] = bake.FACE_LABEL  # the unpainted texel at 0.5: a face texel with hair closer than skin
+        colours = np.where((groups == bake.FACE_LABEL)[:, None], [210.0, 160.0, 130.0], [30.0, 20.0, 10.0])
+        painted = np.ones(21, bool)
+        painted[10] = False
+        head_group = np.ones(21, bool)
+        filled = bake._fill_head(points, groups, colours, painted, head_group)
+        assert np.abs(filled[10] - [210.0, 160.0, 130.0]).max() < 25.0
