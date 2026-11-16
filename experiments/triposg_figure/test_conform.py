@@ -128,3 +128,87 @@ class TestFromField:
         moved = field.apply(points)
         behind = points[:, 2] < -0.1
         assert np.abs(moved[behind] - points[behind]).max() < 1e-9
+
+
+class TestVolume:
+    """A bare ball of a head inside a body whose head carries bulk behind it, as a headscarf's drape does."""
+
+    CENTRE = np.array([0.0, 0.6, 0.0])
+    RADIUS = 0.4
+
+    def body_head(self):
+        """A ball of radius 0.4, and a second ball of radius 0.3 centred 0.15 behind it, so the body is 0.25 deeper behind."""
+        rng = np.random.default_rng(5)
+        direction = rng.normal(size=(200000, 3))
+        direction /= np.linalg.norm(direction, axis=1, keepdims=True)
+        front = 0.4 * direction + self.CENTRE
+        rear = 0.3 * direction + self.CENTRE + [0.0, 0.0, -0.15]
+        return np.vstack([front, rear])
+
+    def volume(self):
+        return conform.Volume.build(self.body_head(), self.CENTRE, self.RADIUS)
+
+    def test_the_back_is_pushed_out_to_the_body(self):
+        point = self.CENTRE + [0.0, 0.0, -0.4]
+        moved = self.volume().apply(point[None])[0]
+        assert moved[2] == pytest.approx(-0.45, abs=0.02)
+
+    def test_the_face_does_not_move(self):
+        point = self.CENTRE + [0.0, 0.0, 0.4]
+        assert np.allclose(self.volume().apply(point[None]), point)
+
+    def test_a_point_below_the_neck_cut_does_not_move(self):
+        point = self.CENTRE + [0.0, -0.4, -0.05]
+        assert np.allclose(self.volume().apply(point[None]), point, atol=1e-6)
+
+    def test_nothing_moves_inward(self):
+        rng = np.random.default_rng(9)
+        points = head(2000)
+        points += rng.normal(scale=0.02, size=points.shape)
+        moved = self.volume().apply(points)
+        before = np.linalg.norm(points - self.CENTRE, axis=1)
+        after = np.linalg.norm(moved - self.CENTRE, axis=1)
+        assert (after >= before - 1e-9).all()
+
+    def test_a_point_moves_no_further_than_the_limit(self):
+        point = self.CENTRE + [0.0, 0.0, -0.2]  # far inside the body's rear surface
+        moved = self.volume().apply(point[None])[0]
+        assert np.linalg.norm(moved - point) <= conform.Volume.LIMIT * self.RADIUS + 1e-9
+
+    def test_a_volume_saved_and_loaded_moves_points_alike(self, tmp_path):
+        volume = self.volume()
+        volume.save(tmp_path / 'volume.npz')
+        points = head(500)
+        assert np.allclose(volume.apply(points), conform.Volume.load(tmp_path / 'volume.npz').apply(points))
+
+    def test_apply_all_fills_out_where_a_volume_file_exists(self, tmp_path):
+        points = head(500)
+        assert np.allclose(conform.apply_all(tmp_path, points), points)
+        self.volume().save(tmp_path / conform.VOLUME)
+        assert not np.allclose(conform.apply_all(tmp_path, points), points)
+
+
+class TestRearOutline:
+    def test_each_row_gives_the_point_at_its_first_covered_column(self):
+        mask = np.zeros((100, 100), bool)
+        mask[20:80, 40:70] = True
+        mask[30:40, 25:70] = True  # a drape behind the head
+        points = conform.rear_outline(mask, scale=100.0, cx=0.0, cy=0.0, low=-1.0, high=1.0, x=0.2)
+        assert points.shape == (60, 3)
+        assert np.allclose(points[:, 0], 0.2)
+        row = np.nonzero(np.isclose(points[:, 1], -(35 + 0.5 - 50) / 100.0))[0][0]
+        assert points[row, 2] == pytest.approx((25 + 0.5 - 50) / 100.0)
+
+    def test_only_rows_between_the_heights_are_used(self):
+        mask = np.ones((100, 100), bool)
+        points = conform.rear_outline(mask, scale=100.0, cx=0.0, cy=0.0, low=-0.1, high=0.2, x=0.0)
+        assert points[:, 1].min() > -0.1 and points[:, 1].max() < 0.2 and len(points) == 30
+
+    def test_a_volume_built_with_the_outline_reaches_further_back(self):
+        outline = np.column_stack([np.zeros(40), np.linspace(0.45, 0.75, 40), np.full(40, -0.55)])
+        plain = TestVolume().volume()
+        extended = conform.Volume.build(
+            np.vstack([TestVolume().body_head(), outline]), TestVolume.CENTRE, TestVolume.RADIUS
+        )
+        point = TestVolume.CENTRE + [0.0, 0.0, -0.42]
+        assert extended.apply(point[None])[0][2] < plain.apply(point[None])[0][2] - 0.03

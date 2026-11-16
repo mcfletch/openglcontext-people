@@ -135,7 +135,7 @@ The body model sees a head a few dozen pixels across and makes a lump. The same 
 similarity ICP (mean distance about 0.2 per cent of the figure's height), cuts both meshes at a plane below the chin, reduces the head to 4 000
 triangles and bridges the two boundary loops with a strip of triangles. The plane is the one of twenty heights between the chin and a head's radius
 below it (above the head mesh's lowest point) that crosses the body in the fewest loops, so hair that hangs to the shoulders is cut below its ends; loops are
-joined to the loop of the other mesh with the nearest centre, and one with no partner is closed by a fan. `graft.json` records the plane. The result is `figure_head.glb`; `apply_labels.py` labels it into
+joined to the loop of the other mesh with the nearest centre, and one with no partner is closed by a fan. `graft.json` records the plane. The generator models what lies behind a face as a bare skull, so a headscarf's drape, a bun or deep hair is missing from the head: `graft_head.py` writes `volume.npz` (`conform.Volume`), the farthest distance of the body's head surface from the head's centre in each direction, with the back of the head's outline read from the side photograph's mask (`conform.rear_outline`). Every place that applies the conform fields (`conform.apply_all`) then pushes the head outward to that surface, never inward and by at most half a head radius, with no push across the face or at the neck cut. The result is `figure_head.glb`; `apply_labels.py` labels it into
 `face_labels_head.npy`, and `apply_bake.py`, `evaluate_bake.py` and `face_cameras.py` take `figure_head.glb` and its labels where they exist.
 
 Because the head was modelled from the restored picture, the picture is registered to it:

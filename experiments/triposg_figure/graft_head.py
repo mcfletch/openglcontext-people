@@ -93,6 +93,30 @@ def render_head(
     )  # fmt: skip
 
 
+def rear_of_head(
+    work: Path, positions: np.ndarray, faces: np.ndarray, centre: np.ndarray, radius: float
+) -> np.ndarray:
+    """The points of the back of the head the side photograph's silhouette gives, (N, 3); none where the figure has no side mask.
+
+    The body model's head falls short of the silhouette behind it by a few centimetres where the hair or a headscarf is deep.
+    """
+    path = work / 'mask_side.png'
+    if not path.exists():
+        return np.zeros((0, 3))
+    mask = np.asarray(Image.open(path)) > 0
+    turned = positions @ atlas_bake.ROTATIONS['side'].T
+    camera = labels.fit_front_camera(turned, faces, mask, glview.Viewer(mask.shape[0]))
+    return conform.rear_outline(
+        mask,
+        camera.scale,
+        camera.cx,
+        camera.cy,
+        centre[1] - 0.5 * radius,
+        centre[1] + 1.3 * radius,
+        float(centre[0]),
+    )
+
+
 def graft_figure(name: str, url: str, budget: int, regenerate: bool) -> dict | None:
     """Make ``figure_head.glb`` for ``name`` and return what was done, or None where there is no head to graft."""
     work = CORPUS / name / 'work' / 'triposg'
@@ -103,6 +127,7 @@ def graft_figure(name: str, url: str, budget: int, regenerate: bool) -> dict | N
         'labels_head.glb',
         'head_render.npz',
         'head_render.png',
+        conform.VOLUME,
     ):
         (work / stale).unlink(missing_ok=True)  # a figure that gets no head must not keep the last one's
     picture = head_picture(work)
@@ -121,6 +146,10 @@ def graft_figure(name: str, url: str, budget: int, regenerate: bool) -> dict | N
         return None
     centre, radius = region
     scale, rotation, shift, error = head_graft.register(head, body, centre, radius)
+    surface = np.asarray(trimesh.sample.sample_surface(body, 400000, seed=3)[0])
+    conform.Volume.build(
+        np.vstack([surface, rear_of_head(work, positions, faces, centre, radius)]), centre, radius
+    ).save(work / conform.VOLUME)
     height = float(np.ptp(positions[:, 1]))
     if error > REGISTRATION_LIMIT * height:
         print(name, f'head does not fit the body: {error:.4f}')

@@ -138,6 +138,12 @@ The style tag decides the treatment. Pulled-back hair is a smooth sheet with str
 - glTF, one primitive per material, plus `labels.json` listing every region (`class`, `material`, `dye`, `area`, `confidence`).
 - The labels are available downstream: cloth regions can drive secondary motion, hair regions can take the hair simulation, and skin regions weight to the body skeleton.
 
+## Head volume (2026-11-16)
+
+The baker's grafted head sat a half head-width forward of her torso in the side view and read as small: the generator, given the face alone, models a skull with no headscarf drape, so the head's depth was 0.255 against the body model's 0.318. `conform.Volume` carries the body model's head surface over the generated head as a radial profile about the head's centre (36 elevations by 72 azimuths of the farthest body distance), and `conform.rear_outline` adds the side photograph's silhouette behind the head, since the body model itself falls 10 to 17 px of 832 short of it where the scarf is deep. Applied by `conform.apply_all`, outward only, at most 0.5 head radii, nothing across the face (cosine to straight ahead 0.2 to 0.6) or below the neck cut. The baker's rear silhouette is within 7 to 10 px of the photograph's after it.
+
+What it does not change: the generated face is shallow front to back, so the cheek between the nose and the ear is narrower than the photograph's and the scarf's edge sits close to the face in profile.
+
 ## First bake (2026-11-15)
 
 `atlas_bake.py` and `apply_bake.py` run the chain on the 12 000 face meshes: xatlas charts that cannot span a label (the vertex is split per label),
