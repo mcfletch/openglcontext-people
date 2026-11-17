@@ -1,7 +1,7 @@
 """The head of each corpus character in three generated views: python face_views.py [NAME ...] [--url http://172.17.0.1:8000]
 
 The head and shoulders are cropped from ``front.png`` by the SegFormer labels, scaled to 1024 square, and the image service is asked for the same person
-sharper (``face_restore.png``) and with the head turned 45 degrees to each side (``face_left.png``, ``face_right.png``).  ``face_crop.png`` is the
+sharper (``face_restore.png``) and with the head turned 45 degrees to each side (``face_left.png``, ``face_right.png``) and from behind (``face_back.png``, asked of the restored picture; ``--views back`` makes it alone).  ``face_crop.png`` is the
 unchanged crop and ``face_box.json`` its box in ``front.png``.  One request at a time, about 20 s each.
 """
 
@@ -26,7 +26,10 @@ PROMPTS = {
     'same lighting, same hair and clothing, same plain background.',
     'right': 'The same person with the head turned 45 degrees to the right, close-up portrait of the head and shoulders, same expression, '
     'same lighting, same hair and clothing, same plain background.',
+    'back': 'The same person seen from directly behind, close-up portrait of the back of the head and shoulders, the back of the head and hair '
+    'fully visible, same hair, same lighting, same clothing, same plain background.',
 }
+FROM_RESTORE = ('back',)  # views asked of the restored picture, which has the detail, and not of the crop
 
 
 def head_box(labels: np.ndarray, width: int) -> tuple[int, int, int, int]:
@@ -75,10 +78,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('names', nargs='*')
     parser.add_argument('--url', default=os.environ.get('FLUX_URL', 'http://172.17.0.1:8000'))
+    parser.add_argument('--views', nargs='+', choices=sorted(PROMPTS), help='only these views, from the pictures already written (default: every view from a new crop)')
     arguments = parser.parse_args()
     names = arguments.names or sorted(p.name for p in CORPUS.iterdir() if (p / 'work' / 'triposg' / 'labels_front.png').exists())
     for name in names:
         work = CORPUS / name / 'work' / 'triposg'
+        if arguments.views:
+            for view in arguments.views:
+                source = Image.open(work / ('face_restore.png' if view in FROM_RESTORE else 'face_crop.png')).convert('RGB')
+                save(request_view(source, view, arguments.url), work / f'face_{view}.png')
+            print(name, 'face views written:', *arguments.views, flush=True)
+            continue
         photo = Image.open(work / 'front.png').convert('RGB')
         box = head_box(np.asarray(Image.open(work / 'labels_front.png')), photo.width)
         crop = square_crop(photo, box)
@@ -87,9 +97,9 @@ def main() -> None:
         staged.write_text(json.dumps({'box': box}))
         os.replace(staged, work / 'face_box.json')
         for view in PROMPTS:
-            save(request_view(crop, view, arguments.url), work / f'face_{view}.png')
+            source = Image.open(work / 'face_restore.png').convert('RGB') if view in FROM_RESTORE and (work / 'face_restore.png').exists() else crop
+            save(request_view(source, view, arguments.url), work / f'face_{view}.png')
         print(name, 'face views written', flush=True)
-
 
 if __name__ == '__main__':
     main()

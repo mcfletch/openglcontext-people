@@ -502,6 +502,24 @@ def fine_detail(points: np.ndarray, colour: np.ndarray) -> np.ndarray:
     return colour - colour[near].mean(axis=1)
 
 
+def back_view(
+    work: Path, positions: np.ndarray, triangles: np.ndarray, restore_rotation: np.ndarray
+) -> tuple[np.ndarray, float, np.ndarray, np.ndarray, np.ndarray] | None:
+    """The back picture of a figure as (rotation, scale, centre, picture, mask), or None where it has none.
+
+    The picture shows the head from behind, with no face landmarks to fit a camera to.  Its camera is the restored picture's turned half a circle about the vertical axis;
+    the scale and the shift that lay the head's silhouette over the picture's mask are found as the body's cameras are (``labels.fit_front_camera``).
+    """
+    picture_path, mask_path = work / 'face_back.png', work / 'face_mask_back.png'
+    if not picture_path.exists() or not mask_path.exists():
+        return None
+    rotation = np.diag([-1.0, 1.0, -1.0]) @ restore_rotation
+    mask = np.asarray(Image.open(mask_path).resize((PICTURE, PICTURE))) > 127
+    camera = labels.fit_front_camera(positions @ rotation.T, triangles, mask, glview.Viewer(PICTURE))
+    picture = np.asarray(Image.open(picture_path).convert('RGB').resize((PICTURE, PICTURE), Image.LANCZOS))
+    return rotation, camera.scale, np.array([camera.cx, camera.cy]), picture, mask
+
+
 class HeadPainter:
     """Colours of the fitted head's surface from the restored head pictures of a figure, for ``atlas_bake.bake``.
 
@@ -520,15 +538,24 @@ class HeadPainter:
         self.brow = float(points[list(index).index(BROW), 1])  # the crown and the ears and neck below it are filled apart
         self.views: list[tuple[np.ndarray, float, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
         viewer = glview.Viewer(PICTURE)
-        for view, rotation, scale, centre, placed, pixels in picture_views(work, points, index):
-            picture = Image.open(work / f'face_{view}.png').convert('RGB').resize((PICTURE, PICTURE), Image.LANCZOS)
-            warped = face_cameras.warp_picture(np.asarray(picture), placed, pixels)
+
+        def add(rotation: np.ndarray, scale: float, centre: np.ndarray, picture: np.ndarray, mask: np.ndarray) -> None:
+            """Record a picture with its camera, the mask eroded, and the head's depth seen through the camera."""
             from scipy import ndimage
 
-            inside = ndimage.binary_erosion(warped_mask(work, view, placed, pixels), iterations=MASK_MARGIN)
             viewer.upload((self.positions @ rotation.T).astype(np.float32), self.triangles.astype(np.uint32))
             depth, _, identity = viewer.render((0.0, 0.0, 1.0), (centre[0], centre[1], 0.0), PICTURE / (2.0 * scale))[:3]
-            self.views.append((rotation, scale, centre, warped, inside & (identity >= 0), depth))
+            inside = ndimage.binary_erosion(mask, iterations=MASK_MARGIN) & (identity >= 0)
+            self.views.append((rotation, scale, centre, picture, inside, depth))
+
+        views = picture_views(work, points, index)
+        for view, rotation, scale, centre, placed, pixels in views:
+            picture = Image.open(work / f'face_{view}.png').convert('RGB').resize((PICTURE, PICTURE), Image.LANCZOS)
+            add(rotation, scale, centre, face_cameras.warp_picture(np.asarray(picture), placed, pixels), warped_mask(work, view, placed, pixels))
+        restore = next((entry for entry in views if entry[0] == 'restore'), None)
+        back = None if restore is None else back_view(work, self.positions, self.triangles, restore[1])
+        if back is not None:
+            add(*back)
 
     def __call__(
         self, points: np.ndarray, normals: np.ndarray, baked: np.ndarray | None = None

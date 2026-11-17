@@ -20,7 +20,7 @@ from mediapipe.tasks.python.core.base_options import BaseOptions
 from PIL import Image
 
 CORPUS = Path(__file__).resolve().parent.parent / 'clothes_reduce' / 'corpus'
-VIEWS = ('crop', 'restore', 'left', 'right')
+VIEWS = ('crop', 'restore', 'left', 'right', 'back')
 
 
 def main() -> None:
@@ -39,6 +39,8 @@ def main() -> None:
         work = CORPUS / name / 'work' / 'triposg'
         found: dict[str, list[list[float]] | None] = {}
         for view in VIEWS:
+            if not (work / f'face_{view}.png').exists():
+                continue
             picture = Image.open(work / f'face_{view}.png').convert('RGB')
             result = detector.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(np.asarray(picture))))
             if result.face_landmarks:
