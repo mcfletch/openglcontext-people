@@ -399,6 +399,14 @@ earlier fill traced as patches. Clothing-labelled faces on the head become hair 
 Sheen patches on the backs of the rigged heads, present for every figure's `rigged.glb`, came from `rig_figure.py` taking trimesh's per-vertex normals,
 which light each atlas chart's edge differently; the welded `atlas_bake.smooth_normals` replaced them.
 
+Hair volume comes from the head pictures' silhouettes (`parametric_head.hull_push`): a skull vertex above the brow line goes out along its normal
+while the point stays inside the mask of every picture, by at most 4 cm, and takes no push where its surface faces the face's direction (the first version pushed
+foreheads out into a shelf on four figures, because pictures turned 50 to 60 degrees bound depth only loosely at the front). The body model's volume
+still pushes hair that hangs (a bob, long hair) at the graft.
+
+Source photo against engine render, front and three-quarter, for all 18: identity, beards, skin, ears and hair outline follow the photographs;
+hair texture and styling detail (a swept pompadour, tousled hair, curls) are smoother than the source.
+
 Faults found on the way: the painter's 3 mm distance to the head's surface excluded texels that hair smoothing
 had moved by a few millimetres, so patches of the old baked colour remained (now 8 mm); a picture
 painted a skull from 75 degrees where the picture's head is larger than the skull, reading its neighbours
