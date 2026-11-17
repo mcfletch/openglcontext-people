@@ -45,3 +45,4 @@ class TestParametricSteps:
         assert names.index('parametric_head') < names.index('graft_head') < names.index('face_landmarks')
         assert names.index('face_landmarks') < names.index('face_cameras') < names.index('apply_bake')
         assert 'conform_head' not in names
+        assert names.index('apply_labels') < names.index('parametric_head', 1) < names.index('smooth_head')  # the clothing faces on the head are hair before it is smoothed

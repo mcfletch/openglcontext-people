@@ -111,7 +111,7 @@ def rig_figure(
     work = CORPUS / name / 'work' / 'triposg'
     mesh = trimesh.load(work / 'textured.glb', force='mesh', process=False)
     positions, faces = np.asarray(mesh.vertices, float), np.asarray(mesh.faces)
-    normals = np.asarray(mesh.vertex_normals, float)
+    normals = atlas_bake.smooth_normals(positions, faces)  # welded across the atlas's charts: trimesh's own are per vertex and light each chart's edge differently
     loaded = np.asarray(mesh.visual.uv, float)
     uv = np.stack(
         [loaded[:, 0], 1.0 - loaded[:, 1]], axis=1

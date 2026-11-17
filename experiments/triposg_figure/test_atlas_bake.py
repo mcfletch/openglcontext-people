@@ -575,10 +575,24 @@ class TestSurfaceMaps:
         pixel = (uv[new_faces].mean(axis=1) * 127).astype(int)
         values = maps[pixel[:, 1], pixel[:, 0]]
         top, bottom = face_labels == 11, face_labels == 4
-        assert abs(values[top, 1].mean() / 255 - bake.ROUGHNESS[11]) < 0.02
-        assert abs(values[bottom, 1].mean() / 255 - bake.ROUGHNESS[4]) < 0.02
+        assert abs(values[top, 1].mean() / 255 - bake.ROUGHNESS[11]) < 0.04
+        assert abs(values[bottom, 1].mean() / 255 - bake.ROUGHNESS[4]) < 0.04
         assert values[:, 2].max() == 0  # metallic
         assert bake.ROUGHNESS[11] < bake.ROUGHNESS[4]  # skin shines more than cloth
+
+    def test_the_edge_between_two_regions_is_a_gradient_not_a_step(self):
+        grid = np.linspace(0.05, 0.95, 19)
+        xs, ys = np.meshgrid(grid, grid)
+        uv = np.column_stack([xs.ravel(), ys.ravel()])
+        index = np.arange(len(uv)).reshape(19, 19)
+        quads = np.stack([index[:-1, :-1], index[:-1, 1:], index[1:, 1:], index[1:, :-1]], axis=-1).reshape(-1, 4)
+        faces = np.concatenate([quads[:, [0, 1, 2]], quads[:, [0, 2, 3]]])
+        centre = uv[faces].mean(axis=1)
+        face_labels = np.where(centre[:, 0] < 0.5, 11, 4).astype(np.uint8)
+        green = bake.roughness_atlas(faces, uv, face_labels, 128)[..., 1].astype(int)
+        row = green[64, 10:118]
+        assert abs(int(row[0]) - 255 * bake.ROUGHNESS[11]) < 10 and abs(int(row[-1]) - 255 * bake.ROUGHNESS[4]) < 10
+        assert np.abs(np.diff(row)).max() < 0.2 * 255 * (bake.ROUGHNESS[4] - bake.ROUGHNESS[11])  # no neighbouring pair spans a fifth of the difference
 
 
 class TestNormals:

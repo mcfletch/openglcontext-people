@@ -107,6 +107,7 @@ def parametric_steps() -> list[tuple[str, list[str]]]:
         ('face_landmarks', []),
         ('face_cameras', []),
         ('apply_labels', []),
+        ('parametric_head', ['--relabel']),
         ('smooth_head', []),
         ('apply_bake', []),
     ]

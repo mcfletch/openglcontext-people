@@ -12,6 +12,7 @@ warped to the head's landmarks, seen through the camera those landmarks give, an
 squarely the surface faces them.  ``atlas_bake.bake`` paints the head's texels with it.
 
     python parametric_head.py NAME ...
+    python parametric_head.py --relabel NAME ...    after apply_labels.py: clothing faces on the head become hair
     python parametric_head.py --landmark-table      run with the interpreter named by MEDIAPIPE_PYTHON available as an environment variable
 """
 
@@ -26,6 +27,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+import head_graft
 import numpy as np
 import trimesh
 from PIL import Image
@@ -53,6 +55,8 @@ FACING_RAMP = 0.5  # the cosine's rise over which a picture's weight grows from 
 FULL_MASS = 0.5  # the picture weight at which a texel is painted wholly from the pictures
 FILL_NEIGHBOURS = 12  # the points a texel the pictures do not see takes its colour from
 FILL_ROUNDS = 40  # the rounds of averaging that spread the seen colours over the unseen ones
+CLOTHING_LABELS = (4, 5, 6, 7, 8, 16, 17)  # upper-clothes, skirt, pants, dress, belt, bag and scarf: the labels whose faces are a part of their own in the rigged file
+HAIR_LABEL = 2
 ON_HEAD = 0.008  # metres: how far a texel of the figure may lie from the head's surface and be the head's: smoothing the hair moves it by millimetres
 
 
@@ -269,6 +273,30 @@ def fit_head(head: HeadMesh, wanted: np.ndarray, valid: np.ndarray) -> np.ndarra
     return moved + spline(moved)
 
 
+def relabel_head(work: Path) -> int:
+    """Relabel as hair the faces of the grafted head that the segmenter called clothing, rewrite the figure's labels and return how many there were.
+
+    Clothing faces are a part of their own in the rigged file, and a patch of hair split off that way is lit from normals of its own and shows as a sheen with an edge.  A face is the head's where its
+    centre is within ``ON_HEAD`` of the fitted head's surface and above the neck plane; the body's collar, which stands off the head, is left as it is.
+    """
+    from scipy.spatial import cKDTree
+
+    plane = json.loads((work / 'graft.json').read_text())['plane']
+    mesh = trimesh.load(head_graft.figure_path(work), force='mesh', process=False)
+    positions, faces = np.asarray(mesh.vertices, float), np.asarray(mesh.faces)
+    path = head_graft.labels_path(work)
+    found = np.load(path)
+    head = trimesh.load(work / 'head.glb', force='mesh', process=False)
+    surface = cKDTree(np.asarray(trimesh.sample.sample_surface(head, 200000, seed=6)[0]))
+    middle = positions[faces].mean(axis=1)
+    change = (surface.query(middle)[0] < ON_HEAD) & (middle[:, 1] > plane) & np.isin(found, CLOTHING_LABELS)
+    found[change] = HAIR_LABEL
+    staged = path.with_name(path.name + '.new.npy')
+    np.save(staged, found)
+    os.replace(staged, path)
+    return int(change.sum())
+
+
 def write_head(name: str) -> Path:
     """Fit the base head, shaped for the gender and age of the figure's ``attributes.json``, to figure ``name``; write its ``head.glb`` in the body's frame and set ``{"parametric": true}`` in its ``graft_options.json``; return ``head.glb``'s path.
 
@@ -400,10 +428,14 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('names', nargs='*')
     parser.add_argument('--landmark-table', action='store_true', help='rebuild parametric_head_landmarks.json')
+    parser.add_argument('--relabel', action='store_true', help='relabel the clothing faces on the grafted head as hair instead of fitting a head')
     arguments = parser.parse_args()
     if arguments.landmark_table:
         scratch = Path(os.environ.get('TMPDIR', '/tmp')) / 'parametric_head'
         scratch.mkdir(exist_ok=True)
         make_landmark_table(os.environ['MEDIAPIPE_PYTHON'], scratch)
     for character in arguments.names:
-        print(character, write_head(character))
+        if arguments.relabel:
+            print(character, relabel_head(CORPUS / character / 'work' / 'triposg'), 'faces relabelled as hair')
+        else:
+            print(character, write_head(character))

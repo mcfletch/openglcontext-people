@@ -42,6 +42,7 @@ ROUGHNESS = {
     0: 0.8, 1: 0.8, 2: 0.55, 3: 0.2, 4: 0.85, 5: 0.85, 6: 0.85, 7: 0.85, 8: 0.6, 9: 0.6, 10: 0.6, 11: 0.5,
     12: 0.55, 13: 0.55, 14: 0.55, 15: 0.55, 16: 0.7, 17: 0.9,
 }  # fmt: skip
+ROUGHNESS_BLUR = 6.0  # texels: the standard deviation of the average that softens the edges between regions of different roughness
 SKIN_LABELS = (11, 12, 13, 14, 15)  # face, legs and arms: the classes that carry bare skin
 SKIN_HUE = (
     12.0  # the CIE a-b distance from the median of its band at which a texel is no longer taken to be skin
@@ -925,6 +926,11 @@ def roughness_atlas(faces: np.ndarray, uv: np.ndarray, face_labels: np.ndarray, 
     table = np.zeros(256)
     for key, value in ROUGHNESS.items():
         table[key] = value
+    from scipy import ndimage
+
+    # the segmenter's regions have ragged edges, and a roughness that steps along one shows as a patch of sheen: the value is averaged over the chart's neighbourhood
+    weight = ndimage.gaussian_filter(covered.astype(float), ROUGHNESS_BLUR)
+    smooth = ndimage.gaussian_filter(np.where(covered, table[label], 0.0), ROUGHNESS_BLUR) / np.maximum(weight, 1e-6)
     out = np.zeros((size, size, 3), dtype=np.uint8)
-    out[..., 1] = np.clip(table[label] * 255.0, 0, 255).astype(np.uint8)
+    out[..., 1] = np.clip(np.where(weight > 1e-3, smooth, table[label]) * 255.0, 0, 255).astype(np.uint8)
     return out

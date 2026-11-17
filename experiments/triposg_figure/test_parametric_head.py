@@ -187,3 +187,25 @@ class TestObliqueTexels:
         colour, weight = painter(sheet, near)
         assert (weight > 0.9).all() and np.allclose(colour, (200, 20, 20), atol=1)
         assert (painter(sheet, oblique)[1] == 0).all()  # nothing is seen, so nothing is filled from
+
+
+class TestRelabelHead:
+    def test_clothing_faces_on_the_head_above_the_neck_become_hair_and_the_collar_does_not(self, tmp_path):
+        head = trimesh.creation.icosphere(subdivisions=3, radius=0.1)
+        head.apply_translation([0.0, 1.0, 0.0])
+        collar = trimesh.creation.icosphere(subdivisions=2, radius=0.14)  # stands 4 cm off the head's surface
+        collar.apply_translation([0.0, 1.0, 0.0])
+        figure = trimesh.util.concatenate([head, collar])
+        head.export(tmp_path / 'head.glb')
+        figure.export(tmp_path / 'figure_head.glb')
+        (tmp_path / 'graft.json').write_text(json.dumps({'plane': 0.95}))
+        np.save(tmp_path / 'face_labels_head.npy', np.full(len(figure.faces), 4, np.uint8))
+        changed = parametric_head.relabel_head(tmp_path)
+        found = np.load(tmp_path / 'face_labels_head.npy')
+        middle = np.asarray(figure.vertices)[np.asarray(figure.faces)].mean(axis=1)
+        on_head = np.arange(len(figure.faces)) < len(head.faces)
+        above = middle[:, 1] > 0.95
+        assert (found[on_head & above] == parametric_head.HAIR_LABEL).all()
+        assert (found[on_head & ~above] == 4).all()
+        assert (found[~on_head] == 4).all()
+        assert changed == int((on_head & above).sum()) > 0
