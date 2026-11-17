@@ -415,6 +415,11 @@ The remaining defect of the back of the head, texels no head picture sees, is cl
 person from behind (`face_views.py --views back`), painted through a camera found by silhouette (`parametric_head.back_view`). Hair partings, braids, buns, curls and
 a hair tie that the front pictures never show come from it, and the fill covers only the crown.
 
+A fault in the atlas layout showed as cream wedges on the farmer's crown: `sheets._layers` decided whether a surface lay under a nearer one by looking at four points of a face, so
+a large flat face (the neck's closing fan, 30 cm below the crown) under eight small crown faces went unseen, both landed on the same texels, and the later, larger face took them
+and its shirt colour with them. The test now looks at a lattice of 28 points (`sheets.PROBES`), and a face too small to hold a texel takes the colour of the nearest painted point
+(`atlas_bake.paint_small_faces`).
+
 Faults found on the way: the painter's 3 mm distance to the head's surface excluded texels that hair smoothing
 had moved by a few millimetres, so patches of the old baked colour remained (now 8 mm); a picture
 painted a skull from 75 degrees where the picture's head is larger than the skull, reading its neighbours
