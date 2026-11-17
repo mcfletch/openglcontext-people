@@ -55,7 +55,9 @@ FACING_RAMP = 0.5  # the cosine's rise over which a picture's weight grows from 
 FULL_MASS = 0.5  # the picture weight at which a texel is painted wholly from the pictures
 FILL_NEIGHBOURS = 12  # the points a texel the pictures do not see takes its colour from
 DETAIL_NEIGHBOURS = 24  # points whose mean a baked colour is taken against
-DETAIL_GAIN = 0.8
+DETAIL_GAIN = 0.5
+DONOR_GAIN = 1.0
+DONOR_REACH = 0.02  # metres beyond the seen texels' centroid that the donor of a texel's detail lies
 FILL_ROUNDS = 40  # the rounds of averaging that spread the seen colours over the unseen ones
 CLOTHING_LABELS = (4, 5, 6, 7, 8, 16, 17)  # upper-clothes, skirt, pants, dress, belt, bag and scarf: the labels whose faces are a part of their own in the rigged file
 HAIR_LABEL = 2
@@ -348,27 +350,36 @@ def write_head(name: str) -> Path:
     return target
 
 
-def diffuse(points: np.ndarray, colour: np.ndarray, seen: np.ndarray, unseen: np.ndarray) -> np.ndarray:
-    """``colour`` (N, 3) with the ``unseen`` points given the smooth continuation of the ``seen`` ones.
+def diffuse(
+    points: np.ndarray, colour: np.ndarray, seen: np.ndarray, unseen: np.ndarray, kinds: np.ndarray
+) -> np.ndarray:
+    """``colour`` (N, 3) with the ``unseen`` points given the smooth continuation of the ``seen`` ones of their own kind.
 
     Each unseen point starts at the mean of its ``FILL_NEIGHBOURS`` nearest seen points and then takes the mean of its nearest points, seen or not,
-    ``FILL_ROUNDS`` times, the seen points staying as they are: the fill is a diffusion, with no edge where two seen points are equally near.  Labels play no part: the
-    segmenter's hair and skin regions have ragged edges that the fill would trace.
+    ``FILL_ROUNDS`` times, the seen points staying as they are: the fill is a diffusion, with no edge where two seeds are equally near.  ``kinds`` (an integer per point)
+    keeps the groups apart, so the crown takes its colour from the crown and not from the ear and neck skin below it; a kind with too few seen points takes every kind's.
+    The segmenter's labels are not used for it: their regions have ragged edges that the fill would trace.
     """
     from scipy.spatial import cKDTree
 
-    group = np.nonzero(unseen | seen)[0]
-    known = seen[group]
-    wanted = np.nonzero(~known)[0]
     out = colour.copy()
-    _, nearest = cKDTree(points[group[known]]).query(points[group[wanted]], k=FILL_NEIGHBOURS)
-    field = out[group].copy()
-    field[wanted] = field[known][nearest].mean(axis=1)  # the seen points nearest each unseen one seed the fill
-    _, around = cKDTree(points[group]).query(points[group[wanted]], k=FILL_NEIGHBOURS + 1)
-    around = around[:, 1:]
-    for _ in range(FILL_ROUNDS):
-        field[wanted] = field[around].mean(axis=1)
-    out[group[wanted]] = field[wanted]
+    for kind in np.unique(kinds[unseen]):
+        group = np.nonzero((unseen | seen) & (kinds == kind))[0]
+        if seen[group].sum() < FILL_NEIGHBOURS:
+            group = np.nonzero(unseen | seen)[0]
+        known = seen[group]
+        wanted = np.nonzero(~known)[0]
+        wanted = wanted[kinds[group[wanted]] == kind]
+        if not len(wanted):
+            continue
+        _, nearest = cKDTree(points[group[known]]).query(points[group[wanted]], k=FILL_NEIGHBOURS)
+        field = out[group].copy()
+        field[wanted] = field[known][nearest].mean(axis=1)  # the seen points nearest each unseen one seed the fill
+        _, around = cKDTree(points[group]).query(points[group[wanted]], k=FILL_NEIGHBOURS + 1)
+        around = around[:, 1:]
+        for _ in range(FILL_ROUNDS):
+            field[wanted] = field[around].mean(axis=1)
+        out[group[wanted]] = field[wanted]
     return out
 
 
@@ -455,6 +466,28 @@ def hull_push(
     return positions + normals * push[:, None]
 
 
+def donor_detail(points: np.ndarray, colour: np.ndarray, seen: np.ndarray, unseen: np.ndarray) -> np.ndarray:
+    """The fine detail (N_unseen, 3) of ``colour`` at seen points carried to the ``unseen`` ones: each unseen point takes the detail of the seen point lying ``DONOR_REACH`` beyond the centroid of its nearest seen points.
+
+    The detail is the colour less the mean of its ``DETAIL_NEIGHBOURS`` nearest seen points'.  Unseen points near one another look the same way and take the detail of seen points near one another, so a patch of hair no picture
+    sees is covered with the texture of the hair that is seen beside it, in coherent runs and not as grain.
+    """
+    from scipy.spatial import cKDTree
+
+    seen_points = points[seen]
+    tree = cKDTree(seen_points)
+    _, near = tree.query(seen_points, k=min(DETAIL_NEIGHBOURS, len(seen_points)))
+    detail = colour[seen] - colour[seen][near].mean(axis=1)
+    target = points[unseen]
+    _, around = tree.query(target, k=FILL_NEIGHBOURS)
+    centroid = seen_points[around].mean(axis=1)
+    toward = centroid - target
+    length = np.linalg.norm(toward, axis=1, keepdims=True)
+    direction = toward / np.maximum(length, 1e-9)
+    donor = tree.query(target + direction * (length + DONOR_REACH))[1]
+    return detail[donor]
+
+
 def fine_detail(points: np.ndarray, colour: np.ndarray) -> np.ndarray:
     """The part of ``colour`` (N, 3) at ``points`` that is finer than its neighbourhood: the colour less the mean of its ``DETAIL_NEIGHBOURS`` nearest points'.
 
@@ -484,6 +517,7 @@ class HeadPainter:
         self.positions, self.triangles = np.asarray(mesh.vertices, float), np.asarray(mesh.faces)
         self.surface = cKDTree(np.asarray(trimesh.sample.sample_surface(mesh, 200000, seed=5)[0]))
         index, points = table_points(HeadMesh(self.positions, self.triangles, np.zeros((len(self.positions), 2)), 0))
+        self.brow = float(points[list(index).index(BROW), 1])  # the crown and the ears and neck below it are filled apart
         self.views: list[tuple[np.ndarray, float, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
         viewer = glview.Viewer(PICTURE)
         for view, rotation, scale, centre, placed, pixels in picture_views(work, points, index):
@@ -526,12 +560,13 @@ class HeadPainter:
         weight = share * fade
         if seen.sum() >= FILL_NEIGHBOURS and unseen.any():
             # a texel the pictures see only a little takes the rest of its colour from the fill, so there is no edge where the pictures stop
-            filled = diffuse(points, colour, seen, unseen)
+            filled = diffuse(points, colour, seen, unseen, (points[:, 1] > self.brow).astype(int))
             colour[unseen] = (share[unseen, None] * colour[unseen] + (1.0 - share[unseen, None]) * filled[unseen])
             weight[unseen] = fade[unseen]
+            colour[unseen] += DONOR_GAIN * donor_detail(points, colour, seen, unseen)
             if baked is not None:
                 colour[unseen] += DETAIL_GAIN * fine_detail(points[unseen], baked[unseen])
-                np.clip(colour, 0.0, 255.0, out=colour)
+            np.clip(colour, 0.0, 255.0, out=colour)
         return colour, weight
 
 

@@ -150,6 +150,7 @@ class TestHeadPainter:
         behind = sheet + [0.0, 0.0, -0.3]
         painter = object.__new__(parametric_head.HeadPainter)
         painter.plane, painter.fade = 0.5, 0.04
+        painter.brow = -10.0  # everything is above the brow: one kind
         painter.surface = cKDTree(np.vstack([sheet, behind]))
         picture = np.full((size, size, 3), (200, 20, 20), np.uint8)
         seen = np.ones((size, size), bool)
@@ -290,3 +291,30 @@ class TestHullPushSeams:
         cameras = TestHullPush().cameras(0.14)
         pushed = parametric_head.hull_push(split, moved, cameras, np.ones(len(split)))
         assert np.allclose(pushed[: len(positions)][left], pushed[len(positions) :])  # a vertex and its copy end at one place
+
+
+class TestDiffuseKinds:
+    def test_a_point_takes_its_colour_from_seen_points_of_its_own_kind(self):
+        rng = np.random.default_rng(8)
+        points = rng.uniform(0.0, 0.1, size=(600, 3))
+        kinds = (points[:, 1] > 0.05).astype(int)
+        seen = rng.uniform(size=600) < 0.5
+        colour = np.where(kinds[:, None] == 1, 200.0, 20.0) * np.ones((1, 3))  # the upper kind is light, the lower dark
+        colour[~seen] = 0.0
+        filled = parametric_head.diffuse(points, colour, seen, ~seen, kinds)
+        assert np.allclose(filled[~seen & (kinds == 1)], 200.0, atol=1.0)
+        assert np.allclose(filled[~seen & (kinds == 0)], 20.0, atol=1.0)
+
+
+class TestDonorDetail:
+    def test_unseen_points_take_the_stripes_of_the_seen_ones_beside_them(self):
+        rng = np.random.default_rng(9)
+        x = rng.uniform(0.0, 0.2, size=3000)
+        points = np.column_stack([x, rng.uniform(0.0, 0.1, size=3000), np.zeros(3000)])
+        seen = x < 0.12
+        stripes = np.where((np.floor(points[:, 1] / 0.005) % 2 == 0)[:, None], 30.0, -30.0) * np.ones((1, 3))
+        found = parametric_head.donor_detail(points, 100.0 + stripes, seen, ~seen)
+        assert found.shape == (int((~seen).sum()), 3)
+        assert np.isfinite(found).all()
+        assert found.std() > 15.0  # the stripes, carried to where no stripe is seen
+        assert abs(float(found.mean())) < 8.0
