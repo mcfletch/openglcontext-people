@@ -57,6 +57,10 @@ FILL_NEIGHBOURS = 12  # the points a texel the pictures do not see takes its col
 FILL_ROUNDS = 40  # the rounds of averaging that spread the seen colours over the unseen ones
 CLOTHING_LABELS = (4, 5, 6, 7, 8, 16, 17)  # upper-clothes, skirt, pants, dress, belt, bag and scarf: the labels whose faces are a part of their own in the rigged file
 HAIR_LABEL = 2
+HULL_REACH = 0.05  # metres: the most a vertex goes out to the pictures' silhouette
+HULL_STEP = 0.003
+HULL_SMOOTHING = 4  # rounds of averaging each vertex's push with its neighbours'
+HULL_BAND = 0.04  # metres above the brow line over which the push rises from nothing to its full: the face and the ears stay where they are
 ON_HEAD = 0.008  # metres: how far a texel of the figure may lie from the head's surface and be the head's: smoothing the hair moves it by millimetres
 
 
@@ -180,6 +184,7 @@ def table_points(head: HeadMesh) -> tuple[np.ndarray, np.ndarray]:
 
 
 CHIN = 152  # MediaPipe's landmark at the bottom of the chin
+BROW = 168  # and the one between the eyebrows
 
 
 def chin_height(positions: np.ndarray, triangles: np.ndarray) -> float:
@@ -297,6 +302,23 @@ def relabel_head(work: Path) -> int:
     return int(change.sum())
 
 
+def push_to_silhouette(work: Path, head: HeadMesh, fitted: np.ndarray) -> np.ndarray:
+    """``fitted`` (the head's vertices) with its hair pushed out to the silhouette of the figure's head pictures; unchanged where there are no pictures to take it from."""
+    index, points = table_points(HeadMesh(fitted, head.triangles, head.uv, head.first_eye_triangle))
+    views = picture_views(work, points, index)
+    if not views:
+        return fitted
+    cameras = [
+        (rotation, scale, centre, warped_mask(work, view, placed, pixels))
+        for view, rotation, scale, centre, placed, pixels in views
+    ]
+    brow = float(points[list(index).index(BROW), 1])
+    weight = np.clip((fitted[:, 1] - brow) / HULL_BAND, 0.0, 1.0)
+    skull = np.arange(len(fitted)) < int(head.triangles[: head.first_eye_triangle].max()) + 1  # the eyeballs stay
+    pushed = hull_push(fitted, head.triangles[: head.first_eye_triangle], cameras, np.where(skull, weight, 0.0))
+    return pushed
+
+
 def write_head(name: str) -> Path:
     """Fit the base head, shaped for the gender and age of the figure's ``attributes.json``, to figure ``name``; write its ``head.glb`` in the body's frame and set ``{"parametric": true}`` in its ``graft_options.json``; return ``head.glb``'s path.
 
@@ -308,6 +330,7 @@ def write_head(name: str) -> Path:
     head = head_mesh(float(attributes.get('gender', 0.0)), float(attributes.get('age', 0.5)))
     wanted, valid = photo_landmarks(work)
     fitted = fit_head(head, wanted, valid)
+    fitted = push_to_silhouette(work, head, fitted)
     target = work / 'head.glb'
     trimesh.Trimesh(fitted, head.triangles, process=False).export(target)
     for stale in [*work.glob('conform_*.npz'), work / 'edge_fields.npz']:
@@ -343,6 +366,70 @@ def diffuse(points: np.ndarray, colour: np.ndarray, seen: np.ndarray, unseen: np
     return out
 
 
+def picture_views(work: Path, points: np.ndarray, index: np.ndarray) -> list[tuple[str, np.ndarray, float, np.ndarray, np.ndarray, np.ndarray]]:
+    """The usable head pictures of a figure as (name, rotation, scale, centre, placed, found): the orthographic camera that puts the head's landmark ``points`` (rows of the table ``index``) over the picture's own landmarks, and both sets of pixel positions."""
+    cameras = json.loads((work / 'face_cameras.json').read_text())
+    found = json.loads((work / 'face_landmarks.json').read_text())
+    views = []
+    for view in ('restore', 'left', 'right'):
+        if not cameras.get(view, {}).get('usable') or found.get(view) is None:
+            continue
+        pixels = np.array(found[view], float)[:LANDMARKS, :2][index]
+        rotation, scale, centre = face_cameras.camera_from_pixels(points, pixels, PICTURE)
+        views.append((view, rotation, scale, centre, face_cameras.project(points, rotation, scale, centre, PICTURE), pixels))
+    return views
+
+
+def warped_mask(work: Path, view: str, placed: np.ndarray, pixels: np.ndarray) -> np.ndarray:
+    """The head-and-shoulders mask of a head picture, warped to the head's landmarks like the picture: boolean (PICTURE, PICTURE)."""
+    cut = np.asarray(Image.open(work / f'face_mask_{view}.png').resize((PICTURE, PICTURE))) > 127
+    return face_cameras.warp_picture(cut.astype(np.uint8) * 255, placed, pixels) > 127
+
+
+def vertex_normals(positions: np.ndarray, triangles: np.ndarray) -> np.ndarray:
+    """Unit vertex normals of a mesh, from its area-weighted face normals."""
+    corners = positions[triangles]
+    area = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    total = np.zeros_like(positions)
+    for corner in range(3):
+        np.add.at(total, triangles[:, corner], area)
+    return total / np.maximum(np.linalg.norm(total, axis=1, keepdims=True), 1e-12)
+
+
+def hull_push(
+    positions: np.ndarray,
+    triangles: np.ndarray,
+    cameras: list[tuple[np.ndarray, float, np.ndarray, np.ndarray]],
+    weight: np.ndarray,
+) -> np.ndarray:
+    """``positions`` with each vertex moved outward along its normal as far as the head's silhouette in every picture allows, by at most ``HULL_REACH``.
+
+    ``cameras`` are (rotation, scale, centre, mask) of the pictures.  A vertex goes out while the point stays inside the mask in all of them, which is the visual hull of
+    the pictures' heads along the normal: hair that stands off the skull takes its volume from the pictures' outlines.  ``weight`` (0 to 1 per vertex) scales the push, so the face and the ears stay.
+    The pushes are averaged over each vertex's neighbours first, so one picture's ragged mask edge does not make a spike.
+    """
+    normals = vertex_normals(positions, triangles)
+    steps = np.arange(0.0, HULL_REACH + 1e-9, HULL_STEP)
+    probes = positions[:, None, :] + normals[:, None, :] * steps[None, :, None]
+    inside = np.ones((len(positions), len(steps)), bool)
+    for rotation, scale, centre, mask in cameras:
+        turned = probes @ rotation.T
+        column = np.clip((PICTURE / 2.0 + scale * (turned[..., 0] - centre[0])).astype(int), 0, PICTURE - 1)
+        row = np.clip((PICTURE / 2.0 - scale * (turned[..., 1] - centre[1])).astype(int), 0, PICTURE - 1)
+        inside &= mask[row, column]
+    reach = np.cumprod(inside, axis=1).sum(axis=1) - 1  # the last step that every picture still holds
+    push = steps[np.maximum(reach, 0)] * weight
+    edges = np.concatenate([triangles[:, [0, 1]], triangles[:, [1, 2]], triangles[:, [2, 0]]])
+    for _ in range(HULL_SMOOTHING):
+        total, count = push.copy(), np.ones(len(push))
+        np.add.at(total, edges[:, 0], push[edges[:, 1]])
+        np.add.at(total, edges[:, 1], push[edges[:, 0]])
+        np.add.at(count, edges[:, 0], 1.0)
+        np.add.at(count, edges[:, 1], 1.0)
+        push = total / count
+    return positions + normals * push[:, None]
+
+
 class HeadPainter:
     """Colours of the fitted head's surface from the restored head pictures of a figure, for ``atlas_bake.bake``.
 
@@ -358,25 +445,14 @@ class HeadPainter:
         self.positions, self.triangles = np.asarray(mesh.vertices, float), np.asarray(mesh.faces)
         self.surface = cKDTree(np.asarray(trimesh.sample.sample_surface(mesh, 200000, seed=5)[0]))
         index, points = table_points(HeadMesh(self.positions, self.triangles, np.zeros((len(self.positions), 2)), 0))
-        cameras = json.loads((work / 'face_cameras.json').read_text())
-        found = json.loads((work / 'face_landmarks.json').read_text())
         self.views: list[tuple[np.ndarray, float, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
         viewer = glview.Viewer(PICTURE)
-        for view in ('restore', 'left', 'right'):
-            if not cameras.get(view, {}).get('usable') or found.get(view) is None:
-                continue
-            pixels = np.array(found[view], float)[:LANDMARKS, :2][index]
-            rotation, scale, centre = face_cameras.camera_from_pixels(points, pixels, PICTURE)
-            placed = face_cameras.project(points, rotation, scale, centre, PICTURE)
+        for view, rotation, scale, centre, placed, pixels in picture_views(work, points, index):
             picture = Image.open(work / f'face_{view}.png').convert('RGB').resize((PICTURE, PICTURE), Image.LANCZOS)
             warped = face_cameras.warp_picture(np.asarray(picture), placed, pixels)
-            cut = np.asarray(Image.open(work / f'face_mask_{view}.png').resize((PICTURE, PICTURE))) > 127
             from scipy import ndimage
 
-            inside = ndimage.binary_erosion(
-                face_cameras.warp_picture(cut.astype(np.uint8) * 255, placed, pixels) > 127,
-                iterations=MASK_MARGIN,
-            )
+            inside = ndimage.binary_erosion(warped_mask(work, view, placed, pixels), iterations=MASK_MARGIN)
             viewer.upload((self.positions @ rotation.T).astype(np.float32), self.triangles.astype(np.uint32))
             depth, _, identity = viewer.render((0.0, 0.0, 1.0), (centre[0], centre[1], 0.0), PICTURE / (2.0 * scale))[:3]
             self.views.append((rotation, scale, centre, warped, inside & (identity >= 0), depth))

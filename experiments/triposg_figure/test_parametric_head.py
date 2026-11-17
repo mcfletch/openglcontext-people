@@ -209,3 +209,34 @@ class TestRelabelHead:
         assert (found[on_head & ~above] == 4).all()
         assert (found[~on_head] == 4).all()
         assert changed == int((on_head & above).sum()) > 0
+
+
+class TestHullPush:
+    def cameras(self, radius):
+        size = parametric_head.PICTURE
+        rows, columns = np.mgrid[:size, :size]
+        disc = (columns - size / 2) ** 2 + (rows - size / 2) ** 2 <= (1000.0 * radius) ** 2  # a disc in a picture at 1000 pixels a metre
+        front = np.eye(3)
+        side = np.array([[0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]])
+        return [(front, 1000.0, np.zeros(2), disc), (side, 1000.0, np.zeros(2), disc)]
+
+    def test_vertices_go_out_to_the_silhouette_of_every_picture(self):
+        sphere = trimesh.creation.icosphere(subdivisions=3, radius=0.1)
+        positions, triangles = np.asarray(sphere.vertices), np.asarray(sphere.faces)
+        pushed = parametric_head.hull_push(positions, triangles, self.cameras(0.14), np.ones(len(positions)))
+        radius = np.linalg.norm(pushed, axis=1)
+        assert abs(float(np.median(radius)) - 0.14) < 0.012  # a step, 3 mm, and the 0.04 of room does not reach the 0.05 limit
+
+    def test_the_push_is_limited_and_a_zero_weight_leaves_a_vertex_where_it_is(self):
+        sphere = trimesh.creation.icosphere(subdivisions=3, radius=0.1)
+        positions, triangles = np.asarray(sphere.vertices), np.asarray(sphere.faces)
+        far = parametric_head.hull_push(positions, triangles, self.cameras(0.3), np.ones(len(positions)))
+        assert np.linalg.norm(far, axis=1).max() <= 0.1 + parametric_head.HULL_REACH + 1e-6
+        held = parametric_head.hull_push(positions, triangles, self.cameras(0.14), np.zeros(len(positions)))
+        assert np.allclose(held, positions)
+
+    def test_a_vertex_already_outside_a_picture_is_not_moved(self):
+        sphere = trimesh.creation.icosphere(subdivisions=3, radius=0.1)
+        positions, triangles = np.asarray(sphere.vertices), np.asarray(sphere.faces)
+        pushed = parametric_head.hull_push(positions, triangles, self.cameras(0.08), np.ones(len(positions)))
+        assert abs(float(np.median(np.linalg.norm(pushed, axis=1))) - 0.1) < 1e-4  # most of the sphere is outside the 8 cm discs and stays
