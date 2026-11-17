@@ -173,6 +173,11 @@ regions, whose edges are ragged. The fill is smooth, so a patch of hair no pictu
 at 72 degrees. The weight of the painted colour against the baked one is 1 on the head, and falls to nothing in the 4 cm above the neck plane, so the neck blends into the body's colours. A texel of the figure further than 8 mm from the head's surface
 is not the head's. Eyes are the eyeballs of the base mesh, coloured from the picture like the rest.
 
+The back of the head is painted from a picture too. `face_views.py NAME --views back` asks the image service for the person from directly behind, from the restored picture
+(`face_back.png`; the service keeps the hair, its parting, braids, buns and curls), and `face_landmarks.py` cuts its mask. A back picture has no face landmarks to fit a camera to, so
+`parametric_head.back_view` turns the restored picture's camera half a circle about the vertical axis and finds the scale and shift that lay the head's silhouette over the mask
+(`labels.fit_front_camera`); `HeadPainter` paints from it like the other three pictures. What the four pictures still do not see (the crown) is filled as above.
+
 `head_pipeline.py --parametric NAME` runs the sequence: `parametric_head`, `graft_head`, `face_landmarks`, `face_cameras`, `apply_labels`, `smooth_head`, `apply_bake`. `parametric_head.hull_push` takes the hair's volume from the pictures' silhouettes: a skull vertex above the brow line goes out along its normal, on the welded mesh, while the point stays inside every picture's mask, by at most 4 cm, and takes no push where its surface faces the face's direction. `rig_figure.py` binds everything above the neck cut rigidly to the head bone, so the cut (`graft_head.PARAMETRIC_REACH`, taken from the chin landmark) stays above the shoulder joints. Hair that stands off the skull by more than the push (a bun, a hat's brim) is not modelled.
 
 ### The head moved toward its picture

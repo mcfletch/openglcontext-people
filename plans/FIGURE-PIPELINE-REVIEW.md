@@ -411,6 +411,10 @@ Texels no picture sees take, besides the diffused fill, the fine detail of the b
 the strands of the hair at the back of the head come from the photograph and the tone from the pictures. The hair push is worked out on the welded mesh,
 because the base mesh's vertices are split along its texture seams and a push that differs across a seam opens a sliver.
 
+The remaining defect of the back of the head, texels no head picture sees, is closed by a fourth picture: the image service's view of the same
+person from behind (`face_views.py --views back`), painted through a camera found by silhouette (`parametric_head.back_view`). Hair partings, braids, buns, curls and
+a hair tie that the front pictures never show come from it, and the fill covers only the crown.
+
 Faults found on the way: the painter's 3 mm distance to the head's surface excluded texels that hair smoothing
 had moved by a few millimetres, so patches of the old baked colour remained (now 8 mm); a picture
 painted a skull from 75 degrees where the picture's head is larger than the skull, reading its neighbours
