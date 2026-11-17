@@ -407,6 +407,10 @@ still pushes hair that hangs (a bob, long hair) at the graft.
 Source photo against engine render, front and three-quarter, for all 18: identity, beards, skin, ears and hair outline follow the photographs;
 hair texture and styling detail (a swept pompadour, tousled hair, curls) are smoother than the source.
 
+Texels no picture sees take, besides the diffused fill, the fine detail of the baked colour (the figure's back photograph, finer than 24 neighbouring texels):
+the strands of the hair at the back of the head come from the photograph and the tone from the pictures. The hair push is worked out on the welded mesh,
+because the base mesh's vertices are split along its texture seams and a push that differs across a seam opens a sliver.
+
 Faults found on the way: the painter's 3 mm distance to the head's surface excluded texels that hair smoothing
 had moved by a few millimetres, so patches of the old baked colour remained (now 8 mm); a picture
 painted a skull from 75 degrees where the picture's head is larger than the skull, reading its neighbours
