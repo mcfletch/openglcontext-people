@@ -1065,7 +1065,7 @@ class TestPainter:
         cameras = {'front': labels.fit_front_camera(positions, faces, disc(), viewer)}
         plain = bake.bake(new_positions, new_faces, uv, {'front': front}, cameras, viewer, 128)
 
-        def painter(points, normals):
+        def painter(points, normals, baked):
             return np.full((len(points), 3), (0.0, 255.0, 0.0)), np.where(points[:, 1] > 0, 1.0, 0.0)
 
         painted = bake.bake(new_positions, new_faces, uv, {'front': front}, cameras, viewer, 128, painter=painter)

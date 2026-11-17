@@ -54,6 +54,8 @@ FACING_MIN = 0.3  # the cosine of the angle to the surface below which a picture
 FACING_RAMP = 0.5  # the cosine's rise over which a picture's weight grows from nothing to its full, squared
 FULL_MASS = 0.5  # the picture weight at which a texel is painted wholly from the pictures
 FILL_NEIGHBOURS = 12  # the points a texel the pictures do not see takes its colour from
+DETAIL_NEIGHBOURS = 24  # points whose mean a baked colour is taken against
+DETAIL_GAIN = 0.8
 FILL_ROUNDS = 40  # the rounds of averaging that spread the seen colours over the unseen ones
 CLOTHING_LABELS = (4, 5, 6, 7, 8, 16, 17)  # upper-clothes, skirt, pants, dress, belt, bag and scarf: the labels whose faces are a part of their own in the rigged file
 HAIR_LABEL = 2
@@ -422,18 +424,26 @@ def hull_push(
     the pictures' heads along the normal: hair that stands off the skull takes its volume from the pictures' outlines.  ``weight`` (0 to 1 per vertex) scales the push, so the face and the ears stay.
     The pushes are averaged over each vertex's neighbours first, so one picture's ragged mask edge does not make a spike.
     """
-    normals = vertex_normals(positions, triangles)
+    # the base mesh's vertices are split along its texture seams: the pushes are worked out on the welded mesh, so that the two sides of a seam move together
+    unique, inverse = np.unique(np.round(positions, 7), axis=0, return_inverse=True)
+    inverse = inverse.reshape(-1)
+    first = np.zeros(len(unique), int)
+    first[inverse[::-1]] = np.arange(len(positions))[::-1]
+    base, welded = positions[first], inverse[triangles]
+    wanted = np.zeros(len(unique))
+    np.maximum.at(wanted, inverse, weight)
+    normals = vertex_normals(base, welded)
     steps = np.arange(0.0, HULL_REACH + 1e-9, HULL_STEP)
-    probes = positions[:, None, :] + normals[:, None, :] * steps[None, :, None]
-    inside = np.ones((len(positions), len(steps)), bool)
+    probes = base[:, None, :] + normals[:, None, :] * steps[None, :, None]
+    inside = np.ones((len(base), len(steps)), bool)
     for rotation, scale, centre, mask in cameras:
         turned = probes @ rotation.T
         column = np.clip((PICTURE / 2.0 + scale * (turned[..., 0] - centre[0])).astype(int), 0, PICTURE - 1)
         row = np.clip((PICTURE / 2.0 - scale * (turned[..., 1] - centre[1])).astype(int), 0, PICTURE - 1)
         inside &= mask[row, column]
     reach = np.cumprod(inside, axis=1).sum(axis=1) - 1  # the last step that every picture still holds
-    push = steps[np.maximum(reach, 0)] * weight
-    edges = np.concatenate([triangles[:, [0, 1]], triangles[:, [1, 2]], triangles[:, [2, 0]]])
+    push = steps[np.maximum(reach, 0)] * wanted
+    edges = np.concatenate([welded[:, [0, 1]], welded[:, [1, 2]], welded[:, [2, 0]]])
     for _ in range(HULL_SMOOTHING):
         total, count = push.copy(), np.ones(len(push))
         np.add.at(total, edges[:, 0], push[edges[:, 1]])
@@ -441,7 +451,22 @@ def hull_push(
         np.add.at(count, edges[:, 0], 1.0)
         np.add.at(count, edges[:, 1], 1.0)
         push = total / count
+    normals, push = normals[inverse], push[inverse]
     return positions + normals * push[:, None]
+
+
+def fine_detail(points: np.ndarray, colour: np.ndarray) -> np.ndarray:
+    """The part of ``colour`` (N, 3) at ``points`` that is finer than its neighbourhood: the colour less the mean of its ``DETAIL_NEIGHBOURS`` nearest points'.
+
+    The back of the head is seen by no head picture; the photograph of the figure's back has its hair, in tones that differ from the pictures'.  Its fine detail laid on the smooth
+    fill brings the strands without the tone.
+    """
+    from scipy.spatial import cKDTree
+
+    if len(points) <= DETAIL_NEIGHBOURS:
+        return np.zeros_like(colour)
+    _, near = cKDTree(points).query(points, k=DETAIL_NEIGHBOURS)
+    return colour - colour[near].mean(axis=1)
 
 
 class HeadPainter:
@@ -471,7 +496,9 @@ class HeadPainter:
             depth, _, identity = viewer.render((0.0, 0.0, 1.0), (centre[0], centre[1], 0.0), PICTURE / (2.0 * scale))[:3]
             self.views.append((rotation, scale, centre, warped, inside & (identity >= 0), depth))
 
-    def __call__(self, points: np.ndarray, normals: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def __call__(
+        self, points: np.ndarray, normals: np.ndarray, baked: np.ndarray | None = None
+    ) -> tuple[np.ndarray, np.ndarray]:
         from scipy import ndimage
 
         total, mass = np.zeros((len(points), 3)), np.zeros(len(points))
@@ -502,6 +529,9 @@ class HeadPainter:
             filled = diffuse(points, colour, seen, unseen)
             colour[unseen] = (share[unseen, None] * colour[unseen] + (1.0 - share[unseen, None]) * filled[unseen])
             weight[unseen] = fade[unseen]
+            if baked is not None:
+                colour[unseen] += DETAIL_GAIN * fine_detail(points[unseen], baked[unseen])
+                np.clip(colour, 0.0, 255.0, out=colour)
         return colour, weight
 
 

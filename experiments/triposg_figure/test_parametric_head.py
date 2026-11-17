@@ -251,3 +251,42 @@ class TestHullWeight:
         assert (weight[positions[:, 1] < 0] == 0).all()  # below the brow
         assert (weight[(facing > 0.4) & (positions[:, 1] > 0)] == 0).all()  # a forehead
         assert weight[(facing < -0.2) & (positions[:, 1] > 0.06)].min() == pytest.approx(1.0)  # the back of the skull
+
+
+class TestFineDetail:
+    def test_a_colour_that_varies_slowly_has_no_detail_and_one_that_varies_fast_has_all_of_it(self):
+        rng = np.random.default_rng(5)
+        points = rng.uniform(0.0, 0.2, size=(3000, 3))
+        slow = np.tile((points[:, :1] * 500.0), (1, 3))
+        assert np.abs(parametric_head.fine_detail(points, slow)).mean() < 6.0
+        noise = rng.normal(scale=20.0, size=(3000, 3))
+        found = parametric_head.fine_detail(points, noise)
+        assert np.corrcoef(found.ravel(), noise.ravel())[0, 1] > 0.9
+
+    def test_the_painter_lays_the_detail_of_the_baked_colour_on_the_fill(self):
+        painter, sheet, behind = TestHeadPainter().painter()
+        points = np.vstack([sheet, behind])
+        normals = np.vstack([np.tile([0.0, 0.0, 1.0], (len(sheet), 1)), np.tile([0.0, 0.0, -1.0], (len(behind), 1))])
+        stripes = np.where((np.arange(len(points)) % 2 == 0)[:, None], 40.0, -40.0) * np.ones((1, 3))
+        baked = np.full((len(points), 3), 100.0) + stripes
+        smooth, _ = painter(points, normals)
+        detailed, _ = painter(points, normals, baked)
+        assert np.std(detailed[len(sheet) :] - smooth[len(sheet) :]) > 10.0  # the unseen sheet shows the stripes
+        assert np.allclose(detailed[: len(sheet)], smooth[: len(sheet)])  # the seen sheet does not
+
+
+class TestHullPushSeams:
+    def test_the_two_sides_of_a_split_vertex_move_together(self):
+        sphere = trimesh.creation.icosphere(subdivisions=2, radius=0.1)
+        positions, triangles = np.asarray(sphere.vertices), np.asarray(sphere.faces)
+        # split every vertex along one meridian into a copy for each side, as the base mesh's texture seams do
+        left = positions[:, 0] < 0
+        split = np.vstack([positions, positions[left]])
+        copy = np.full(len(positions), -1)
+        copy[left] = np.arange(len(positions), len(split))
+        moved = triangles.copy()
+        use = (positions[triangles][:, :, 0].mean(axis=1) < 0)[:, None] & left[triangles]
+        moved = np.where(use, copy[triangles], triangles)
+        cameras = TestHullPush().cameras(0.14)
+        pushed = parametric_head.hull_push(split, moved, cameras, np.ones(len(split)))
+        assert np.allclose(pushed[: len(positions)][left], pushed[len(positions) :])  # a vertex and its copy end at one place
