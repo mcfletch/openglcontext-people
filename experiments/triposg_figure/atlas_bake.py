@@ -759,8 +759,45 @@ def bake(
         sources[covered] = origin
     texture = np.zeros((size, size, 3))
     texture[covered] = colours
-    texture = _spread(texture, covered, np.full(3, BACKGROUND))
+    texture, painted_by_face = paint_small_faces(texture, covered, uv, faces, positions, points, colours, found)
+    texture = _spread(texture, painted_by_face, np.full(3, BACKGROUND))
     return np.clip(texture, 0, 255).astype(np.uint8)
+
+
+def paint_small_faces(
+    texture: np.ndarray,
+    covered: np.ndarray,
+    uv: np.ndarray,
+    faces: np.ndarray,
+    positions: np.ndarray,
+    points: np.ndarray,
+    colours: np.ndarray,
+    found: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """``texture`` with a colour for each face whose triangle in the atlas is too small to hold a texel's centre, and the mask of texels now painted.
+
+    Such a face has no texel of its own, and reads the margin round its chart: the colour of whatever chart lies beside it in the atlas, a patch of shirt on a scalp.  Each takes the colour
+    of the nearest painted point in 3D (``points`` and ``colours``, the texels the bake painted) and paints the texels round its triangle's centre that no chart has, so the face reads its neighbours' colour.
+    """
+    from scipy.spatial import cKDTree
+
+    size = texture.shape[0]
+    has_texel = np.zeros(len(faces), bool)
+    has_texel[np.unique(found[covered])] = True
+    missing = np.nonzero(~has_texel)[0]
+    painted = covered.copy()
+    if not len(missing) or not len(points):
+        return texture, painted
+    nearest = cKDTree(points).query(positions[faces[missing]].mean(axis=1))[1]
+    centre = uv[faces[missing]].mean(axis=1) * size
+    column, row = np.floor(centre[:, 0]).astype(int), np.floor(centre[:, 1]).astype(int)
+    for face_colour, x, y in zip(colours[nearest], column, row):
+        for dy in (-1, 0, 1, 2):
+            for dx in (-1, 0, 1, 2):
+                if 0 <= y + dy < size and 0 <= x + dx < size and not painted[y + dy, x + dx]:
+                    texture[y + dy, x + dx] = face_colour
+                    painted[y + dy, x + dx] = True
+    return texture, painted
 
 
 def delight_surface(

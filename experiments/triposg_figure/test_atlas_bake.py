@@ -1075,3 +1075,22 @@ class TestPainter:
         lower = centre[:, 1] < -0.2
         assert (painted[pixel[upper, 1], pixel[upper, 0]][:, 1] > 200).mean() > 0.9
         assert np.array_equal(painted[pixel[lower, 1], pixel[lower, 0]], plain[pixel[lower, 1], pixel[lower, 0]])
+
+
+class TestSmallFaces:
+    def test_a_face_too_small_for_a_texel_takes_the_colour_of_the_nearest_painted_point(self):
+        size = 64
+        uv = np.array([[0.1, 0.1], [0.4, 0.1], [0.1, 0.4], [0.8, 0.8], [0.8004, 0.8], [0.8, 0.8004]])
+        faces = np.array([[0, 1, 2], [3, 4, 5]])
+        positions = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.1, 0.1, 0.0], [0.11, 0.1, 0.0], [0.1, 0.11, 0.0]])
+        found, bary = bake.rasterise(uv, faces, size)
+        covered = found >= 0
+        assert (found[covered] == 0).all()  # the second face holds no texel's centre
+        points = positions[faces[0]][None, :, :].mean(axis=1) + np.zeros((int(covered.sum()), 3))
+        colours = np.tile([200.0, 30.0, 30.0], (int(covered.sum()), 1))
+        texture = np.zeros((size, size, 3))
+        texture[covered] = colours
+        painted_texture, painted = bake.paint_small_faces(texture, covered, uv, faces, positions, points, colours, found)
+        row, column = int(0.8 * size), int(0.8 * size)
+        assert np.allclose(painted_texture[row, column], [200.0, 30.0, 30.0])
+        assert painted[row, column] and not covered[row, column]

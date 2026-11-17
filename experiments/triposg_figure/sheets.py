@@ -28,7 +28,11 @@ VIEWS = (
 TOWARD = np.array([view[0] for view in VIEWS], float)
 RIGHT = np.array([view[1] for view in VIEWS], float)
 DOWN = np.array([view[2] for view in VIEWS], float)
-MAXIMUM_LAYERS = 4
+MAXIMUM_LAYERS = 12
+#: The barycentric weights of the points of a face looked at for a nearer face over it: a lattice, so that a large face under a small one is found.
+PROBES = np.array(
+    [(a / 6, b / 6, (6 - a - b) / 6) for a in range(7) for b in range(7 - a)] + [(1 / 3, 1 / 3, 1 / 3)]
+)
 
 
 def unwrap_sheets(
@@ -130,7 +134,7 @@ def _absorb_small_runs(view: np.ndarray, neighbours: np.ndarray, minimum: int) -
 def _layers(corners: np.ndarray, direction: int, tolerance: float, resolution: int = 400) -> np.ndarray:
     """The layer (0 up to ``MAXIMUM_LAYERS``) of each face of ``corners`` (F, 3, 3) seen from ``direction``: how many passes of removing the faces nothing covers it takes.
 
-    A face is covered where another face of the view lies at least ``tolerance`` nearer the viewer at any of four points in it.
+    A face is covered where another face of the view lies at least ``tolerance`` nearer the viewer at any of the points of a lattice over it (``PROBES``).
     """
     right, down = corners @ RIGHT[direction], corners @ DOWN[direction]
     depth = corners @ TOWARD[direction]
@@ -138,7 +142,7 @@ def _layers(corners: np.ndarray, direction: int, tolerance: float, resolution: i
     column, row = (right - right.min()) * scale, (down - down.min()) * scale
     layer = np.zeros(len(corners), int)
     live = np.arange(len(corners))
-    weights = np.array([(1 / 3, 1 / 3, 1 / 3), (0.6, 0.2, 0.2), (0.2, 0.6, 0.2), (0.2, 0.2, 0.6)])
+    weights = PROBES
     height, width = int(np.ceil(row.max())) + 2, int(np.ceil(column.max())) + 2
     for level in range(MAXIMUM_LAYERS):
         nearest = np.full((height, width), -np.inf)
