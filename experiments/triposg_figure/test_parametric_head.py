@@ -240,3 +240,14 @@ class TestHullPush:
         positions, triangles = np.asarray(sphere.vertices), np.asarray(sphere.faces)
         pushed = parametric_head.hull_push(positions, triangles, self.cameras(0.08), np.ones(len(positions)))
         assert abs(float(np.median(np.linalg.norm(pushed, axis=1))) - 0.1) < 1e-4  # most of the sphere is outside the 8 cm discs and stays
+
+
+class TestHullWeight:
+    def test_the_face_and_everything_below_the_brow_take_no_push_and_the_back_and_top_take_it_all(self):
+        sphere = trimesh.creation.icosphere(subdivisions=3, radius=0.1)
+        positions, triangles = np.asarray(sphere.vertices), np.asarray(sphere.faces)
+        weight = parametric_head.hull_weight(positions, triangles, 0.0, np.array([0.0, 0.0, 1.0]))
+        facing = positions[:, 2] / 0.1
+        assert (weight[positions[:, 1] < 0] == 0).all()  # below the brow
+        assert (weight[(facing > 0.4) & (positions[:, 1] > 0)] == 0).all()  # a forehead
+        assert weight[(facing < -0.2) & (positions[:, 1] > 0.06)].min() == pytest.approx(1.0)  # the back of the skull

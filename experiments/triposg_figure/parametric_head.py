@@ -57,8 +57,9 @@ FILL_NEIGHBOURS = 12  # the points a texel the pictures do not see takes its col
 FILL_ROUNDS = 40  # the rounds of averaging that spread the seen colours over the unseen ones
 CLOTHING_LABELS = (4, 5, 6, 7, 8, 16, 17)  # upper-clothes, skirt, pants, dress, belt, bag and scarf: the labels whose faces are a part of their own in the rigged file
 HAIR_LABEL = 2
-HULL_REACH = 0.05  # metres: the most a vertex goes out to the pictures' silhouette
+HULL_REACH = 0.04  # metres: the most a vertex goes out to the pictures' silhouette
 HULL_STEP = 0.003
+HULL_FRONT = 0.3  # the cosine between a vertex's normal and the face's direction above which it takes no push, and below which it takes all of it by zero
 HULL_SMOOTHING = 4  # rounds of averaging each vertex's push with its neighbours'
 HULL_BAND = 0.04  # metres above the brow line over which the push rises from nothing to its full: the face and the ears stay where they are
 ON_HEAD = 0.008  # metres: how far a texel of the figure may lie from the head's surface and be the head's: smoothing the hair moves it by millimetres
@@ -184,7 +185,8 @@ def table_points(head: HeadMesh) -> tuple[np.ndarray, np.ndarray]:
 
 
 CHIN = 152  # MediaPipe's landmark at the bottom of the chin
-BROW = 168  # and the one between the eyebrows
+BROW = 168  # the one between the eyebrows
+NOSE_TIP = 1
 
 
 def chin_height(positions: np.ndarray, triangles: np.ndarray) -> float:
@@ -312,8 +314,10 @@ def push_to_silhouette(work: Path, head: HeadMesh, fitted: np.ndarray) -> np.nda
         (rotation, scale, centre, warped_mask(work, view, placed, pixels))
         for view, rotation, scale, centre, placed, pixels in views
     ]
-    brow = float(points[list(index).index(BROW), 1])
-    weight = np.clip((fitted[:, 1] - brow) / HULL_BAND, 0.0, 1.0)
+    where = dict(zip(index.tolist(), points))
+    front = where[NOSE_TIP] - where[BROW]
+    front[1] = 0.0
+    weight = hull_weight(fitted, head.triangles[: head.first_eye_triangle], float(where[BROW][1]), front / np.linalg.norm(front))
     skull = np.arange(len(fitted)) < int(head.triangles[: head.first_eye_triangle].max()) + 1  # the eyeballs stay
     pushed = hull_push(fitted, head.triangles[: head.first_eye_triangle], cameras, np.where(skull, weight, 0.0))
     return pushed
@@ -394,6 +398,16 @@ def vertex_normals(positions: np.ndarray, triangles: np.ndarray) -> np.ndarray:
     for corner in range(3):
         np.add.at(total, triangles[:, corner], area)
     return total / np.maximum(np.linalg.norm(total, axis=1, keepdims=True), 1e-12)
+
+
+def hull_weight(positions: np.ndarray, triangles: np.ndarray, brow: float, front: np.ndarray) -> np.ndarray:
+    """How much of its push each vertex takes, 0 to 1: nothing below the ``brow`` height, rising over ``HULL_BAND`` above it, and nothing where the surface faces ``front`` (the horizontal unit vector the face looks along).
+
+    The silhouettes of pictures turned 50 to 60 degrees bound the head's depth only loosely, so a forehead pushed along its normal goes out to the limit; hair stands off the sides, the top and the back.
+    """
+    height = np.clip((positions[:, 1] - brow) / HULL_BAND, 0.0, 1.0)
+    facing = vertex_normals(positions, triangles) @ front
+    return height * np.clip((HULL_FRONT - facing) / HULL_FRONT, 0.0, 1.0)
 
 
 def hull_push(
