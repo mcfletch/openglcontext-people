@@ -41,11 +41,6 @@ The flux-server cuts a photograph out itself (`matte` option, commit 50a8836 of 
 commit refuses a picture without alpha; until it is restarted, cut the photograph out with
 `rembg.remove(photo, session=rembg.new_session('u2net_human_seg'))` and send the RGBA result.
 
-## Sample
-
-`samples/fighter_12k.glb` is the corrected fighter at 12 000 faces, kept in the repository because `corpus/` is gitignored.
-It is the output of `run_corpus.py fighter`; open it with `oglc-view samples/fighter_12k.glb`.
-
 ## Textured figures with grafted heads
 
 `graft_head.py` models each head from its restored picture and joins it to the body at the neck (README, "A head modelled from the head's picture").

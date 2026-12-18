@@ -14,8 +14,6 @@ htmlcov/
 # generated textures and scenes
 textures/
 *.glb
-# small reference outputs kept as fixtures
-!experiments/triposg_figure/samples/*.glb
 samples/tiles-*/
 samples/gallery/
 
