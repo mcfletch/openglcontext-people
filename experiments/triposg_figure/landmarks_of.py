@@ -27,7 +27,9 @@ detector = vision.FaceLandmarker.create_from_options(
 found: dict[str, list[list[float]] | None] = {}
 for path in sys.argv[2:]:
     picture = Image.open(path).convert('RGB')
-    result = detector.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(np.asarray(picture))))
+    result = detector.detect(
+        mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(np.asarray(picture)))
+    )
     found[path] = (
         [[p.x * picture.width, p.y * picture.height, p.z * picture.width] for p in result.face_landmarks[0]]
         if result.face_landmarks

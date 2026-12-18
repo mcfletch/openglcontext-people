@@ -158,7 +158,9 @@ class TestCheck:
         mesh = tubes(rig, heads, rings=12)
         head, tail = heads[index['leftLowerLeg']], heads[index['leftFoot']]
         axis = (tail - head) / np.linalg.norm(tail - head)
-        beyond = tail + 0.05 * axis + [0.0, 0.0, 0.2]  # the foot, which the hand or foot swap replaces, well to one side of the shin's line
+        beyond = (
+            tail + 0.05 * axis + [0.0, 0.0, 0.2]
+        )  # the foot, which the hand or foot swap replaces, well to one side of the shin's line
         extra = np.tile(beyond, (600, 1)) + np.random.default_rng(3).normal(0, 0.01, (600, 3))
         joints = np.column_stack([np.full(600, index['leftLowerLeg']), np.zeros((600, 3), int)])
         grown = {
@@ -256,7 +258,11 @@ class TestTexture:
         labels = labels.copy()
         labels[:20] = 14
         atlas = self.atlas(np.s_[:3, :])
-        atlas[8:44, 8:44] = (200, 150, 120)  # an apron of the same label as the shirt, the colour of skin, wider than a hand
+        atlas[8:44, 8:44] = (
+            200,
+            150,
+            120,
+        )  # an apron of the same label as the shirt, the colour of skin, wider than a hand
         report = figure_check.check_texture(positions, triangles, uv, atlas, labels, 1.7)
         assert report['measures']['skin_on_garment'] == 0.0
 

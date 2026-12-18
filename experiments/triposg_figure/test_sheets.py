@@ -94,9 +94,18 @@ class TestLargeFaceUnderSmallOnes:
     def test_a_large_face_with_small_faces_over_part_of_it_goes_to_a_further_sheet(self):
         # a big triangle in the plane y = 0 and, 0.3 above it, a small one over part of it: both face up and look at the same texels from above
         big = np.array([[-1.0, 0.0, -1.0], [1.0, 0.0, -1.0], [0.0, 0.0, 1.0]])
-        small = np.array([[0.2, 0.3, -0.45], [0.47, 0.3, -0.45], [0.33, 0.3, -0.2]])  # inside the big one, over none of the four points a probe-poor test looks at
-        positions = np.vstack([small, big])  # the small face first: where they share texels the later face, the big one, takes them
+        small = np.array(
+            [[0.2, 0.3, -0.45], [0.47, 0.3, -0.45], [0.33, 0.3, -0.2]]
+        )  # inside the big one, over none of the four points a probe-poor test looks at
+        positions = np.vstack(
+            [small, big]
+        )  # the small face first: where they share texels the later face, the big one, takes them
         faces = np.array([[0, 2, 1], [3, 5, 4]])
-        new_positions, new_faces, uv = sheets.unwrap_sheets(positions, faces, None, resolution=256, minimum=1, tolerance=0.02)
+        new_positions, new_faces, uv = sheets.unwrap_sheets(
+            positions, faces, None, resolution=256, minimum=1, tolerance=0.02
+        )
         found, _ = bake.rasterise(uv, new_faces, 256)
-        assert set(np.unique(found[found >= 0]).tolist()) == {0, 1}  # each of the two faces has texels of its own
+        assert set(np.unique(found[found >= 0]).tolist()) == {
+            0,
+            1,
+        }  # each of the two faces has texels of its own

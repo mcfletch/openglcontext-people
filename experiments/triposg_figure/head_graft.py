@@ -14,7 +14,19 @@ import numpy as np
 import trimesh
 from scipy.spatial import cKDTree
 
-__all__ = ['boundary_loops', 'bridge', 'collar_faces', 'collar_zone', 'figure_path', 'graft', 'labels_path', 'quietest_plane', 'register', 'slice_open', 'smooth_region']
+__all__ = [
+    'boundary_loops',
+    'bridge',
+    'collar_faces',
+    'collar_zone',
+    'figure_path',
+    'graft',
+    'labels_path',
+    'quietest_plane',
+    'register',
+    'slice_open',
+    'smooth_region',
+]
 
 
 def figure_path(work: Path) -> Path:
@@ -64,7 +76,11 @@ def register(
     for first in np.linspace(0.5, 1.5, starts) * 0.7 * radius:
         scale, rotation = first, np.eye(3)
         move = np.array([centre[0], target[:, 1].max() - scale * source[:, 1].max(), centre[2]])
-        move -= scale * source[source[:, 1] > np.quantile(source[:, 1], 0.7)].mean(axis=0) * np.array([1.0, 0.0, 1.0])
+        move -= (
+            scale
+            * source[source[:, 1] > np.quantile(source[:, 1], 0.7)].mean(axis=0)
+            * np.array([1.0, 0.0, 1.0])
+        )
         error = np.inf
         for _ in range(rounds):
             moved = scale * source @ rotation.T + move
@@ -78,7 +94,9 @@ def register(
     return best[1], best[2], best[3], best[0]
 
 
-def slice_open(positions: np.ndarray, faces: np.ndarray, height: float, above: bool) -> tuple[np.ndarray, np.ndarray]:
+def slice_open(
+    positions: np.ndarray, faces: np.ndarray, height: float, above: bool
+) -> tuple[np.ndarray, np.ndarray]:
     """The part of the mesh above (or below) the plane ``y = height``, cut exactly on it and left open.
 
     A triangle crossing the plane is clipped to it; vertices made on the plane are shared by the triangles that meet along the cut edge.
@@ -107,7 +125,9 @@ def slice_open(positions: np.ndarray, faces: np.ndarray, height: float, above: b
         return made[key]
 
     clipped = []
-    for triangle, state in zip(faces[(count == 1) | (count == 2)], corners[(count == 1) | (count == 2)], strict=True):
+    for triangle, state in zip(
+        faces[(count == 1) | (count == 2)], corners[(count == 1) | (count == 2)], strict=True
+    ):
         order = [(triangle[k], triangle[(k + 1) % 3], state[k], state[(k + 1) % 3]) for k in range(3)]
         polygon = []
         for a, b, inside_a, inside_b in order:
@@ -160,7 +180,9 @@ def _area(points: np.ndarray, axis: np.ndarray | None = None) -> float:
     return 0.5 * float(np.cross(points, np.roll(points, -1, axis=0)).sum(axis=0) @ direction)
 
 
-def bridge(positions: np.ndarray, upper: np.ndarray, lower: np.ndarray, axis: np.ndarray | None = None) -> np.ndarray:
+def bridge(
+    positions: np.ndarray, upper: np.ndarray, lower: np.ndarray, axis: np.ndarray | None = None
+) -> np.ndarray:
     """Triangles joining loop ``upper`` to loop ``lower`` (vertex indices into ``positions``, each as ``boundary_loops`` gives them).
 
     The strip advances along whichever loop gives the shorter next edge, starting from the nearest pair.  Its
@@ -169,7 +191,9 @@ def bridge(positions: np.ndarray, upper: np.ndarray, lower: np.ndarray, axis: np
     """
     reverse = _area(positions[upper], axis) * _area(positions[lower], axis) < 0
     if reverse:
-        lower = lower[::-1]  # two surfaces cut apart run opposite ways along the cut; the strip walks both the same way
+        lower = lower[
+            ::-1
+        ]  # two surfaces cut apart run opposite ways along the cut; the strip walks both the same way
     i = 0
     j = int(np.argmin(np.linalg.norm(positions[lower] - positions[upper[0]], axis=1)))
     steps_i = steps_j = 0
@@ -179,7 +203,8 @@ def bridge(positions: np.ndarray, upper: np.ndarray, lower: np.ndarray, axis: np
         b, b_next = lower[j], lower[(j + 1) % len(lower)]
         take_upper = steps_j >= len(lower) or (
             steps_i < len(upper)
-            and np.linalg.norm(positions[a_next] - positions[b]) <= np.linalg.norm(positions[a] - positions[b_next])
+            and np.linalg.norm(positions[a_next] - positions[b])
+            <= np.linalg.norm(positions[a] - positions[b_next])
         )
         if take_upper:
             triangles.append((a_next, a, b))
@@ -207,14 +232,21 @@ def quietest_plane(positions: np.ndarray, faces: np.ndarray, heights: np.ndarray
     best, best_count = float(heights[0]), None
     for height in sorted(heights, reverse=True):
         cut_positions, cut_faces = slice_open(positions, faces, float(height), above=False)
-        count = sum(1 for loop in boundary_loops(cut_faces) if np.abs(cut_positions[loop][:, 1] - height).max() < 1e-6)
+        count = sum(
+            1 for loop in boundary_loops(cut_faces) if np.abs(cut_positions[loop][:, 1] - height).max() < 1e-6
+        )
         if best_count is None or count < best_count:
             best, best_count = float(height), count
     return best
 
 
 def smooth_region(
-    positions: np.ndarray, faces: np.ndarray, selected: np.ndarray, iterations: int = 8, shrink: float = 0.5, inflate: float = -0.53
+    positions: np.ndarray,
+    faces: np.ndarray,
+    selected: np.ndarray,
+    iterations: int = 8,
+    shrink: float = 0.5,
+    inflate: float = -0.53,
 ) -> np.ndarray:
     """``positions`` with the ``selected`` vertices (a boolean per vertex) smoothed by Taubin's filter: ``iterations`` of a step toward the mean of the neighbours by ``shrink`` and one away by ``inflate``, the others held.
 
@@ -253,7 +285,9 @@ def collar_faces(
     return garment & (triangle[:, :, 1].max(axis=1) > low) & (centre[:, 1] < high) & (lateral > radius)
 
 
-def collar_zone(positions: np.ndarray, faces: np.ndarray, high: float, axis: np.ndarray, radius: float) -> np.ndarray:
+def collar_zone(
+    positions: np.ndarray, faces: np.ndarray, high: float, axis: np.ndarray, radius: float
+) -> np.ndarray:
     """A boolean per face: its centre lies below ``high`` and beyond ``radius`` of ``axis``.
 
     A head generated from a picture carries the collar and shoulders the picture shows, as the generator guessed them; this finds those of the head that the body's own replace.

@@ -342,7 +342,9 @@ def rest_flags(
         along = tail - head
         if skin is not None and any(part in name for part in ('Arm', 'Leg')):
             reach = (positions - head) @ along / max(float(along @ along), 1e-12)
-            rows = rows & (reach <= 1.0)  # skin past the tail is the hand's or the foot's, which a swap replaces
+            rows = rows & (
+                reach <= 1.0
+            )  # skin past the tail is the hand's or the foot's, which a swap replaces
         if rows.sum() < 30:
             continue
         t = np.clip((positions[rows] - head) @ along / max(float(along @ along), 1e-12), 0.0, 1.0)
@@ -500,8 +502,12 @@ SKIN_FACES = (11, 12, 13, 14, 15)
 
 
 WIDE_REACH = 3.0  # how many reaches round a face its garment is read over, to tell a patch of skin colour from a garment that has it
-LOCAL_SHARE = 0.25  # the share of skin-coloured faces within one reach at which they are a patch and not a scatter
-WIDE_SHARE = 0.3  # the share of skin-coloured faces over that reach at which they are the garment's own colour
+LOCAL_SHARE = (
+    0.25  # the share of skin-coloured faces within one reach at which they are a patch and not a scatter
+)
+WIDE_SHARE = (
+    0.3  # the share of skin-coloured faces over that reach at which they are the garment's own colour
+)
 
 
 def check_texture(
@@ -560,8 +566,8 @@ def check_texture(
     wide = tree.query_ball_point(centres[rows], WIDE_REACH * reach * height / 1.7)
     share = np.array([like_skin[neighbours].mean() for neighbours in wide])
     local = np.array([like_skin[neighbours].mean() for neighbours in near])
-    stray = (share < WIDE_SHARE) & (
-        local >= LOCAL_SHARE
+    stray = (
+        (share < WIDE_SHARE) & (local >= LOCAL_SHARE)
     )  # a skin-coloured apron is wide and a light fold of cloth is one face; a flank filled from an arm is a patch in a garment of another colour
     skinny = float((like_skin & away & ~beside_skin & stray).mean())
     results.judge(

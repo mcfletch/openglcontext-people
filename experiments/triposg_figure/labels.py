@@ -33,7 +33,9 @@ CLASS_NAMES = [
     'left-shoe', 'right-shoe', 'face', 'left-leg', 'right-leg', 'left-arm', 'right-arm', 'bag', 'scarf',
 ]  # fmt: skip
 WIDEST_HEAD = 0.3  # a head region wider than this share of the figure's height is not a head
-HEAD_DEPTH = 0.12  # the share of the figure's height below the highest face-labelled vertex that the head spans
+HEAD_DEPTH = (
+    0.12  # the share of the figure's height below the highest face-labelled vertex that the head spans
+)
 LIMB_SKIN = (12, 13, 14, 15)  # the legs and arms
 GARMENTS = (4, 5, 6, 7, 8, 16, 17)
 FACE = 11  # ``segformer_labels.CLASSES`` number of the face
@@ -228,7 +230,9 @@ def unify_skin(positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray
     return out
 
 
-def face_core(positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray, fraction: float) -> np.ndarray:
+def face_core(
+    positions: np.ndarray, faces: np.ndarray, face_labels: np.ndarray, fraction: float
+) -> np.ndarray:
     """``face_labels`` with every garment label (``GARMENTS``) within ``fraction`` of the head region's radius of its centre made the face.
 
     The segmenter calls a beard a jacket; a head picture paints such a face (``atlas_bake.FACE_CORE``), so a judgement of colour by label must call it the face too.

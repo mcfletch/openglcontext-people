@@ -13,7 +13,16 @@ from dataclasses import dataclass
 import head_graft
 import numpy as np
 
-__all__ = ['Hand', 'cell_uv', 'donor_hand', 'free_block', 'hand_faces', 'median_colour', 'skin_colour', 'swap_hand']
+__all__ = [
+    'Hand',
+    'cell_uv',
+    'donor_hand',
+    'free_block',
+    'hand_faces',
+    'median_colour',
+    'skin_colour',
+    'swap_hand',
+]
 
 SKIN_LABELS = (11, 12, 13, 14, 15)
 
@@ -98,8 +107,12 @@ def swap_hand(
     faces = mesh['triangles']
     gone = hand_faces(faces, face_labels, mesh['joints'], hand_bone)
     centre = mesh['positions'][faces].mean(axis=1)
-    beyond = (np.einsum('fk,k->f', centre - wrist, axis) > 0.0) & (np.linalg.norm(centre - wrist, axis=1) < reach)
-    gone |= beyond & np.isin(face_labels, SKIN_LABELS)  # a remnant of the hand whose nearest bone was the forearm's, left beyond the wrist as a spike
+    beyond = (np.einsum('fk,k->f', centre - wrist, axis) > 0.0) & (
+        np.linalg.norm(centre - wrist, axis=1) < reach
+    )
+    gone |= beyond & np.isin(
+        face_labels, SKIN_LABELS
+    )  # a remnant of the hand whose nearest bone was the forearm's, left beyond the wrist as a spike
     report: dict = {'removed': int(gone.sum()), 'joined': False}
     if not gone.any():
         return mesh, face_labels, report
@@ -171,7 +184,14 @@ def free_block(covered: np.ndarray, side: int = 16, margin: int = 2) -> tuple[in
     return size - side, size - side
 
 
-def median_colour(picture: np.ndarray, uv: np.ndarray, faces: np.ndarray, face_labels: np.ndarray, groups: tuple[tuple[int, ...], ...], default: np.ndarray) -> np.ndarray:
+def median_colour(
+    picture: np.ndarray,
+    uv: np.ndarray,
+    faces: np.ndarray,
+    face_labels: np.ndarray,
+    groups: tuple[tuple[int, ...], ...],
+    default: np.ndarray,
+) -> np.ndarray:
     """The median colour (3,) of the atlas ``picture`` (S, S, 3) at the vertices of the faces whose label is in the first of ``groups`` that has five faces, else ``default``."""
     size = picture.shape[0]
     for labels in groups:
@@ -182,9 +202,13 @@ def median_colour(picture: np.ndarray, uv: np.ndarray, faces: np.ndarray, face_l
     return np.asarray(default, float)
 
 
-def skin_colour(picture: np.ndarray, uv: np.ndarray, faces: np.ndarray, face_labels: np.ndarray) -> np.ndarray:
+def skin_colour(
+    picture: np.ndarray, uv: np.ndarray, faces: np.ndarray, face_labels: np.ndarray
+) -> np.ndarray:
     """The median colour (3,) of the atlas ``picture`` (S, S, 3) at the vertices of the faces labelled arm, leg or, failing those, face."""
-    return median_colour(picture, uv, faces, face_labels, ((14, 15), (12, 13), (11,)), np.array([200.0, 160.0, 130.0]))
+    return median_colour(
+        picture, uv, faces, face_labels, ((14, 15), (12, 13), (11,)), np.array([200.0, 160.0, 130.0])
+    )
 
 
 def cell_uv(row: int, column: int, cell: int, size: int, side: int = 16, cells: int = 3) -> np.ndarray:

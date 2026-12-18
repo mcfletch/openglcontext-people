@@ -13,7 +13,9 @@ from opengl_decimate import SimplifyOptions, simplify
 __all__ = ['reduce_rigged']
 
 
-def reduce_rigged(mesh: dict[str, np.ndarray], target: int, importance: np.ndarray | None = None) -> dict[str, np.ndarray]:
+def reduce_rigged(
+    mesh: dict[str, np.ndarray], target: int, importance: np.ndarray | None = None
+) -> dict[str, np.ndarray]:
     """``mesh`` (``positions``, ``normals``, ``uv``, ``triangles``, ``joints``, ``weights``) reduced to about ``target`` triangles.
 
     ``importance`` is a weight per vertex of ``mesh`` for the decimator's ``vertex_weight`` (one for all by default).  The result has the same keys.

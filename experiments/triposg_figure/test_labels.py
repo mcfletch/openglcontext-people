@@ -101,7 +101,9 @@ class TestTransfer:
 class TestUnifySkin:
     def scene(self):
         positions, faces = sphere(centre=(0.0, 0.0, 0.0), radius=0.3)
-        far_positions, far_faces = sphere(centre=(3.0, -5.0, 0.0), radius=0.3)  # far below, which also makes the figure tall as a head is small to
+        far_positions, far_faces = sphere(
+            centre=(3.0, -5.0, 0.0), radius=0.3
+        )  # far below, which also makes the figure tall as a head is small to
         return (
             np.vstack([positions, far_positions]),
             np.vstack([faces, far_faces + len(positions)]),
@@ -152,7 +154,9 @@ class TestHeadRegion:
         found = np.full(len(faces), 11, np.uint8)
         far = np.vstack([positions, [[0.0, 0.0, 0.0]] * 3])  # a figure's feet make the height
         extra = np.array([[0, len(positions), len(positions) + 1]])
-        centre, radius = labels.head_region(far, np.vstack([faces, extra]), np.append(found, 4).astype(np.uint8))
+        centre, radius = labels.head_region(
+            far, np.vstack([faces, extra]), np.append(found, 4).astype(np.uint8)
+        )
         assert centre[1] == pytest.approx(1.7, abs=0.01)
 
 
@@ -282,4 +286,3 @@ class TestHeadVertices:
         positions, faces, found = TestHeadRegion().figure()
         chosen = labels.head_vertices(positions, faces, found)
         assert positions[chosen][:, 1].min() > 1.5
-

@@ -73,9 +73,17 @@ def head_picture(work: Path) -> Path | None:
     return picture
 
 
-COLLAR_LABELS = (4, 5, 7, 17)  # upper-clothes, skirt, dress and scarf: what rises past the neck cut round the neck is the body's own
+COLLAR_LABELS = (
+    4,
+    5,
+    7,
+    17,
+)  # upper-clothes, skirt, dress and scarf: what rises past the neck cut round the neck is the body's own
 COLLAR_REACH = 0.04  # how far below the cut a collar face may reach and still be kept whole
-PARAMETRIC_REACH = (0.25, 0.45)  # in head heights below the chin: a fitted head has a neck of its own, cut where the neck is a plain cylinder, above the shoulders (everything above the cut is bound rigid to the head)
+PARAMETRIC_REACH = (
+    0.25,
+    0.45,
+)  # in head heights below the chin: a fitted head has a neck of its own, cut where the neck is a plain cylinder, above the shoulders (everything above the cut is bound rigid to the head)
 NECK_RADIUS = 0.32  # the neck's radius from the head's axis, in radii of the head region
 OPTIONS = 'graft_options.json'  # a figure's own choices for its graft, in its work directory; none means the defaults
 STAGE = 10  # the open head is first reduced to this many times the budget, with its boundary held loosely, and then to the budget with its boundary held
@@ -235,12 +243,16 @@ def graft_figure(name: str, url: str, budget: int, regenerate: bool) -> dict | N
     )
     chin = float(np.percentile(positions[labels.head_vertices(positions, faces, found)][:, 1], 5))
     if parametric:
-        chin = parametric_head.chin_height(moved, np.asarray(head.faces))  # the labels' chin runs down the neck where the skin is labelled face
+        chin = parametric_head.chin_height(
+            moved, np.asarray(head.faces)
+        )  # the labels' chin runs down the neck where the skin is labelled face
     plane = neck_height(
         positions,
         faces,
         found,
-        float(moved[:, 1].max()) - chin if parametric else radius,  # the reach is in head heights for a fitted head
+        float(moved[:, 1].max()) - chin
+        if parametric
+        else radius,  # the reach is in head heights for a fitted head
         floor=float(moved[:, 1].min()) + 0.02 * height,
         chin=chin if parametric else None,
         **({'reach': PARAMETRIC_REACH} if parametric else {}),

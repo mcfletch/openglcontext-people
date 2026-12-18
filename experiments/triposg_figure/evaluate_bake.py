@@ -74,7 +74,9 @@ def compare(
     weights = np.stack([1.0 - w1 - w2, w1, w2], axis=1)
     coordinates = np.einsum('nk,nkc->nc', weights, uv[faces[triangle]])
     seen = _sample(atlas.astype(np.float64), coordinates)
-    difference = np.linalg.norm(atlas_bake._lab(seen) - atlas_bake._lab(photo[rows, columns].astype(np.float64)), axis=1)
+    difference = np.linalg.norm(
+        atlas_bake._lab(seen) - atlas_bake._lab(photo[rows, columns].astype(np.float64)), axis=1
+    )
     return {
         'pixels': float(len(difference)),
         'mean': float(difference.mean()),
@@ -101,7 +103,14 @@ def main() -> None:
             camera = labels.fit_front_camera(positions @ atlas_bake.ROTATIONS[view].T, faces, mask, viewer)
             turned = new_positions @ atlas_bake.ROTATIONS[view].T
             report[view] = compare(turned, new_faces, uv, atlas, photo, mask, camera, viewer)
-        print(name, {view: (round(s['mean'], 1), round(s['median'], 1), round(s['bad'], 3)) for view, s in report.items()}, flush=True)
+        print(
+            name,
+            {
+                view: (round(s['mean'], 1), round(s['median'], 1), round(s['bad'], 3))
+                for view, s in report.items()
+            },
+            flush=True,
+        )
 
 
 if __name__ == '__main__':

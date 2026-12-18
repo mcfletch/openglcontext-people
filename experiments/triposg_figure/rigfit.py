@@ -71,10 +71,14 @@ def z_hits(positions: np.ndarray, faces: np.ndarray, x: float, y: float) -> np.n
     u = 1.0 - v - w
     depth = u * triangle[:, 0, 2] + v * triangle[:, 1, 2] + w * triangle[:, 2, 2]
     hits = np.sort(depth[inside])[::-1]
-    return hits[np.concatenate([[True], np.diff(hits) < -1e-6])] if len(hits) else hits  # a line through an edge or a vertex crosses every triangle there: one crossing
+    return (
+        hits[np.concatenate([[True], np.diff(hits) < -1e-6])] if len(hits) else hits
+    )  # a line through an edge or a vertex crosses every triangle there: one crossing
 
 
-def chord_point(positions: np.ndarray, faces: np.ndarray, x: float, y: float, reach: float = 0.0, steps: int = 6) -> np.ndarray | None:
+def chord_point(
+    positions: np.ndarray, faces: np.ndarray, x: float, y: float, reach: float = 0.0, steps: int = 6
+) -> np.ndarray | None:
     """The point midway along the first chord of the mesh through the line (x, y), or None.
 
     A joint of a limb is on its axis, which is halfway through the limb along the view.  Where the line misses the mesh, lines at up to ``reach`` round
@@ -83,7 +87,10 @@ def chord_point(positions: np.ndarray, faces: np.ndarray, x: float, y: float, re
     candidates = [(0.0, 0.0)]
     for ring in range(1, steps + 1):
         radius = reach * ring / steps
-        candidates += [(radius * np.cos(t), radius * np.sin(t)) for t in np.linspace(0, 2 * np.pi, 8 * ring, endpoint=False)]
+        candidates += [
+            (radius * np.cos(t), radius * np.sin(t))
+            for t in np.linspace(0, 2 * np.pi, 8 * ring, endpoint=False)
+        ]
     for dx, dy in candidates:
         hits = z_hits(positions, faces, x + dx, y + dy)
         if len(hits) >= 2:
@@ -91,7 +98,9 @@ def chord_point(positions: np.ndarray, faces: np.ndarray, x: float, y: float, re
     return None
 
 
-def lift_landmarks(pixels: np.ndarray, camera, positions: np.ndarray, faces: np.ndarray, reach_px: float = 12.0) -> np.ndarray:
+def lift_landmarks(
+    pixels: np.ndarray, camera, positions: np.ndarray, faces: np.ndarray, reach_px: float = 12.0
+) -> np.ndarray:
     """(N, 3) points on the mesh for (column, row) ``pixels`` seen through the front ``camera`` (``labels.FrontCamera``); NaN where nothing is found."""
     out = np.full((len(pixels), 3), np.nan)
     for k, (column, row) in enumerate(pixels):
@@ -134,7 +143,9 @@ def rotation_level(source: np.ndarray, target: np.ndarray) -> np.ndarray:
     return rotation_between(heading @ a, b) @ heading
 
 
-def body_frame(hips_middle: np.ndarray, shoulders_middle: np.ndarray, left: np.ndarray, right: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def body_frame(
+    hips_middle: np.ndarray, shoulders_middle: np.ndarray, left: np.ndarray, right: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
     """(origin, 3x3 matrix with columns up, right, forward) of a body from its hips, shoulders and the joints of its left and right shoulders.
 
     Up is the vector from the hips to the shoulders, right the vector from the right shoulder to the left (the character's left is +x), and
@@ -159,7 +170,9 @@ class Fitted:
     tails: np.ndarray  # (bones, 3) the posed end of each body bone: the segment skin weights measure to
 
 
-def _legs_under_the_hips(names: list[str], donor: np.ndarray, joints: dict[str, np.ndarray], depth: float | None = None) -> dict[str, np.ndarray]:
+def _legs_under_the_hips(
+    names: list[str], donor: np.ndarray, joints: dict[str, np.ndarray], depth: float | None = None
+) -> dict[str, np.ndarray]:
     """``joints`` with the depth of the knees, ankles and toes set to the hips' depth plus the donor's forward offsets, scaled by the body's size.
 
     A line through a skirt or a coat meets the legs it hides at the middle of the cloth's depth, which is not where the leg is, and a leg's sideways
@@ -169,7 +182,9 @@ def _legs_under_the_hips(names: list[str], donor: np.ndarray, joints: dict[str, 
     """
     index = {name: i for i, name in enumerate(names)}
     donor_hips = 0.5 * (donor[index['leftUpperLeg']] + donor[index['rightUpperLeg']])
-    donor_trunk = np.linalg.norm(0.5 * (donor[index['leftUpperArm']] + donor[index['rightUpperArm']]) - donor_hips)
+    donor_trunk = np.linalg.norm(
+        0.5 * (donor[index['leftUpperArm']] + donor[index['rightUpperArm']]) - donor_hips
+    )
     hips = 0.5 * (joints['left_hip'] + joints['right_hip'])
     out = dict(joints)
     if depth is not None:
@@ -186,7 +201,13 @@ def _legs_under_the_hips(names: list[str], donor: np.ndarray, joints: dict[str, 
     return out
 
 
-def fit_posed_heads(names: list[str], donor: np.ndarray, joints: dict[str, np.ndarray], floor: float, depth: float | None = None) -> tuple[np.ndarray, np.ndarray, list[int]]:
+def fit_posed_heads(
+    names: list[str],
+    donor: np.ndarray,
+    joints: dict[str, np.ndarray],
+    floor: float,
+    depth: float | None = None,
+) -> tuple[np.ndarray, np.ndarray, list[int]]:
     """(heads (bones, 3), tails (bones, 3), body bones) of the donor's skeleton fitted to ``joints`` in the photographed pose.
 
     ``joints`` has MediaPipe's names (``LANDMARKS``) lifted onto the mesh; ``donor`` is the (bones, 3) heads of the donor rig in its A pose, ``floor``
@@ -198,9 +219,18 @@ def fit_posed_heads(names: list[str], donor: np.ndarray, joints: dict[str, np.nd
     heads = np.full((len(names), 3), np.nan)
     tails = np.full((len(names), 3), np.nan)
     for side, mp_side in (('left', 'left'), ('right', 'right')):
-        for bone, joint in (('UpperLeg', 'hip'), ('LowerLeg', 'knee'), ('Foot', 'ankle'), ('UpperArm', 'shoulder'), ('LowerArm', 'elbow'), ('Hand', 'wrist')):
+        for bone, joint in (
+            ('UpperLeg', 'hip'),
+            ('LowerLeg', 'knee'),
+            ('Foot', 'ankle'),
+            ('UpperArm', 'shoulder'),
+            ('LowerArm', 'elbow'),
+            ('Hand', 'wrist'),
+        ):
             heads[index[side + bone]] = joints[f'{mp_side}_{joint}']
-        heads[index[side + 'Toes']] = joints[f'{mp_side}_ankle'] + 0.75 * (joints[f'{mp_side}_foot_index'] - joints[f'{mp_side}_ankle'])
+        heads[index[side + 'Toes']] = joints[f'{mp_side}_ankle'] + 0.75 * (
+            joints[f'{mp_side}_foot_index'] - joints[f'{mp_side}_ankle']
+        )
         tails[index[side + 'Toes']] = joints[f'{mp_side}_foot_index']
         centre = np.mean([joints[f'{mp_side}_{finger}'] for finger in ('pinky', 'index', 'thumb')], axis=0)
         tails[index[side + 'Hand']] = centre
@@ -212,13 +242,17 @@ def fit_posed_heads(names: list[str], donor: np.ndarray, joints: dict[str, np.nd
         donor[index['leftUpperArm']],
         donor[index['rightUpperArm']],
     )
-    origin, axes = body_frame(hips_middle, shoulders_middle, joints['left_shoulder'], joints['right_shoulder'])
+    origin, axes = body_frame(
+        hips_middle, shoulders_middle, joints['left_shoulder'], joints['right_shoulder']
+    )
     for bone in FRAME_BONES:
         coordinates = np.linalg.solve(donor_axes, donor[index[bone]] - donor_origin)
         heads[index[bone]] = origin + axes @ coordinates
     head_top = heads[index['head']] + (heads[index['head']] - heads[index['neck']])
     ears = 0.5 * (joints['left_ear'] + joints['right_ear'])
-    heads[index['head']] = 0.5 * (heads[index['head']] + ears) if np.isfinite(ears).all() else heads[index['head']]
+    heads[index['head']] = (
+        0.5 * (heads[index['head']] + ears) if np.isfinite(ears).all() else heads[index['head']]
+    )
     tails[index['head']] = head_top
     heads[index['root']] = np.array([hips_middle[0], floor, hips_middle[2]])
     # the primary child of each bone supplies the end of its segment
@@ -228,7 +262,9 @@ def fit_posed_heads(names: list[str], donor: np.ndarray, joints: dict[str, np.nd
     return heads, tails, body
 
 
-def a_pose_heads(names: list[str], parent: np.ndarray, donor: np.ndarray, posed: np.ndarray, body: list[int]) -> np.ndarray:
+def a_pose_heads(
+    names: list[str], parent: np.ndarray, donor: np.ndarray, posed: np.ndarray, body: list[int]
+) -> np.ndarray:
     """(bones, 3) heads of the A-pose skeleton: the figure's bone lengths along the donor's bone directions, parents first.
 
     Bones outside ``body`` (the fingers) are placed by the donor hand's offset from its wrist scaled by the ratio of the figure's forearm to the donor's.
@@ -250,7 +286,9 @@ def a_pose_heads(names: list[str], parent: np.ndarray, donor: np.ndarray, posed:
     index = {name: i for i, name in enumerate(names)}
     for side in ('left', 'right'):
         wrist, elbow = index[side + 'Hand'], index[side + 'LowerArm']
-        factor = np.linalg.norm(posed[wrist] - posed[elbow]) / max(np.linalg.norm(donor[wrist] - donor[elbow]), 1e-12)
+        factor = np.linalg.norm(posed[wrist] - posed[elbow]) / max(
+            np.linalg.norm(donor[wrist] - donor[elbow]), 1e-12
+        )
         for bone in range(len(names)):
             if bone not in inside:
                 chain = bone
@@ -261,7 +299,14 @@ def a_pose_heads(names: list[str], parent: np.ndarray, donor: np.ndarray, posed:
     return rest
 
 
-def a_pose_tails(names: list[str], rest: np.ndarray, donor: np.ndarray, posed: np.ndarray, tails: np.ndarray, body: list[int]) -> np.ndarray:
+def a_pose_tails(
+    names: list[str],
+    rest: np.ndarray,
+    donor: np.ndarray,
+    posed: np.ndarray,
+    tails: np.ndarray,
+    body: list[int],
+) -> np.ndarray:
     """(bones, 3) ends of the body bones' segments in the A pose: the next bone's head, the hand's reach along the donor's middle finger, the toes' ball-to-tip, the head's rise."""
     index = {name: i for i, name in enumerate(names)}
     out = np.full_like(rest, np.nan)
@@ -281,7 +326,9 @@ def a_pose_tails(names: list[str], rest: np.ndarray, donor: np.ndarray, posed: n
     return out
 
 
-def _segments(heads: np.ndarray, tails: np.ndarray, body: list[int]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _segments(
+    heads: np.ndarray, tails: np.ndarray, body: list[int]
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     bones = np.array([b for b in body if np.isfinite(tails[b]).all()])
     return bones, heads[bones], tails[bones]
 
@@ -327,7 +374,13 @@ def bone_weights(
 
 
 def bone_radii(
-    positions: np.ndarray, heads: np.ndarray, tails: np.ndarray, skin_bones: np.ndarray, skin_weights: np.ndarray, count: int, default: float = 0.08
+    positions: np.ndarray,
+    heads: np.ndarray,
+    tails: np.ndarray,
+    skin_bones: np.ndarray,
+    skin_weights: np.ndarray,
+    count: int,
+    default: float = 0.08,
 ) -> np.ndarray:
     """(count,) how thick the body is round each bone: the median distance of the vertices that lean most on it to its segment from ``heads`` to ``tails``.
 
@@ -341,11 +394,21 @@ def bone_radii(
             continue
         along = tails[bone] - heads[bone]
         t = np.clip(((positions[rows] - heads[bone]) @ along) / max(float(along @ along), 1e-12), 0.0, 1.0)
-        radii[bone] = float(np.median(np.linalg.norm(positions[rows] - (heads[bone] + t[:, None] * along), axis=1)))
+        radii[bone] = float(
+            np.median(np.linalg.norm(positions[rows] - (heads[bone] + t[:, None] * along), axis=1))
+        )
     return radii
 
 
-def merge_bone(bones: np.ndarray, weights: np.ndarray, rows: np.ndarray, source: int, target: int, count: int, influences: int = 4) -> tuple[np.ndarray, np.ndarray]:
+def merge_bone(
+    bones: np.ndarray,
+    weights: np.ndarray,
+    rows: np.ndarray,
+    source: int,
+    target: int,
+    count: int,
+    influences: int = 4,
+) -> tuple[np.ndarray, np.ndarray]:
     """(bones, weights) with the weight of ``source`` given to ``target`` on the vertices in the boolean ``rows``.
 
     A shoe does not bend at the toes: the vertices of a shoe move with the foot.
@@ -360,7 +423,14 @@ def merge_bone(bones: np.ndarray, weights: np.ndarray, rows: np.ndarray, source:
 
 
 def smooth_weights(
-    positions: np.ndarray, triangles: np.ndarray, bones: np.ndarray, weights: np.ndarray, count: int, iterations: int = 6, rate: float = 0.5, influences: int = 4
+    positions: np.ndarray,
+    triangles: np.ndarray,
+    bones: np.ndarray,
+    weights: np.ndarray,
+    count: int,
+    iterations: int = 6,
+    rate: float = 0.5,
+    influences: int = 4,
 ) -> tuple[np.ndarray, np.ndarray]:
     """(bones, weights) after the weights are diffused over the surface: each vertex moves ``rate`` of the way to the mean of its neighbours', ``iterations`` times.
 
@@ -392,7 +462,14 @@ def smooth_weights(
 
 
 def share_weights(
-    positions: np.ndarray, bones: np.ndarray, weights: np.ndarray, count: int, radius: float, iterations: int = 2, neighbours: int = 24, influences: int = 4
+    positions: np.ndarray,
+    bones: np.ndarray,
+    weights: np.ndarray,
+    count: int,
+    radius: float,
+    iterations: int = 2,
+    neighbours: int = 24,
+    influences: int = 4,
 ) -> tuple[np.ndarray, np.ndarray]:
     """(bones, weights) with each vertex's weights averaged with those of the vertices within ``radius``, whether or not the surface joins them.
 
@@ -407,7 +484,9 @@ def share_weights(
     tree = cKDTree(positions)
     distance, near = tree.query(positions, k=min(neighbours, len(positions)), distance_upper_bound=radius)
     inside = np.isfinite(distance)
-    near = np.where(inside, near, np.arange(len(positions))[:, None])  # a missing neighbour is the vertex itself
+    near = np.where(
+        inside, near, np.arange(len(positions))[:, None]
+    )  # a missing neighbour is the vertex itself
     share = inside.astype(float)
     share[:, 0] = 1.0
     share = share / share.sum(axis=1, keepdims=True)
@@ -419,7 +498,14 @@ def share_weights(
 
 
 def rigid_above(
-    positions: np.ndarray, bones: np.ndarray, weights: np.ndarray, bone: int, height: float, fade: float, count: int, influences: int = 4
+    positions: np.ndarray,
+    bones: np.ndarray,
+    weights: np.ndarray,
+    bone: int,
+    height: float,
+    fade: float,
+    count: int,
+    influences: int = 4,
 ) -> tuple[np.ndarray, np.ndarray]:
     """(bones, weights) with every vertex above ``height`` moved wholly to ``bone`` and those within ``fade`` below it part of the way.
 
@@ -454,7 +540,9 @@ def bone_turns(
         if np.isfinite(tails[bone]).all() and np.isfinite(rest_tails[bone]).all():
             before, after = tails[bone] - posed[bone], rest_tails[bone] - rest[bone]
             if np.linalg.norm(before) > 1e-9 and np.linalg.norm(after) > 1e-9:
-                turns[bone] = rotation_level(before, after) if bone in level else rotation_between(before, after)
+                turns[bone] = (
+                    rotation_level(before, after) if bone in level else rotation_between(before, after)
+                )
             else:
                 turns[bone] = np.eye(3)
         elif int(parent[bone]) in turns:
@@ -464,18 +552,35 @@ def bone_turns(
     return turns
 
 
-def skin(rest_positions: np.ndarray, bones: np.ndarray, weights: np.ndarray, turns: dict[int, np.ndarray], posed: np.ndarray, rest: np.ndarray) -> np.ndarray:
+def skin(
+    rest_positions: np.ndarray,
+    bones: np.ndarray,
+    weights: np.ndarray,
+    turns: dict[int, np.ndarray],
+    posed: np.ndarray,
+    rest: np.ndarray,
+) -> np.ndarray:
     """The photographed positions of A-pose ``rest_positions`` skinned to the bones: the sum of the weighted bone transforms ``R^T (p - rest) + posed``."""
     out = np.zeros_like(rest_positions)
     for k in range(bones.shape[1]):
         for bone in np.unique(bones[:, k]):
             rows = bones[:, k] == bone
             matrix = turns[int(bone)]
-            out[rows] += weights[rows, k : k + 1] * ((rest_positions[rows] - rest[bone]) @ matrix + posed[bone])
+            out[rows] += weights[rows, k : k + 1] * (
+                (rest_positions[rows] - rest[bone]) @ matrix + posed[bone]
+            )
     return out
 
 
-def unpose(positions: np.ndarray, normals: np.ndarray, bones: np.ndarray, weights: np.ndarray, turns: dict[int, np.ndarray], posed: np.ndarray, rest: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def unpose(
+    positions: np.ndarray,
+    normals: np.ndarray,
+    bones: np.ndarray,
+    weights: np.ndarray,
+    turns: dict[int, np.ndarray],
+    posed: np.ndarray,
+    rest: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
     """(A-pose positions, normals) of the photographed ``positions``: the inverse of ``skin``.
 
     Skinning is ``p_posed = L p_rest + t`` per vertex, ``L`` the weighted sum of the bone turns' transposes and ``t`` the weighted sum of the bone offsets,

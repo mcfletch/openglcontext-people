@@ -134,7 +134,9 @@ def shrink_inside(
     return out, hidden
 
 
-def _gaps_take_the_local_fit(points: np.ndarray, out: np.ndarray, axis_points: np.ndarray, hidden: np.ndarray, neighbours: int = 8) -> np.ndarray:
+def _gaps_take_the_local_fit(
+    points: np.ndarray, out: np.ndarray, axis_points: np.ndarray, hidden: np.ndarray, neighbours: int = 8
+) -> np.ndarray:
     """``out`` with the points that met no surface scaled in toward their axis by the median share the nearest points behind a surface were scaled by.
 
     Where the surface has a gap the body shows, but at the size of the body round the gap and not the donor's own: a child's thin leg, seen through a hole in a trouser, is a child's thin leg.

@@ -46,7 +46,9 @@ class TestShrinkInside:
         points = np.array([[1.4, 1.0, 0.0], [0.0, 1.0, 1.4], [0.0, 1.0, -1.4], [-1.4, 1.0, 0.0]])
         moved, hidden = underbody.shrink_inside(points, self.axis(points), surface, faces, margin=0.05)
         assert hidden.tolist() == [False, True, True, True]
-        assert np.linalg.norm(moved[0, [0, 2]]) == pytest.approx(0.95, abs=0.03)  # not the 1.4 it came with: the body round the gap is 0.95 out
+        assert np.linalg.norm(moved[0, [0, 2]]) == pytest.approx(
+            0.95, abs=0.03
+        )  # not the 1.4 it came with: the body round the gap is 0.95 out
 
     def test_a_gap_with_no_surface_anywhere_leaves_every_point_as_it_was(self):
         surface, faces = shell(1.0, hole=True)
@@ -113,5 +115,7 @@ class TestDonorBody:
         )
         assert len(body.triangles) > 0
         assert not (body.joints[:, 0] == 2).any()  # no head
-        assert (body.group[body.joints[:, 0] == 4] == 2).all() and (body.group[body.joints[:, 0] == 1] == 0).all()  # thighs and the trunk
+        assert (body.group[body.joints[:, 0] == 4] == 2).all() and (
+            body.group[body.joints[:, 0] == 1] == 0
+        ).all()  # thighs and the trunk
         assert len(body.positions) == len(body.joints) == len(body.weights) == len(body.group)

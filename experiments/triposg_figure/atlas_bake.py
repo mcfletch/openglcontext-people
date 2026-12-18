@@ -277,7 +277,11 @@ def _seen_colours(
     nearest = depth[rows, columns]
     # the depth of the surface changes across one pixel by its pixel size over the facing, so a surface nearly edge on needs a tolerance that grows with it
     slope = np.sqrt(np.clip(1.0 - normals[:, 2] ** 2, 0.0, 1.0)) / np.maximum(normals[:, 2], FACING)
-    visible = inside & np.isfinite(nearest) & (points[:, 2] >= nearest - tolerance - SLOPE_PIXELS * slope / camera.scale)
+    visible = (
+        inside
+        & np.isfinite(nearest)
+        & (points[:, 2] >= nearest - tolerance - SLOPE_PIXELS * slope / camera.scale)
+    )
     if mask is not None:
         visible &= mask[rows, columns]
     weight = np.where(visible, np.clip(normals[:, 2] - FACING, 0.0, None) ** 2, 0.0)
@@ -477,7 +481,9 @@ def _fill_head(
     points: np.ndarray, groups: np.ndarray, colours: np.ndarray, painted: np.ndarray, head_group: np.ndarray
 ) -> np.ndarray:
     """``colours`` with the unpainted texels filled (``_fill_by_label``), those of the head in two groups, the face and the rest: a face texel takes the skin round it and not the hair beside it, and the other way about."""
-    return _fill_by_label(points, np.where(head_group, HEAD_GROUP + (groups == FACE_LABEL), groups), colours, painted)
+    return _fill_by_label(
+        points, np.where(head_group, HEAD_GROUP + (groups == FACE_LABEL), groups), colours, painted
+    )
 
 
 def _fill_by_label(
@@ -759,7 +765,9 @@ def bake(
         sources[covered] = origin
     texture = np.zeros((size, size, 3))
     texture[covered] = colours
-    texture, painted_by_face = paint_small_faces(texture, covered, uv, faces, positions, points, colours, found)
+    texture, painted_by_face = paint_small_faces(
+        texture, covered, uv, faces, positions, points, colours, found
+    )
     texture = _spread(texture, painted_by_face, np.full(3, BACKGROUND))
     return np.clip(texture, 0, 255).astype(np.uint8)
 
@@ -967,7 +975,9 @@ def roughness_atlas(faces: np.ndarray, uv: np.ndarray, face_labels: np.ndarray, 
 
     # the segmenter's regions have ragged edges, and a roughness that steps along one shows as a patch of sheen: the value is averaged over the chart's neighbourhood
     weight = ndimage.gaussian_filter(covered.astype(float), ROUGHNESS_BLUR)
-    smooth = ndimage.gaussian_filter(np.where(covered, table[label], 0.0), ROUGHNESS_BLUR) / np.maximum(weight, 1e-6)
+    smooth = ndimage.gaussian_filter(np.where(covered, table[label], 0.0), ROUGHNESS_BLUR) / np.maximum(
+        weight, 1e-6
+    )
     out = np.zeros((size, size, 3), dtype=np.uint8)
     out[..., 1] = np.clip(np.where(weight > 1e-3, smooth, table[label]) * 255.0, 0, 255).astype(np.uint8)
     return out

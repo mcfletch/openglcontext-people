@@ -55,12 +55,24 @@ def label_mesh(name: str) -> tuple[np.ndarray, float]:
 
             joints = rig_figure.joints_of(work, positions, faces, viewer)
             found = labels.relabel_trunk(
-                positions, faces, found, joints['left_shoulder'], joints['right_shoulder'], joints['left_hip'], joints['right_hip']
+                positions,
+                faces,
+                found,
+                joints['left_shoulder'],
+                joints['right_shoulder'],
+                joints['left_hip'],
+                joints['right_hip'],
             )
-        found = labels.absorb_small_regions(positions, faces, found)  # an island of skin on a coat is the segmenter's, not the figure's
+        found = labels.absorb_small_regions(
+            positions, faces, found
+        )  # an island of skin on a coat is the segmenter's, not the figure's
         np.save(work / labels_file, found)
-        flat = trimesh.Trimesh(positions[faces].reshape(-1, 3), np.arange(len(faces) * 3).reshape(-1, 3), process=False)
-        flat.visual.vertex_colors = np.repeat(np.column_stack([COLOURS[found], np.full(len(found), 255, np.uint8)]), 3, axis=0)
+        flat = trimesh.Trimesh(
+            positions[faces].reshape(-1, 3), np.arange(len(faces) * 3).reshape(-1, 3), process=False
+        )
+        flat.visual.vertex_colors = np.repeat(
+            np.column_stack([COLOURS[found], np.full(len(found), 255, np.uint8)]), 3, axis=0
+        )
         flat.export(work / view_file)
         shares = {CLASS_NAMES[k]: round(float((found == k).mean()), 3) for k in np.unique(found)}
         print(name, mesh_file, f'overlap {camera.overlap:.3f}, seen {seen.mean():.2f}', shares)

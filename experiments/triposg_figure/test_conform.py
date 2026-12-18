@@ -155,7 +155,9 @@ class TestVolume:
         assert moved[2] == pytest.approx(-0.45, abs=0.02)
 
     def test_a_few_stray_points_beyond_the_surface_do_not_set_the_distance(self):
-        spikes = self.CENTRE + np.array([0.0, 0.0, -0.7]) + np.random.default_rng(4).normal(0, 0.005, (12, 3))  # a wisp of hair
+        spikes = (
+            self.CENTRE + np.array([0.0, 0.0, -0.7]) + np.random.default_rng(4).normal(0, 0.005, (12, 3))
+        )  # a wisp of hair
         volume = conform.Volume.build(
             np.vstack([self.body_head(), spikes]), self.CENTRE, self.RADIUS, self.HEIGHT
         )

@@ -67,10 +67,14 @@ def delight_skin(
     lab = _lab(picture.astype(np.float64).reshape(-1, 3)).reshape(picture.shape)
     typical = np.median(lab[skin], axis=0)
     chroma = np.hypot(lab[..., 1] - typical[1], lab[..., 2] - typical[2])
-    skin &= (chroma < SKIN_CHROMA) & (lab[..., 0] > typical[0] - SKIN_DARK)  # a fringe or a lock of hair inside the outline is not skin and is not lifted
+    skin &= (chroma < SKIN_CHROMA) & (
+        lab[..., 0] > typical[0] - SKIN_DARK
+    )  # a fringe or a lock of hair inside the outline is not skin and is not lifted
     if skin.sum() < 100:
         return picture
-    lightness = np.where(skin, lab[..., 0], np.median(lab[..., 0][skin]))  # eyes, brows and lips are not skin and take no part
+    lightness = np.where(
+        skin, lab[..., 0], np.median(lab[..., 0][skin])
+    )  # eyes, brows and lips are not skin and take no part
     window = max(3, int(feature * max(picture.shape[:2])))
     tone = gaussian_filter(grey_closing(lightness, size=(window, window)), window / 4.0)
     shortfall = np.clip(tone - lab[..., 0] - tolerance, 0.0, None)

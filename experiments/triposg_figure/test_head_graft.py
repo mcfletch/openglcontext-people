@@ -50,7 +50,11 @@ class TestSlice:
     def test_the_cut_is_one_loop_in_the_plane(self):
         positions, faces = tube(1.0, 0.0, 1.0)
         kept_positions, kept_faces = head_graft.slice_open(positions, faces, 0.43, above=True)
-        loops = [loop for loop in head_graft.boundary_loops(kept_faces) if np.allclose(kept_positions[loop][:, 1], 0.43)]
+        loops = [
+            loop
+            for loop in head_graft.boundary_loops(kept_faces)
+            if np.allclose(kept_positions[loop][:, 1], 0.43)
+        ]
         assert len(loops) == 1
         assert len(loops[0]) >= 24  # every column of the tube is crossed
 
@@ -66,7 +70,9 @@ class TestBridge:
         faces = np.vstack([low_f, high_f + len(low_p)])
         flat = lambda loop: np.allclose(positions[loop][:, 1], 0.5)  # noqa: E731 the cut loops are the ones in the plane
         low = next(loop for loop in head_graft.boundary_loops(low_f) if flat(loop))
-        high = next(loop + len(low_p) for loop in head_graft.boundary_loops(high_f) if flat(loop + len(low_p)))
+        high = next(
+            loop + len(low_p) for loop in head_graft.boundary_loops(high_f) if flat(loop + len(low_p))
+        )
         return positions, np.vstack([faces, head_graft.bridge(positions, high, low)])
 
     def test_a_bridge_between_equal_loops_closes_the_surface_with_consistent_winding(self):
@@ -157,7 +163,9 @@ class TestRegister:
     def test_a_scaled_moved_copy_of_the_surface_is_found(self):
         body = trimesh.creation.icosphere(subdivisions=3, radius=1.0)
         head = trimesh.Trimesh(body.vertices * 4.0 - [1.0, 2.0, 0.5], body.faces, process=False)
-        scale, rotation, shift, error = head_graft.register(head, body, np.zeros(3), 1.5, samples=4000, starts=7)
+        scale, rotation, shift, error = head_graft.register(
+            head, body, np.zeros(3), 1.5, samples=4000, starts=7
+        )
         assert scale == pytest.approx(0.25, rel=0.02)
         assert error < 0.02
         moved = scale * np.asarray(head.vertices) @ rotation.T + shift
@@ -171,7 +179,6 @@ class TestPaths:
         (tmp_path / 'figure_head.glb').write_bytes(b'')
         assert head_graft.figure_path(tmp_path).name == 'figure_head.glb'
         assert head_graft.labels_path(tmp_path).name == 'face_labels_head.npy'
-
 
 
 class TestSmoothRegion:

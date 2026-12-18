@@ -18,7 +18,17 @@ from .clothing import Garment
 from .rays import blocked
 from .tailoring import bind_points, closest_triangles, keep_triangles
 
-__all__ = ['LISTED_REACH', 'REACH', 'SKIN_REACH', 'STITCH', 'TOLERANCE', 'covered_skin', 'covered_triangles', 'trimmed_under', 'vertex_normals']
+__all__ = [
+    'LISTED_REACH',
+    'REACH',
+    'SKIN_REACH',
+    'STITCH',
+    'TOLERANCE',
+    'covered_skin',
+    'covered_triangles',
+    'trimmed_under',
+    'vertex_normals',
+]
 
 #: How far outside the upper surface cloth can stand and still be tucked under it, in metres. Cloth cut for a
 #: body stands a few millimetres to several centimetres off the skin (a flared leg more), and everything
@@ -211,7 +221,9 @@ def covered_skin(
         pending = used[~against[used]]
         covered = np.ones(len(pending), dtype=bool)
         for slant in slants:
-            covered &= blocked(surface[pending], slant[pending], cloth, cloth_triangles, SKIN_REACH, SKIN_SUNK)
+            covered &= blocked(
+                surface[pending], slant[pending], cloth, cloth_triangles, SKIN_REACH, SKIN_SUNK
+            )
         against[pending] = covered
         if wanted:
             pending = used[~in_front[used]]
@@ -367,5 +379,7 @@ def trimmed_under(
         hidden |= covered_triangles(lower, upper, neutral)
     if not hidden.any():
         return lower
-    trimmed = keep_triangles(lower, ~hidden) if body is None else _bridge(lower, hidden, uppers, body, neutral)
+    trimmed = (
+        keep_triangles(lower, ~hidden) if body is None else _bridge(lower, hidden, uppers, body, neutral)
+    )
     return replace(trimmed, ceiling=lower.ceiling)

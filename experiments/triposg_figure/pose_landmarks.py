@@ -23,7 +23,9 @@ CORPUS = Path(__file__).resolve().parent.parent / 'clothes_reduce' / 'corpus'
 
 
 def detect_pose(detector, picture: Image.Image) -> list[list[float]] | None:
-    result = detector.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(np.asarray(picture))))
+    result = detector.detect(
+        mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(np.asarray(picture)))
+    )
     if not result.pose_landmarks:
         return None
     width, height = picture.size
@@ -36,23 +38,37 @@ def detect_hands(detector, picture: Image.Image, box: tuple[int, int, int, int])
     crop = picture.crop(box)
     factor = max(1.0, 1536.0 / max(crop.size))
     crop = crop.resize((int(crop.width * factor), int(crop.height * factor)), Image.LANCZOS)
-    result = detector.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(np.asarray(crop))))
+    result = detector.detect(
+        mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(np.asarray(crop)))
+    )
     out = []
     for points, handed in zip(result.hand_landmarks, result.handedness, strict=True):
         out.append(
             {
                 'side': handed[0].category_name,
                 'score': float(handed[0].score),
-                'points': [[left + p.x * crop.width / factor, top + p.y * crop.height / factor, p.z * crop.width / factor] for p in points],
+                'points': [
+                    [
+                        left + p.x * crop.width / factor,
+                        top + p.y * crop.height / factor,
+                        p.z * crop.width / factor,
+                    ]
+                    for p in points
+                ],
             }
         )
     return out
 
 
 def main() -> None:
-    names = sys.argv[1:] or sorted(p.name for p in CORPUS.iterdir() if (p / 'work' / 'triposg' / 'front.png').exists())
+    names = sys.argv[1:] or sorted(
+        p.name for p in CORPUS.iterdir() if (p / 'work' / 'triposg' / 'front.png').exists()
+    )
     pose = vision.PoseLandmarker.create_from_options(
-        vision.PoseLandmarkerOptions(base_options=BaseOptions(model_asset_path='pose_landmarker_heavy.task'), running_mode=vision.RunningMode.IMAGE)
+        vision.PoseLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path='pose_landmarker_heavy.task'),
+            running_mode=vision.RunningMode.IMAGE,
+        )
     )
     hands = vision.HandLandmarker.create_from_options(
         vision.HandLandmarkerOptions(
@@ -73,14 +89,25 @@ def main() -> None:
             reach = max(abs(found[11][0] - found[12][0]), 40.0)
             for k, wrist in enumerate(wrists):
                 x, y = wrist[0], wrist[1]
-                box = (int(max(x - reach * 0.7, 0)), int(max(y - reach * 0.7, 0)), int(min(x + reach * 0.7, picture.width)), int(min(y + reach * 0.7, picture.height)))
+                box = (
+                    int(max(x - reach * 0.7, 0)),
+                    int(max(y - reach * 0.7, 0)),
+                    int(min(x + reach * 0.7, picture.width)),
+                    int(min(y + reach * 0.7, picture.height)),
+                )
                 for hand in detect_hands(hands, picture, box):
                     hand['near_wrist'] = 15 + k
                     out['hands'].append(hand)
         staged = work / 'pose_landmarks.json.new'
         staged.write_text(json.dumps(out))
         os.replace(staged, work / 'pose_landmarks.json')
-        print(name, 'pose' if found else 'NO POSE', 'hands', [(h['side'], h['near_wrist']) for h in out['hands']], flush=True)
+        print(
+            name,
+            'pose' if found else 'NO POSE',
+            'hands',
+            [(h['side'], h['near_wrist']) for h in out['hands']],
+            flush=True,
+        )
 
 
 if __name__ == '__main__':

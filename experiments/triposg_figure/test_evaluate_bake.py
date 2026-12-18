@@ -26,7 +26,9 @@ def viewer():
 def scene(viewer, photo_colour, atlas_colour):
     mesh = trimesh.creation.icosphere(subdivisions=3, radius=0.6)
     positions, faces = np.asarray(mesh.vertices), np.asarray(mesh.faces)
-    new_positions, new_faces, uv = bake.unwrap(positions, faces, np.ones(len(faces), np.uint8), resolution=128)
+    new_positions, new_faces, uv = bake.unwrap(
+        positions, faces, np.ones(len(faces), np.uint8), resolution=128
+    )
     rows, columns = np.mgrid[:SIZE, :SIZE]
     mask = (columns - SIZE / 2) ** 2 + (rows - SIZE / 2) ** 2 <= 60**2
     camera = labels.fit_front_camera(positions, faces, mask, viewer)

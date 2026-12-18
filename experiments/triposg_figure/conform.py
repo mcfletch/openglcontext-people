@@ -218,7 +218,12 @@ class Volume:
 
     @classmethod
     def build(
-        cls, body: np.ndarray, centre: np.ndarray, radius: float, height: float, outline: np.ndarray | None = None
+        cls,
+        body: np.ndarray,
+        centre: np.ndarray,
+        radius: float,
+        height: float,
+        outline: np.ndarray | None = None,
     ) -> Volume:
         """The volume of the head in ``body`` ((N, 3) points on its surface, the body's own and any ``rear_outline`` adds) for a figure ``height`` tall: the ``PERCENTILE``-th percentile, in each direction, of the distances of the points within two radii of ``centre`` and above the neck's elevation.  ``outline`` (N, 3) points, such as ``rear_outline`` gives, count at their full distance."""
         from scipy import ndimage

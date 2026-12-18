@@ -68,7 +68,9 @@ def test_in_the_side_view_the_front_of_the_body_is_to_the_right():
     behind = camera.project(np.array([[0.0, 1.0, -0.2]]))
     assert ahead[0, 0] > 200 > behind[0, 0]
     assert ahead[0, 1] == pytest.approx(180)
-    assert camera.project(np.array([[0.3, 1.0, 0.0]]))[0, 0] == pytest.approx(200)  # a step sideways does not move it across the view
+    assert camera.project(np.array([[0.3, 1.0, 0.0]]))[0, 0] == pytest.approx(
+        200
+    )  # a step sideways does not move it across the view
 
 
 def test_the_window_of_a_side_camera_is_offset_along_depth():

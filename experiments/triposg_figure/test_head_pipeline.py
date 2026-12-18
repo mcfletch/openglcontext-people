@@ -31,7 +31,12 @@ class TestSteps:
             < names.index('face_landmarks')
             < last_cameras
         )
-        assert last_cameras < names.index('apply_labels') < names.index('smooth_head') < names.index('apply_bake')
+        assert (
+            last_cameras
+            < names.index('apply_labels')
+            < names.index('smooth_head')
+            < names.index('apply_bake')
+        )
 
     def test_the_landmark_pass_does_not_use_edge_fields(self):
         assert ('conform_head', ['--edges']) not in [(n, a) for n, a, *_ in head_pipeline.steps(edges=False)]
@@ -45,4 +50,6 @@ class TestParametricSteps:
         assert names.index('parametric_head') < names.index('graft_head') < names.index('face_landmarks')
         assert names.index('face_landmarks') < names.index('face_cameras') < names.index('apply_bake')
         assert 'conform_head' not in names
-        assert names.index('apply_labels') < names.index('parametric_head', 1) < names.index('smooth_head')  # the clothing faces on the head are hair before it is smoothed
+        assert (
+            names.index('apply_labels') < names.index('parametric_head', 1) < names.index('smooth_head')
+        )  # the clothing faces on the head are hair before it is smoothed

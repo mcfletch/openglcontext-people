@@ -20,7 +20,9 @@ from opengl_decimate import SimplifyOptions, simplify
 WORKING = 150_000  # faces the cleanup runs on: the model's own grid is finer than any cull needs
 
 
-def reduce_to(positions: np.ndarray, faces: np.ndarray, target: int, **options) -> tuple[np.ndarray, np.ndarray]:
+def reduce_to(
+    positions: np.ndarray, faces: np.ndarray, target: int, **options
+) -> tuple[np.ndarray, np.ndarray]:
     """``positions`` and ``faces`` reduced to ``target`` triangles by ``opengl_decimate``."""
     result = simplify(
         {'POSITION': positions.astype(np.float32)},
@@ -67,7 +69,9 @@ def main() -> None:
     arguments = parser.parse_args()
     started = time.time()
     mesh = trimesh.load(arguments.source, force='mesh', process=False)
-    positions, faces, normals = figure_mesh(np.asarray(mesh.vertices, float), np.asarray(mesh.faces), arguments.faces)
+    positions, faces, normals = figure_mesh(
+        np.asarray(mesh.vertices, float), np.asarray(mesh.faces), arguments.faces
+    )
     trimesh.Trimesh(positions, faces, vertex_normals=normals, process=False).export(arguments.destination)
     print(f'{len(mesh.faces)} -> {len(faces)} faces in {time.time() - started:.1f} s')
 

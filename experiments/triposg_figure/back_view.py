@@ -32,7 +32,9 @@ def person_mask(photo: Image.Image, session) -> np.ndarray:
 
 
 def main() -> None:
-    names = sys.argv[1:] or sorted(p.name for p in CORPUS.iterdir() if (p / 'work' / 'triposg' / 'front.png').exists())
+    names = sys.argv[1:] or sorted(
+        p.name for p in CORPUS.iterdir() if (p / 'work' / 'triposg' / 'front.png').exists()
+    )
     session = rembg.new_session('u2net_human_seg')
     for name in names:
         work = CORPUS / name / 'work' / 'triposg'

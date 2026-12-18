@@ -175,7 +175,7 @@ def test_the_top_of_the_profile_hugs_the_body_and_opens_to_the_silhouette_below(
         [[x, y, z] for y in np.linspace(0.0, 1.2, 25) for x in (-0.15, 0.15) for z in (-0.1, 0.1)]
     )
     rings = loft.profile(person, camera, top=1.0, hem=0.2, body=body)
-    assert abs(rings['a'][0] - 0.17) < 0.06                                  # smoothing pulls the first ring a little toward the rings below
+    assert abs(rings['a'][0] - 0.17) < 0.06  # smoothing pulls the first ring a little toward the rings below
     assert rings['a'][-1] > 0.55 and (np.diff(rings['a'][:4]) >= 0).all()
 
 
@@ -188,9 +188,11 @@ def test_a_side_silhouette_gives_the_depth_and_the_middle_of_the_cloth():
     person[:180, 40:160] = True  # 1.2 m wide
     in_profile = np.zeros((200, 200), bool)
     in_profile[:180, 90:130] = True  # 0.4 m deep, from 0.1 m behind the body's middle to 0.3 m ahead of it
-    body = np.array([[x, y, z] for y in np.linspace(0.0, 1.2, 25) for x in (-0.15, 0.15) for z in (-0.1, 0.1)])
+    body = np.array(
+        [[x, y, z] for y in np.linspace(0.0, 1.2, 25) for x in (-0.15, 0.15) for z in (-0.1, 0.1)]
+    )
     rings = loft.profile(person, front, top=1.0, hem=0.2, body=body, side=(in_profile, side))
     assert rings['b'][-1] == pytest.approx(0.2, abs=0.03)
-    assert rings["z"][-1] == pytest.approx(0.1, abs=0.03)
+    assert rings['z'][-1] == pytest.approx(0.1, abs=0.03)
     plain = loft.profile(person, front, top=1.0, hem=0.2, body=body)
     assert plain['b'][-1] > 0.4  # without the side view the depth is a share of the width

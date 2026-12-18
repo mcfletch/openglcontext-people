@@ -14,7 +14,16 @@ from __future__ import annotations
 import numpy as np
 from opengl_extrusions.tessellate import tessellate
 
-__all__ = ['find_ground', 'remove_ground', 'view_directions', 'visible_faces', 'compact', 'zip_gaps', 'split_pinches', 'trim_hem']
+__all__ = [
+    'find_ground',
+    'remove_ground',
+    'view_directions',
+    'visible_faces',
+    'compact',
+    'zip_gaps',
+    'split_pinches',
+    'trim_hem',
+]
 
 
 def compact(positions: np.ndarray, faces: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -66,7 +75,11 @@ def find_ground(
     for i in range(int(min(search, thickness) / layer)):
         widest = max(widest, _hull_area(flat[index == i]))
         over = flat[(index >= i + 1) & (index < i + 1 + window)]
-        if widest > 0.0 and _hull_area(over) * 2.0 <= widest and _sides_past(flat[index <= i], over, reach) >= 3:
+        if (
+            widest > 0.0
+            and _hull_area(over) * 2.0 <= widest
+            and _sides_past(flat[index <= i], over, reach) >= 3
+        ):
             return float(low + (i + 1.5) * step)
     return None
 
@@ -76,7 +89,8 @@ def _sides_past(below: np.ndarray, over: np.ndarray, reach: float) -> int:
     if len(over) == 0:
         return 0
     return int(
-        (below.min(axis=0) < over.min(axis=0) - reach).sum() + (below.max(axis=0) > over.max(axis=0) + reach).sum()
+        (below.min(axis=0) < over.min(axis=0) - reach).sum()
+        + (below.max(axis=0) > over.max(axis=0) + reach).sum()
     )
 
 
@@ -173,7 +187,9 @@ def _weld(positions: np.ndarray, faces: np.ndarray, digits: int = 7) -> tuple[np
     return positions[first], faces[keep]
 
 
-def view_directions(azimuths: int = 36, elevations: tuple[float, ...] = (-10.0, 10.0, 35.0, 65.0)) -> np.ndarray:
+def view_directions(
+    azimuths: int = 36, elevations: tuple[float, ...] = (-10.0, 10.0, 35.0, 65.0)
+) -> np.ndarray:
     """Unit vectors from the figure out to the cameras that count: rings of ``azimuths`` at each elevation (degrees), and straight up.
 
     Elevations start just below the horizon: a camera lower than that looks up into a skirt, which a game
@@ -194,7 +210,9 @@ def _voxelize(positions: np.ndarray, faces: np.ndarray, voxel: float) -> tuple[n
     origin = positions.min(axis=0) - 4 * voxel
     shape = np.ceil((positions.max(axis=0) + 4 * voxel - origin) / voxel).astype(int) + 1
     grid = np.zeros(shape, dtype=bool)
-    area = 0.5 * np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1)
+    area = 0.5 * np.linalg.norm(
+        np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1
+    )
     per_face = np.clip(np.ceil(area / (0.3 * voxel) ** 2).astype(int), 1, 400)
     owner = np.repeat(np.arange(len(faces)), per_face)
     rng = np.random.default_rng(0)
@@ -288,7 +306,12 @@ def visible_faces(
 
 
 def _restore_small_patches(
-    positions: np.ndarray, faces: np.ndarray, seen: np.ndarray, patch: float, thin: float, crevice: float = 0.0
+    positions: np.ndarray,
+    faces: np.ndarray,
+    seen: np.ndarray,
+    patch: float,
+    thin: float,
+    crevice: float = 0.0,
 ) -> np.ndarray:
     """``seen`` with every small or narrow piece of unseen faces, and the faces within ``crevice`` of the visible surface, set back to True."""
     from scipy.sparse import coo_matrix
@@ -298,7 +321,9 @@ def _restore_small_patches(
     if not len(hidden):
         return seen
     corners = positions[faces[hidden]]
-    area = 0.5 * np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1)
+    area = 0.5 * np.linalg.norm(
+        np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1
+    )
     edges = np.sort(
         np.concatenate([faces[hidden][:, [0, 1]], faces[hidden][:, [1, 2]], faces[hidden][:, [2, 0]]]), axis=1
     )
@@ -308,13 +333,17 @@ def _restore_small_patches(
     same = edge[order][1:] == edge[order][:-1]  # two hidden faces on one edge
     left, right = owner[order][:-1][same], owner[order][1:][same]
     count = len(hidden)
-    _, piece = connected_components(coo_matrix((np.ones(len(left)), (left, right)), shape=(count, count)), directed=False)
+    _, piece = connected_components(
+        coo_matrix((np.ones(len(left)), (left, right)), shape=(count, count)), directed=False
+    )
     size = np.bincount(piece, weights=area)
     shallow, reach = _shallow_pieces(positions, faces, hidden, seen, piece, len(size), thin)
     restore = (size < patch) | shallow
     out = seen.copy()
     out[hidden[restore[piece]]] = True
-    out[hidden[reach[faces[hidden]].mean(axis=1) < crevice]] = True  # the mouth of a crevice, whatever lies behind it
+    out[hidden[reach[faces[hidden]].mean(axis=1) < crevice]] = (
+        True  # the mouth of a crevice, whatever lies behind it
+    )
     return out
 
 
@@ -401,7 +430,9 @@ def limb_ends(
     edges = _edges(faces)
     graph = _graph(positions, edges)
     lengths = np.linalg.norm(positions[edges[:, 0]] - positions[edges[:, 1]], axis=1)
-    band = max(band, 3.0 * float(np.median(lengths)))  # narrower and a band falls into pieces between its own vertices
+    band = max(
+        band, 3.0 * float(np.median(lengths))
+    )  # narrower and a band falls into pieces between its own vertices
     root = used[np.argmin(np.linalg.norm(positions[used] - positions[used].mean(axis=0), axis=1))]
     along = dijkstra(graph, directed=False, indices=int(root))
     along[~np.isfinite(along)] = 0.0
@@ -453,7 +484,9 @@ def importance(positions: np.ndarray, faces: np.ndarray) -> np.ndarray:
     share = (positions[:, 1] - low) / (high - low)
     used = np.unique(faces)
     section = positions[used][np.abs(share[used] - 0.25) < 0.01]
-    skirt = len(section) > 0 and np.ptp(section[:, 0]) > 0.25 * (high - low) and _one_piece(section[:, [0, 2]])
+    skirt = (
+        len(section) > 0 and np.ptp(section[:, 0]) > 0.25 * (high - low) and _one_piece(section[:, [0, 2]])
+    )
     weight[(share > 0.06) & (share < 0.55)] = 0.2 if skirt else 0.6
     weight[share > 0.86] = 12.0
     ends = limb_ends(positions, faces)
@@ -498,10 +531,12 @@ def split_pinches(positions: np.ndarray, faces: np.ndarray) -> tuple[np.ndarray,
     pair = np.nonzero(edge_count[edge.reshape(-1)[order]] == 2)[0]
     first = order[pair[::2]]
     second = order[pair[1::2]]  # the other face on the same edge; its edge runs the opposite way
-    ties = np.concatenate([
-        np.stack([first, at_end[second]], axis=1),  # the start of the first edge is the end of the second
-        np.stack([at_end[first], second], axis=1),
-    ])
+    ties = np.concatenate(
+        [
+            np.stack([first, at_end[second]], axis=1),  # the start of the first edge is the end of the second
+            np.stack([at_end[first], second], axis=1),
+        ]
+    )
     size = 3 * count
     graph = coo_matrix((np.ones(len(ties)), (ties[:, 0], ties[:, 1])), shape=(size, size))
     _, fan = connected_components(graph, directed=False)
@@ -582,7 +617,9 @@ def _zip_loop(
     count = len(loop)
     vertex = np.array(loop)
     before, after = np.roll(np.arange(count), 1), np.roll(np.arange(count), -1)
-    behind = np.array([normal[along[(loop[i - 1], loop[i])]] for i in range(count)])  # the face behind each vertex
+    behind = np.array(
+        [normal[along[(loop[i - 1], loop[i])]] for i in range(count)]
+    )  # the face behind each vertex
     ahead = np.array([normal[along[(loop[i], loop[(i + 1) % count])]] for i in range(count)])
     surface = behind + ahead
     surface /= np.maximum(np.linalg.norm(surface, axis=1, keepdims=True), 1e-12)
@@ -590,7 +627,9 @@ def _zip_loop(
     stamp = np.zeros(count, dtype=int)
     heap: list[tuple[float, int, int]] = []
     for i in range(count):
-        heapq.heappush(heap, (float(np.linalg.norm(positions[vertex[before[i]]] - positions[vertex[after[i]]])), i, 0))
+        heapq.heappush(
+            heap, (float(np.linalg.norm(positions[vertex[before[i]]] - positions[vertex[after[i]]])), i, 0)
+        )
     cut: list[tuple[int, int, int]] = []
     left = count
     while heap and left > 2:
@@ -656,7 +695,9 @@ def trim_hem(
         if np.diff(np.append(sorted_angle, sorted_angle[0] + 2 * np.pi)).max() > open_arc:
             continue  # an arc such as a cloak's hem has no height at the angles where the garment is open
         perimeter = _perimeter(positions, loop)
-        samples = max(64, int(round(perimeter / 0.01)))  # the window is arc length, so the loop is read at even steps
+        samples = max(
+            64, int(round(perimeter / 0.01))
+        )  # the window is arc length, so the loop is read at even steps
         theta = np.linspace(-np.pi, np.pi, samples, endpoint=False)
         height = np.interp(theta, angle[order], points[order, 1], period=2 * np.pi)
         reach = np.interp(theta, angle[order], radius[order], period=2 * np.pi)
@@ -667,7 +708,9 @@ def trim_hem(
         along = np.linalg.norm(centre_of_face[:, [0, 2]] - middle, axis=1)
         wanted = np.interp(there, theta, level, period=2 * np.pi)
         round_hem = np.interp(there, theta, reach, period=2 * np.pi)
-        belongs = _near_loop(positions, faces, loop, strand)  # strands hang from the hem; feet and legs are further off
+        belongs = _near_loop(
+            positions, faces, loop, strand
+        )  # strands hang from the hem; feet and legs are further off
         keep &= ~((centre_of_face[:, 1] < wanted - margin) & (along > 0.7 * round_hem) & belongs)
     trimmed = faces[keep]
     for loop in _hem_loops(positions, trimmed, minimum):

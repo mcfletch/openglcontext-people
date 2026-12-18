@@ -223,8 +223,6 @@ def test_a_stitch_to_the_skin_ends_on_the_surface_of_the_body_on_every_shape(fig
         assert np.linalg.norm(new - touch, axis=1).max() < 0.002
 
 
-
-
 def test_the_stitch_stays_near_the_edge_it_closes_on_every_shape(figure):
     jeans, boot, plain, bridged, neutral = tucked(figure)
     first_new = len(plain.anchors)
@@ -347,7 +345,14 @@ def test_a_top_is_worn_over_the_bottom_and_trims_it(figure):
 
 
 def test_the_skin_of_a_foot_inside_a_boot_is_not_drawn(figure):
-    outfit = {'outfit': 'none', 'top': 'none', 'bottom': 'none', 'hair': 'none', 'hat': 'none', 'over': 'none'}
+    outfit = {
+        'outfit': 'none',
+        'top': 'none',
+        'bottom': 'none',
+        'hair': 'none',
+        'hat': 'none',
+        'over': 'none',
+    }
     figure.dress({**outfit, 'shoes': 'none'})
     neutral = figure.neutral()
 

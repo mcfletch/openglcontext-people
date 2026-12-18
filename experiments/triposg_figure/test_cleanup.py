@@ -44,15 +44,21 @@ class TestGround:
         """The sole runs forward of the shaft only, so it is wider than the shaft above it on one side."""
         sole = trimesh.creation.box(extents=(0.12, 0.03, 0.34)).subdivide_to_size(0.02)
         sole.apply_translation((0.0, 0.015, 0.07))
-        shaft = _upright(trimesh.creation.cylinder(radius=0.06, height=0.9, sections=32)).subdivide_to_size(0.02)
+        shaft = _upright(trimesh.creation.cylinder(radius=0.06, height=0.9, sections=32)).subdivide_to_size(
+            0.02
+        )
         shaft.apply_translation((0.0, 0.03 + 0.45, 0.0))
         positions, faces = _mesh(trimesh.util.concatenate([sole, shaft]))
         assert cleanup.find_ground(positions, faces) is None
 
     def test_a_tall_boot_wider_than_its_shaft_on_every_side_is_not_ground(self):
-        boot = trimesh.creation.box(extents=(0.2, 0.055, 0.3)).subdivide_to_size(0.02)  # 5.5 cm of toe box and sole
+        boot = trimesh.creation.box(extents=(0.2, 0.055, 0.3)).subdivide_to_size(
+            0.02
+        )  # 5.5 cm of toe box and sole
         boot.apply_translation((0.0, 0.0275, 0.06))
-        shaft = _upright(trimesh.creation.cylinder(radius=0.05, height=0.9, sections=32)).subdivide_to_size(0.02)
+        shaft = _upright(trimesh.creation.cylinder(radius=0.05, height=0.9, sections=32)).subdivide_to_size(
+            0.02
+        )
         shaft.apply_translation((0.0, 0.055 + 0.45, 0.0))
         positions, faces = _mesh(trimesh.util.concatenate([boot, shaft]))
         assert cleanup.find_ground(positions, faces) is None
@@ -126,8 +132,12 @@ class TestVisibility:
         faces = np.vstack([np.asarray(outer.faces), np.asarray(inner.faces)[keep] + len(outer.vertices)])
         seen = cleanup.visible_faces(positions, faces, voxel=0.03)
         corners = positions[faces[len(outer.faces) :]]
-        area = 0.5 * np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1)
-        assert area[seen[len(outer.faces) :]].sum() < 0.3 * area.sum()  # torn-off scraps under the patch size come back
+        area = 0.5 * np.linalg.norm(
+            np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1
+        )
+        assert (
+            area[seen[len(outer.faces) :]].sum() < 0.3 * area.sum()
+        )  # torn-off scraps under the patch size come back
 
     def test_a_crevice_mouth_is_kept_when_the_hidden_mass_behind_it_is_large(self):
         positions, faces = _sheet(rows=40, columns=100)
@@ -147,7 +157,9 @@ class TestVisibility:
 
     def test_the_hands_feet_and_head_of_a_figure_are_protected(self):
         positions, faces = _cross()
-        positions = positions[:, [0, 2, 1]]  # stand the sheet up: the body is 1 m tall, the arms at half height
+        positions = positions[
+            :, [0, 2, 1]
+        ]  # stand the sheet up: the body is 1 m tall, the arms at half height
         keep = cleanup.protected(positions, faces)
         assert keep[positions[:, 0] > 1.7].all()
         assert not keep[(positions[:, 0] > 0.1) & (positions[:, 0] < 0.9) & (positions[:, 1] < 0.8)].any()
@@ -175,7 +187,7 @@ def _cross(spacing: float = 0.01) -> tuple[np.ndarray, np.ndarray]:
     ys = (np.arange(ny) + 0.5) * spacing
     gx, gy = np.meshgrid(xs, ys, indexing='ij')
     body = (gx > 0.0) & (gx < 1.0)
-    arm = (np.abs(gy - 0.5) < 0.05)
+    arm = np.abs(gy - 0.5) < 0.05
     cell[:] = body | arm
     index = -np.ones((nx + 1, ny + 1), int)
     corners = np.zeros((nx + 1, ny + 1), bool)
@@ -259,7 +271,9 @@ class TestImportance:
         assert np.isclose(weight[middle].mean(), 0.2 if skirt else 0.6, atol=0.05)
 
 
-def _sheet(rows: int = 40, columns: int = 60, spacing: float = 0.01, cut=None) -> tuple[np.ndarray, np.ndarray]:
+def _sheet(
+    rows: int = 40, columns: int = 60, spacing: float = 0.01, cut=None
+) -> tuple[np.ndarray, np.ndarray]:
     """A flat sheet in the xz plane, facing +y, of ``rows`` by ``columns`` cells, without the cells ``cut(row, column)`` names."""
     index = np.arange((rows + 1) * (columns + 1)).reshape(rows + 1, columns + 1)
     gz, gx = np.meshgrid(np.arange(rows + 1), np.arange(columns + 1), indexing='ij')
@@ -330,19 +344,25 @@ class TestPinches:
 
     def test_a_loop_through_a_pinch_is_found_only_after_splitting(self):
         """Two squares touching at one corner: the open edge round them passes through the pinch twice."""
-        positions = np.array([[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1], [-1, 0, 0], [-1, 0, -1], [0, 0, -1]], float)
+        positions = np.array(
+            [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1], [-1, 0, 0], [-1, 0, -1], [0, 0, -1]], float
+        )
         faces = np.array([[0, 3, 1], [1, 3, 2], [0, 6, 4], [4, 6, 5]])
         assert len(cleanup._boundary_loops(faces)) == 1  # the pinch loses one
         split, new = cleanup.split_pinches(positions, faces)
         assert len(cleanup._boundary_loops(new)) == 2
 
 
-def _skirt(radius: float = 0.3, height: float = 0.6, spacing: float = 0.01, ragged: float = 0.04, seed: int = 3):
+def _skirt(
+    radius: float = 0.3, height: float = 0.6, spacing: float = 0.01, ragged: float = 0.04, seed: int = 3
+):
     """An open tube standing on y = 0 with strands of up to ``ragged`` m hanging or missing along its lower edge."""
     around = int(round(2 * np.pi * radius / spacing))
     rows = int(round(height / spacing))
     rng = np.random.default_rng(seed)
-    cut = np.round(rng.uniform(-ragged, ragged, around) / spacing).astype(int)  # cells removed (+) or added (-)
+    cut = np.round(rng.uniform(-ragged, ragged, around) / spacing).astype(
+        int
+    )  # cells removed (+) or added (-)
     angle = 2 * np.pi * np.arange(around) / around
     index = np.arange((rows + 1) * around).reshape(rows + 1, around)
     positions = np.stack(
@@ -396,7 +416,9 @@ class TestHem:
         foot = trimesh.creation.box(extents=(0.08, 0.05, 0.2))
         foot.apply_translation((0.22, -0.02, 0.0))  # under the hem, nearly at the skirt's own radius
         everything = np.vstack([positions, np.asarray(foot.vertices)])
-        trimmed, kept = cleanup.trim_hem(everything, np.vstack([faces, np.asarray(foot.faces) + len(positions)]))
+        trimmed, kept = cleanup.trim_hem(
+            everything, np.vstack([faces, np.asarray(foot.faces) + len(positions)])
+        )
         present = {tuple(np.round(p, 6)) for p in trimmed[np.unique(kept)]}
         assert {tuple(np.round(p, 6)) for p in np.asarray(foot.vertices)} <= present
 
@@ -406,7 +428,9 @@ class TestHem:
         foot.apply_translation((0.22, -0.02, 0.0))
         foot_vertices = np.asarray(foot.vertices)
         everything = np.vstack([positions, foot_vertices])
-        top_rim = int(np.argmax(positions[:, 1] - 10 * np.abs(positions[:, 0] - 0.3)))  # a vertex at the waist
+        top_rim = int(
+            np.argmax(positions[:, 1] - 10 * np.abs(positions[:, 0] - 0.3))
+        )  # a vertex at the waist
         bridge = np.array([[top_rim, len(positions), len(positions) + 1]])  # one sliver joins the two pieces
         joined = np.vstack([faces, np.asarray(foot.faces) + len(positions), bridge])
         trimmed, kept = cleanup.trim_hem(everything, joined)
@@ -432,8 +456,14 @@ class TestHem:
     def test_the_top_of_a_deep_narrow_notch_is_not_dragged_down_to_the_hem(self):
         positions, faces = _skirt(ragged=0.0)  # a straight hem
         around = int(round(2 * np.pi * 0.3 / 0.01))
-        columns = np.round(np.arctan2(positions[faces].mean(axis=1)[:, 2], positions[faces].mean(axis=1)[:, 0]) / (2 * np.pi) * around).astype(int)
-        notch = (columns % around == 5) & (positions[faces].mean(axis=1)[:, 1] < 0.35)  # 25 cm up from the hem, one cell wide
+        columns = np.round(
+            np.arctan2(positions[faces].mean(axis=1)[:, 2], positions[faces].mean(axis=1)[:, 0])
+            / (2 * np.pi)
+            * around
+        ).astype(int)
+        notch = (columns % around == 5) & (
+            positions[faces].mean(axis=1)[:, 1] < 0.35
+        )  # 25 cm up from the hem, one cell wide
         top = positions[faces[~notch]][:, :, 1]
         trimmed, kept = cleanup.trim_hem(positions, faces[~notch])
         edge = trimmed[np.unique(kept)]

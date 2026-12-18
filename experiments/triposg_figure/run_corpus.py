@@ -93,7 +93,9 @@ def open_edges(positions: np.ndarray, faces: np.ndarray) -> tuple[int, float]:
 
 def sheet(name: str, front: Path, snaps: list[Path], destination: Path) -> None:
     """The photograph beside the snapshots, with the name on it."""
-    pictures = [Image.open(front).convert('RGB')] + [Image.open(p).convert('RGB') for p in snaps if p.exists()]
+    pictures = [Image.open(front).convert('RGB')] + [
+        Image.open(p).convert('RGB') for p in snaps if p.exists()
+    ]
     pictures = [p.resize((int(p.width * SNAP[1] / p.height), SNAP[1])) for p in pictures]
     canvas = Image.new('RGB', (sum(p.width for p in pictures), SNAP[1]), 'white')
     x = 0
@@ -111,21 +113,31 @@ def run(name: str, url: str, faces: int, reuse: bool = False) -> dict:
     result: dict = {'name': name}
     try:
         if reuse and (work / 'raw.glb').exists():
-            result.update(json.loads((work / 'result.json').read_text()) if (work / 'result.json').exists() else {})
+            result.update(
+                json.loads((work / 'result.json').read_text()) if (work / 'result.json').exists() else {}
+            )
         else:
             front_picture(name, work / 'front.png')
             started = time.time()
-            headers = request_geometry(url, work / 'front.png', work / 'raw.glb', depth=9, steps=20, chunk=100000)
+            headers = request_geometry(
+                url, work / 'front.png', work / 'raw.glb', depth=9, steps=20, chunk=100000
+            )
             result['request_seconds'] = round(time.time() - started, 1)
             result['timing'] = headers.get('x-timing', '')
             result['raw_faces'] = int(headers.get('x-faces', 0))
         started = time.time()
         raw = trimesh.load(work / 'raw.glb', force='mesh', process=False)
-        positions, triangles, normals = triposg_figure.figure_mesh(np.asarray(raw.vertices, float), np.asarray(raw.faces), faces)
-        trimesh.Trimesh(positions, triangles, vertex_normals=normals, process=False).export(work / 'figure.glb')
+        positions, triangles, normals = triposg_figure.figure_mesh(
+            np.asarray(raw.vertices, float), np.asarray(raw.faces), faces
+        )
+        trimesh.Trimesh(positions, triangles, vertex_normals=normals, process=False).export(
+            work / 'figure.glb'
+        )
         result['cleanup_seconds'] = round(time.time() - started, 1)
         result['faces'] = len(triangles)
-        result['open_loops'], result['open_length'] = open_edges(np.asarray(positions, float), np.asarray(triangles))
+        result['open_loops'], result['open_length'] = open_edges(
+            np.asarray(positions, float), np.asarray(triangles)
+        )
         snaps = snapshots(work / 'figure.glb', work / 'snap')
         sheet(name, work / 'front.png', snaps, work / 'sheet.png')
     except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as err:
@@ -138,7 +150,11 @@ def run(name: str, url: str, faces: int, reuse: bool = False) -> dict:
 
 def contact_sheet(names: list[str]) -> None:
     """Stack the per-character sheets into ``corpus/triposg_sheet.png``."""
-    rows = [Image.open(CORPUS / n / 'work' / 'triposg' / 'sheet.png') for n in names if (CORPUS / n / 'work' / 'triposg' / 'sheet.png').exists()]
+    rows = [
+        Image.open(CORPUS / n / 'work' / 'triposg' / 'sheet.png')
+        for n in names
+        if (CORPUS / n / 'work' / 'triposg' / 'sheet.png').exists()
+    ]
     if not rows:
         return
     scale = 0.4

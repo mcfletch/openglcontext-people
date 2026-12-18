@@ -139,7 +139,9 @@ def _bone_shares(figure, panel, *names):
     return blended[:, [list(figure.rig.names).index(name) for name in names]].sum(axis=1)
 
 
-def test_a_panel_hangs_from_the_hips_and_below_that_moves_with_the_legs_changing_across_the_middle(figure, body):
+def test_a_panel_hangs_from_the_hips_and_below_that_moves_with_the_legs_changing_across_the_middle(
+    figure, body
+):
     neutral = figure.neutral()
     panel = front_panel(body, neutral, ROWS, rows=14, columns=7, name='hung', thickness=0.01, hang=(1.0, 0.8))
     fitted = panel.fit(neutral)
@@ -152,7 +154,10 @@ def test_a_panel_hangs_from_the_hips_and_below_that_moves_with_the_legs_changing
     # At the middle of the hem both legs take a share, on the outside the nearer one takes most of it.
     assert (left[middle] > 0.2).all() and (right[middle] > 0.2).all()
     side = np.sign(fitted[:, 0])
-    assert (np.where(side[outer] > 0, left[outer], right[outer]) > np.where(side[outer] > 0, right[outer], left[outer])).all()
+    assert (
+        np.where(side[outer] > 0, left[outer], right[outer])
+        > np.where(side[outer] > 0, right[outer], left[outer])
+    ).all()
     top = fitted[:, 1] > fitted[:, 1].max() - 0.01
     assert (left[top] + right[top]).max() < 0.3
 

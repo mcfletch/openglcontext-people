@@ -9,7 +9,9 @@ import trimesh
 def rigged_sphere():
     ball = trimesh.creation.icosphere(subdivisions=4, radius=1.0)
     positions = np.asarray(ball.vertices)
-    uv = np.column_stack([np.arctan2(positions[:, 2], positions[:, 0]) / (2 * np.pi) + 0.5, positions[:, 1] * 0.5 + 0.5])
+    uv = np.column_stack(
+        [np.arctan2(positions[:, 2], positions[:, 0]) / (2 * np.pi) + 0.5, positions[:, 1] * 0.5 + 0.5]
+    )
     bones = np.where(positions[:, 1:2] > 0, [[1, 0, 0, 0]], [[2, 0, 0, 0]])
     weights = np.tile([1.0, 0.0, 0.0, 0.0], (len(positions), 1))
     return {

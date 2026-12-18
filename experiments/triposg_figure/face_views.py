@@ -78,14 +78,23 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('names', nargs='*')
     parser.add_argument('--url', default=os.environ.get('FLUX_URL', 'http://172.17.0.1:8000'))
-    parser.add_argument('--views', nargs='+', choices=sorted(PROMPTS), help='only these views, from the pictures already written (default: every view from a new crop)')
+    parser.add_argument(
+        '--views',
+        nargs='+',
+        choices=sorted(PROMPTS),
+        help='only these views, from the pictures already written (default: every view from a new crop)',
+    )
     arguments = parser.parse_args()
-    names = arguments.names or sorted(p.name for p in CORPUS.iterdir() if (p / 'work' / 'triposg' / 'labels_front.png').exists())
+    names = arguments.names or sorted(
+        p.name for p in CORPUS.iterdir() if (p / 'work' / 'triposg' / 'labels_front.png').exists()
+    )
     for name in names:
         work = CORPUS / name / 'work' / 'triposg'
         if arguments.views:
             for view in arguments.views:
-                source = Image.open(work / ('face_restore.png' if view in FROM_RESTORE else 'face_crop.png')).convert('RGB')
+                source = Image.open(
+                    work / ('face_restore.png' if view in FROM_RESTORE else 'face_crop.png')
+                ).convert('RGB')
                 save(request_view(source, view, arguments.url), work / f'face_{view}.png')
             print(name, 'face views written:', *arguments.views, flush=True)
             continue
@@ -97,9 +106,14 @@ def main() -> None:
         staged.write_text(json.dumps({'box': box}))
         os.replace(staged, work / 'face_box.json')
         for view in PROMPTS:
-            source = Image.open(work / 'face_restore.png').convert('RGB') if view in FROM_RESTORE and (work / 'face_restore.png').exists() else crop
+            source = (
+                Image.open(work / 'face_restore.png').convert('RGB')
+                if view in FROM_RESTORE and (work / 'face_restore.png').exists()
+                else crop
+            )
             save(request_view(source, view, arguments.url), work / f'face_{view}.png')
         print(name, 'face views written', flush=True)
+
 
 if __name__ == '__main__':
     main()

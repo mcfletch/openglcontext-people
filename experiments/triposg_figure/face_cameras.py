@@ -353,8 +353,8 @@ def refine_alignment(
     if oval is None:
         return None, {}, None
     weight = edge_register.outside(oval, lit.shape)
-    band = 1.0 - edge_register.outside(
-        oval, lit.shape, grow=int(EDGE_BAND * size)
+    band = (
+        1.0 - edge_register.outside(oval, lit.shape, grow=int(EDGE_BAND * size))
     )  # beside the face (the ears, the hairline, the jaw), not across the hair, whose strands are all edges and match one another anywhere
     region = ndimage.binary_erosion(covered, iterations=6) & (weight > 0.3)
     region[int(chin) :] = False

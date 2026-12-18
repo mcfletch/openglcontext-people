@@ -37,7 +37,9 @@ def sheet(front: Image.Image, back: Image.Image, height: int = HEIGHT, half: int
     return out
 
 
-def request_view(front: Image.Image, view: str, url: str, seed: int = 7, timeout: float = 600.0) -> Image.Image:
+def request_view(
+    front: Image.Image, view: str, url: str, seed: int = 7, timeout: float = 600.0
+) -> Image.Image:
     """The image service's ``view`` ('back' or 'side') of ``front`` (a POST to its ``/v1/images/edits``)."""
     png = io.BytesIO()
     front.convert('RGB').save(png, 'PNG')
@@ -72,7 +74,9 @@ def main() -> None:
     kept = os.path.join(folder, 'person-front-only.png')
     front = Image.open(person)
     if front.width >= 1.4 * front.height:  # a sheet: the front is its left half
-        front = Image.open(kept) if os.path.exists(kept) else front.crop((0, 0, front.width // 2, front.height))
+        front = (
+            Image.open(kept) if os.path.exists(kept) else front.crop((0, 0, front.width // 2, front.height))
+        )
     if args.back:
         if Image.open(person).width >= 1.4 * Image.open(person).height:
             print('%s already has two views' % args.name)

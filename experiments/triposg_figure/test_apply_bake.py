@@ -56,7 +56,11 @@ class TestDetailCloud:
         body = trimesh.creation.icosphere(subdivisions=3, radius=1.0)
         body.export(tmp_path / 'raw.glb')
         head = trimesh.creation.icosphere(subdivisions=3, radius=1.0)
-        head.vertices = head.vertices * 0.5 + [0.0, 2.0, 0.0]  # a small sphere above: in the registration's frame this is the head's own
+        head.vertices = head.vertices * 0.5 + [
+            0.0,
+            2.0,
+            0.0,
+        ]  # a small sphere above: in the registration's frame this is the head's own
         head.export(tmp_path / 'head.glb')
         (tmp_path / 'figure_head.glb').write_bytes(b'')
         (tmp_path / 'graft.json').write_text(json.dumps({'plane': 0.5}))

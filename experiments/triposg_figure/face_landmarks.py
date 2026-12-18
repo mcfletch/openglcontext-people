@@ -24,7 +24,9 @@ VIEWS = ('crop', 'restore', 'left', 'right', 'back')
 
 
 def main() -> None:
-    names = sys.argv[1:] or sorted(p.name for p in CORPUS.iterdir() if (p / 'work' / 'triposg' / 'face_right.png').exists())
+    names = sys.argv[1:] or sorted(
+        p.name for p in CORPUS.iterdir() if (p / 'work' / 'triposg' / 'face_right.png').exists()
+    )
     detector = vision.FaceLandmarker.create_from_options(
         vision.FaceLandmarkerOptions(
             base_options=BaseOptions(model_asset_path='face_landmarker.task'),
@@ -42,7 +44,9 @@ def main() -> None:
             if not (work / f'face_{view}.png').exists():
                 continue
             picture = Image.open(work / f'face_{view}.png').convert('RGB')
-            result = detector.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(np.asarray(picture))))
+            result = detector.detect(
+                mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(np.asarray(picture)))
+            )
             if result.face_landmarks:
                 width, height = picture.size
                 found[view] = [[p.x * width, p.y * height, p.z * width] for p in result.face_landmarks[0]]
@@ -51,9 +55,13 @@ def main() -> None:
             mask = (np.asarray(rembg.remove(picture, session=session))[..., 3] > 127).astype(np.uint8) * 255
             Image.fromarray(mask, 'L').save(work / f'face_mask_{view}.png')
         render = work / 'head_render.png'
-        if render.exists():  # a grey render of the grafted head (``graft_head.py``): its landmarks sit on the mesh
+        if (
+            render.exists()
+        ):  # a grey render of the grafted head (``graft_head.py``): its landmarks sit on the mesh
             shown = Image.open(render).convert('RGB')
-            result = detector.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(np.asarray(shown))))
+            result = detector.detect(
+                mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(np.asarray(shown)))
+            )
             found['render'] = (
                 [[p.x * shown.width, p.y * shown.height, p.z * shown.width] for p in result.face_landmarks[0]]
                 if result.face_landmarks

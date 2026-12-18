@@ -41,14 +41,18 @@ import labels  # noqa: E402 the path above is needed first
 CORPUS = HERE.parent / 'clothes_reduce' / 'corpus'
 TABLE = HERE / 'parametric_head_landmarks.json'
 OPTIONS = 'graft_options.json'
-NECK_HEIGHT = 1.25  # metres in the base mesh's own frame: the head keeps everything above this, down to the shoulders
+NECK_HEIGHT = (
+    1.25  # metres in the base mesh's own frame: the head keeps everything above this, down to the shoulders
+)
 SIZE = 832  # the picture side the render for the landmark table uses
 PICTURE = 1024  # the side of the head pictures
 LANDMARKS = 468
 SMOOTHING = 1e-4  # the spline's ridge, in the square of metres
 ANCHORS = 400  # points far from every landmark held where the similarity put them
 ANCHOR_DISTANCE = 0.04  # metres from the nearest landmark beyond which a vertex may be an anchor
-VISIBLE_DEPTH = 0.006  # metres: how far a texel's depth may differ from the picture's depth buffer where it is seen
+VISIBLE_DEPTH = (
+    0.006  # metres: how far a texel's depth may differ from the picture's depth buffer where it is seen
+)
 MASK_MARGIN = 8  # pixels the head pictures' masks are eroded by, so that a texel never reads the backdrop
 FACING_MIN = 0.3  # the cosine of the angle to the surface below which a picture does not paint: the base skull is smaller than the head in the picture, and a texel seen obliquely reads what lies beside it
 FACING_RAMP = 0.5  # the cosine's rise over which a picture's weight grows from nothing to its full, squared
@@ -59,7 +63,15 @@ DETAIL_GAIN = 0.5
 DONOR_GAIN = 1.0
 DONOR_REACH = 0.02  # metres beyond the seen texels' centroid that the donor of a texel's detail lies
 FILL_ROUNDS = 40  # the rounds of averaging that spread the seen colours over the unseen ones
-CLOTHING_LABELS = (4, 5, 6, 7, 8, 16, 17)  # upper-clothes, skirt, pants, dress, belt, bag and scarf: the labels whose faces are a part of their own in the rigged file
+CLOTHING_LABELS = (
+    4,
+    5,
+    6,
+    7,
+    8,
+    16,
+    17,
+)  # upper-clothes, skirt, pants, dress, belt, bag and scarf: the labels whose faces are a part of their own in the rigged file
 HAIR_LABEL = 2
 HULL_REACH = 0.04  # metres: the most a vertex goes out to the pictures' silhouette
 HULL_STEP = 0.003
@@ -321,9 +333,18 @@ def push_to_silhouette(work: Path, head: HeadMesh, fitted: np.ndarray) -> np.nda
     where = dict(zip(index.tolist(), points))
     front = where[NOSE_TIP] - where[BROW]
     front[1] = 0.0
-    weight = hull_weight(fitted, head.triangles[: head.first_eye_triangle], float(where[BROW][1]), front / np.linalg.norm(front))
-    skull = np.arange(len(fitted)) < int(head.triangles[: head.first_eye_triangle].max()) + 1  # the eyeballs stay
-    pushed = hull_push(fitted, head.triangles[: head.first_eye_triangle], cameras, np.where(skull, weight, 0.0))
+    weight = hull_weight(
+        fitted,
+        head.triangles[: head.first_eye_triangle],
+        float(where[BROW][1]),
+        front / np.linalg.norm(front),
+    )
+    skull = (
+        np.arange(len(fitted)) < int(head.triangles[: head.first_eye_triangle].max()) + 1
+    )  # the eyeballs stay
+    pushed = hull_push(
+        fitted, head.triangles[: head.first_eye_triangle], cameras, np.where(skull, weight, 0.0)
+    )
     return pushed
 
 
@@ -374,7 +395,9 @@ def diffuse(
             continue
         _, nearest = cKDTree(points[group[known]]).query(points[group[wanted]], k=FILL_NEIGHBOURS)
         field = out[group].copy()
-        field[wanted] = field[known][nearest].mean(axis=1)  # the seen points nearest each unseen one seed the fill
+        field[wanted] = field[known][nearest].mean(
+            axis=1
+        )  # the seen points nearest each unseen one seed the fill
         _, around = cKDTree(points[group]).query(points[group[wanted]], k=FILL_NEIGHBOURS + 1)
         around = around[:, 1:]
         for _ in range(FILL_ROUNDS):
@@ -383,7 +406,9 @@ def diffuse(
     return out
 
 
-def picture_views(work: Path, points: np.ndarray, index: np.ndarray) -> list[tuple[str, np.ndarray, float, np.ndarray, np.ndarray, np.ndarray]]:
+def picture_views(
+    work: Path, points: np.ndarray, index: np.ndarray
+) -> list[tuple[str, np.ndarray, float, np.ndarray, np.ndarray, np.ndarray]]:
     """The usable head pictures of a figure as (name, rotation, scale, centre, placed, found): the orthographic camera that puts the head's landmark ``points`` (rows of the table ``index``) over the picture's own landmarks, and both sets of pixel positions."""
     cameras = json.loads((work / 'face_cameras.json').read_text())
     found = json.loads((work / 'face_landmarks.json').read_text())
@@ -393,7 +418,16 @@ def picture_views(work: Path, points: np.ndarray, index: np.ndarray) -> list[tup
             continue
         pixels = np.array(found[view], float)[:LANDMARKS, :2][index]
         rotation, scale, centre = face_cameras.camera_from_pixels(points, pixels, PICTURE)
-        views.append((view, rotation, scale, centre, face_cameras.project(points, rotation, scale, centre, PICTURE), pixels))
+        views.append(
+            (
+                view,
+                rotation,
+                scale,
+                centre,
+                face_cameras.project(points, rotation, scale, centre, PICTURE),
+                pixels,
+            )
+        )
     return views
 
 
@@ -534,24 +568,40 @@ class HeadPainter:
         mesh = trimesh.load(work / 'head.glb', force='mesh', process=False)
         self.positions, self.triangles = np.asarray(mesh.vertices, float), np.asarray(mesh.faces)
         self.surface = cKDTree(np.asarray(trimesh.sample.sample_surface(mesh, 200000, seed=5)[0]))
-        index, points = table_points(HeadMesh(self.positions, self.triangles, np.zeros((len(self.positions), 2)), 0))
-        self.brow = float(points[list(index).index(BROW), 1])  # the crown and the ears and neck below it are filled apart
+        index, points = table_points(
+            HeadMesh(self.positions, self.triangles, np.zeros((len(self.positions), 2)), 0)
+        )
+        self.brow = float(
+            points[list(index).index(BROW), 1]
+        )  # the crown and the ears and neck below it are filled apart
         self.views: list[tuple[np.ndarray, float, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
         viewer = glview.Viewer(PICTURE)
 
-        def add(rotation: np.ndarray, scale: float, centre: np.ndarray, picture: np.ndarray, mask: np.ndarray) -> None:
+        def add(
+            rotation: np.ndarray, scale: float, centre: np.ndarray, picture: np.ndarray, mask: np.ndarray
+        ) -> None:
             """Record a picture with its camera, the mask eroded, and the head's depth seen through the camera."""
             from scipy import ndimage
 
             viewer.upload((self.positions @ rotation.T).astype(np.float32), self.triangles.astype(np.uint32))
-            depth, _, identity = viewer.render((0.0, 0.0, 1.0), (centre[0], centre[1], 0.0), PICTURE / (2.0 * scale))[:3]
+            depth, _, identity = viewer.render(
+                (0.0, 0.0, 1.0), (centre[0], centre[1], 0.0), PICTURE / (2.0 * scale)
+            )[:3]
             inside = ndimage.binary_erosion(mask, iterations=MASK_MARGIN) & (identity >= 0)
             self.views.append((rotation, scale, centre, picture, inside, depth))
 
         views = picture_views(work, points, index)
         for view, rotation, scale, centre, placed, pixels in views:
-            picture = Image.open(work / f'face_{view}.png').convert('RGB').resize((PICTURE, PICTURE), Image.LANCZOS)
-            add(rotation, scale, centre, face_cameras.warp_picture(np.asarray(picture), placed, pixels), warped_mask(work, view, placed, pixels))
+            picture = (
+                Image.open(work / f'face_{view}.png').convert('RGB').resize((PICTURE, PICTURE), Image.LANCZOS)
+            )
+            add(
+                rotation,
+                scale,
+                centre,
+                face_cameras.warp_picture(np.asarray(picture), placed, pixels),
+                warped_mask(work, view, placed, pixels),
+            )
         restore = next((entry for entry in views if entry[0] == 'restore'), None)
         back = None if restore is None else back_view(work, self.positions, self.triangles, restore[1])
         if back is not None:
@@ -573,7 +623,12 @@ class HeadPainter:
             facing = normals @ rotation[2]
             weight = np.where(visible, np.clip((facing - FACING_MIN) / FACING_RAMP, 0.0, 1.0) ** 2, 0.0)
             colour = np.stack(
-                [ndimage.map_coordinates(picture[..., k].astype(float), [row - 0.5, column - 0.5], order=1, mode='nearest') for k in range(3)],
+                [
+                    ndimage.map_coordinates(
+                        picture[..., k].astype(float), [row - 0.5, column - 0.5], order=1, mode='nearest'
+                    )
+                    for k in range(3)
+                ],
                 axis=1,
             )
             total += colour * weight[:, None]
@@ -588,7 +643,9 @@ class HeadPainter:
         if seen.sum() >= FILL_NEIGHBOURS and unseen.any():
             # a texel the pictures see only a little takes the rest of its colour from the fill, so there is no edge where the pictures stop
             filled = diffuse(points, colour, seen, unseen, (points[:, 1] > self.brow).astype(int))
-            colour[unseen] = (share[unseen, None] * colour[unseen] + (1.0 - share[unseen, None]) * filled[unseen])
+            colour[unseen] = (
+                share[unseen, None] * colour[unseen] + (1.0 - share[unseen, None]) * filled[unseen]
+            )
             weight[unseen] = fade[unseen]
             colour[unseen] += DONOR_GAIN * donor_detail(points, colour, seen, unseen)
             if baked is not None:
@@ -603,14 +660,24 @@ Painter = Callable[..., tuple[np.ndarray, np.ndarray]]
 def has_painter(work: Path) -> bool:
     """Whether ``work`` holds a parametric head to paint from: ``graft_options.json`` says so and the head pictures' cameras exist."""
     path = work / OPTIONS
-    return path.exists() and bool(json.loads(path.read_text()).get('parametric', False)) and (work / 'face_cameras.json').exists()
+    return (
+        path.exists()
+        and bool(json.loads(path.read_text()).get('parametric', False))
+        and (work / 'face_cameras.json').exists()
+    )
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('names', nargs='*')
-    parser.add_argument('--landmark-table', action='store_true', help='rebuild parametric_head_landmarks.json')
-    parser.add_argument('--relabel', action='store_true', help='relabel the clothing faces on the grafted head as hair instead of fitting a head')
+    parser.add_argument(
+        '--landmark-table', action='store_true', help='rebuild parametric_head_landmarks.json'
+    )
+    parser.add_argument(
+        '--relabel',
+        action='store_true',
+        help='relabel the clothing faces on the grafted head as hair instead of fitting a head',
+    )
     arguments = parser.parse_args()
     if arguments.landmark_table:
         scratch = Path(os.environ.get('TMPDIR', '/tmp')) / 'parametric_head'
@@ -618,6 +685,8 @@ if __name__ == '__main__':
         make_landmark_table(os.environ['MEDIAPIPE_PYTHON'], scratch)
     for character in arguments.names:
         if arguments.relabel:
-            print(character, relabel_head(CORPUS / character / 'work' / 'triposg'), 'faces relabelled as hair')
+            print(
+                character, relabel_head(CORPUS / character / 'work' / 'triposg'), 'faces relabelled as hair'
+            )
         else:
             print(character, write_head(character))

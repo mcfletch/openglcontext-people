@@ -90,7 +90,17 @@ def test_the_engine_loads_a_rigged_mesh_and_plays_a_clip_on_it(shaper, rig, clip
 
     heads = rig.heads(shaper.shape(Macros()))
     hips, upper_arm = rig.names.index('hips'), rig.names.index('leftUpperArm')
-    positions = np.array([[0.0, 0.9, 0.0], [0.1, 0.9, 0.0], [0.0, 1.0, 0.0], [0.2, 1.3, 0.0], [0.3, 1.3, 0.0], [0.2, 1.2, 0.0]], np.float32)
+    positions = np.array(
+        [
+            [0.0, 0.9, 0.0],
+            [0.1, 0.9, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.2, 1.3, 0.0],
+            [0.3, 1.3, 0.0],
+            [0.2, 1.2, 0.0],
+        ],
+        np.float32,
+    )
     mesh = {
         'positions': positions,
         'normals': np.tile([0.0, 0.0, 1.0], (6, 1)).astype(np.float32),
@@ -99,7 +109,10 @@ def test_the_engine_loads_a_rigged_mesh_and_plays_a_clip_on_it(shaper, rig, clip
         'joints': np.array([[hips, 0, 0, 0]] * 3 + [[upper_arm, 0, 0, 0]] * 3),
         'weights': np.array([[1.0, 0.0, 0.0, 0.0]] * 6, np.float32),
     }
-    pictures = {name: Image.new('RGB', (8, 8), (200, 150, 120)) for name in ('base_color', 'metallic_roughness', 'normal')}
+    pictures = {
+        name: Image.new('RGB', (8, 8), (200, 150, 120))
+        for name in ('base_color', 'metallic_roughness', 'normal')
+    }
     model = CharacterModel.load(export_rigged_glb(rig, heads, clips, mesh, pictures, name='test'))
     assert model.humanoid is not None
     assert len(model.clips) == 43 and 'Walk_Loop' in model.clips
@@ -125,7 +138,9 @@ def test_a_clip_subset_can_be_exported_with_a_rigged_mesh(shaper, rig, clips):
         'joints': np.zeros((3, 4), int),
         'weights': np.array([[1.0, 0, 0, 0]] * 3, np.float32),
     }
-    data = export_rigged_glb(rig, heads, clips, mesh, {'base_color': Image.new('RGB', (4, 4))}, clips=['Walk_Loop'])
+    data = export_rigged_glb(
+        rig, heads, clips, mesh, {'base_color': Image.new('RGB', (4, 4))}, clips=['Walk_Loop']
+    )
     assert data[:4] == b'glTF'
     assert b'Walk_Loop' in data and b'Idle_Loop' not in data
 
@@ -150,7 +165,11 @@ def test_a_rigged_export_poses_the_same_in_a_crowd_as_alone(shaper, rig, clips):
         'joints': np.array([[hips, 0, 0, 0]] * 3),
         'weights': np.array([[1.0, 0.0, 0.0, 0.0]] * 3, np.float32),
     }
-    document = parse_gltf(export_rigged_glb(rig, heads, clips, mesh, {'base_color': Image.new('RGB', (4, 4))}, clips=['Walk_Loop']))
+    document = parse_gltf(
+        export_rigged_glb(
+            rig, heads, clips, mesh, {'base_color': Image.new('RGB', (4, 4))}, clips=['Walk_Loop']
+        )
+    )
 
     def figure():
         model = CharacterModel(load_gltf(document=document))
@@ -180,7 +199,9 @@ def test_parts_are_separate_nodes_on_the_same_skeleton_that_can_be_told_apart(sh
 
     def triangle(shift):
         return {
-            'positions': np.array([[0.0 + shift, 0.9, 0.0], [0.1 + shift, 0.9, 0.0], [0.0 + shift, 1.0, 0.0]], np.float32),
+            'positions': np.array(
+                [[0.0 + shift, 0.9, 0.0], [0.1 + shift, 0.9, 0.0], [0.0 + shift, 1.0, 0.0]], np.float32
+            ),
             'normals': np.tile([0.0, 0.0, 1.0], (3, 1)).astype(np.float32),
             'uv': np.zeros((3, 2), np.float32),
             'triangles': np.array([[0, 1, 2]]),
@@ -188,7 +209,15 @@ def test_parts_are_separate_nodes_on_the_same_skeleton_that_can_be_told_apart(sh
             'weights': np.array([[1.0, 0.0, 0.0, 0.0]] * 3, np.float32),
         }
 
-    data = export_rigged_glb(rig, heads, clips, triangle(0.0), {'base_color': Image.new('RGB', (4, 4))}, parts={'underbody': triangle(1.0)}, clips=['Walk_Loop'])
+    data = export_rigged_glb(
+        rig,
+        heads,
+        clips,
+        triangle(0.0),
+        {'base_color': Image.new('RGB', (4, 4))},
+        parts={'underbody': triangle(1.0)},
+        clips=['Walk_Loop'],
+    )
     model = CharacterModel.load(data)
     assert len(meshes_of(model)) == 2
     assert b'"role":"underbody"' in data and b'_underbody' in data

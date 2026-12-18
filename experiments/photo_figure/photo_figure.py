@@ -131,7 +131,15 @@ def build(person: str, gender: float, age: float, kind: str, size: int = 2048, l
     shape, overlap = bodyfit.fit(views, body, kind, log=log, upper=upper)
     P = body.posed(shape)
     for view, camera in views.cameras(P).items():
-        log('%s overlap %.3f' % (view, silhouette.iou(views.cleared(views.raster.mask(camera, P, body.triangles), robe), views.masks[view])))
+        log(
+            '%s overlap %.3f'
+            % (
+                view,
+                silhouette.iou(
+                    views.cleared(views.raster.mask(camera, P, body.triangles), robe), views.masks[view]
+                ),
+            )
+        )
     N = surface.vertex_normals(P, body.triangles)
     raster = silhouette.Rasteriser(height)
     baked = []

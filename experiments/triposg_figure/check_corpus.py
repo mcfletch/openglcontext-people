@@ -17,8 +17,12 @@ CORPUS = Path(__file__).resolve().parent.parent / 'clothes_reduce' / 'corpus'
 
 
 def main(names: list[str]) -> int:
-    names = names or sorted(p.name for p in CORPUS.iterdir() if (p / 'work' / 'triposg' / 'check.json').exists())
-    reports = {name: json.loads((CORPUS / name / 'work' / 'triposg' / 'check.json').read_text()) for name in names}
+    names = names or sorted(
+        p.name for p in CORPUS.iterdir() if (p / 'work' / 'triposg' / 'check.json').exists()
+    )
+    reports = {
+        name: json.loads((CORPUS / name / 'work' / 'triposg' / 'check.json').read_text()) for name in names
+    }
     standing_out = figure_check.outliers(reports)
     count = dict.fromkeys(reports, 0)
     for entries in standing_out.values():
@@ -29,10 +33,15 @@ def main(names: list[str]) -> int:
         errors = [f for f in report['flags'] if f['severity'] == 'error']
         worst = max(errors, key=lambda f: f['value']) if errors else None
         note = f'{worst["code"]} {worst["pose"]} {worst["value"]:.3g}' if worst else ''
-        print(f'{name:12s} {report["ok"]!s:5s} {report["errors"]:6d} {report["warnings"]:6d} {count[name]:17d}  {note}')
+        print(
+            f'{name:12s} {report["ok"]!s:5s} {report["errors"]:6d} {report["warnings"]:6d} {count[name]:17d}  {note}'
+        )
     print()
     for measure, entries in sorted(standing_out.items(), key=lambda item: -item[1][0][2])[:12]:
-        print(f'{measure:34s}', ', '.join(f'{name} {value:.3g} ({score:g})' for name, value, score in entries[:4]))
+        print(
+            f'{measure:34s}',
+            ', '.join(f'{name} {value:.3g} ({score:g})' for name, value, score in entries[:4]),
+        )
     return 0 if all(report['ok'] for report in reports.values()) else 1
 
 

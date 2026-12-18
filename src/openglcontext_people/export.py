@@ -70,7 +70,9 @@ def _png(picture: Image.Image) -> bytes:
 
 def _skeleton_nodes(rig: Rig, rest: np.ndarray) -> list[dict]:
     """One glTF node per bone, named for it, translated by its rest offset from its parent, with its children listed."""
-    nodes: list[dict] = [{'name': name, 'translation': [float(v) for v in rest[i]]} for i, name in enumerate(rig.names)]
+    nodes: list[dict] = [
+        {'name': name, 'translation': [float(v) for v in rest[i]]} for i, name in enumerate(rig.names)
+    ]
     for bone, up in enumerate(rig.parent):
         if up >= 0:
             nodes[int(up)].setdefault('children', []).append(bone)
@@ -84,7 +86,15 @@ def _inverse_binds(heads: np.ndarray) -> np.ndarray:
     return inverse.reshape(len(heads), 16)
 
 
-def _animations(build: _Builder, library: Clips, rig: Rig, rest: np.ndarray, hips: int, names: list[str] | None, in_place: bool) -> list[dict]:
+def _animations(
+    build: _Builder,
+    library: Clips,
+    rig: Rig,
+    rest: np.ndarray,
+    hips: int,
+    names: list[str] | None,
+    in_place: bool,
+) -> list[dict]:
     """The clips ``names`` (all of the library's by default) as glTF animations on the skeleton's nodes."""
     animations: list[dict] = []
     for name in names if names is not None else library.names():
@@ -254,14 +264,23 @@ def export_rigged_glb(
 
     material: dict = {
         'name': name,
-        'pbrMetallicRoughness': {'baseColorTexture': texture(pictures['base_color']), 'metallicFactor': 0.0, 'roughnessFactor': 0.8},
+        'pbrMetallicRoughness': {
+            'baseColorTexture': texture(pictures['base_color']),
+            'metallicFactor': 0.0,
+            'roughnessFactor': 0.8,
+        },
     }
     if 'metallic_roughness' in pictures:
         material['pbrMetallicRoughness'].update(
-            {'metallicRoughnessTexture': texture(pictures['metallic_roughness']), 'metallicFactor': 1.0, 'roughnessFactor': 1.0}
+            {
+                'metallicRoughnessTexture': texture(pictures['metallic_roughness']),
+                'metallicFactor': 1.0,
+                'roughnessFactor': 1.0,
+            }
         )
     if 'normal' in pictures:
         material['normalTexture'] = texture(pictures['normal'])
+
     def primitive(part: dict[str, np.ndarray]) -> dict:
         attributes = {
             'POSITION': build.accessor(part['positions'], FLOAT, 'VEC3', ARRAY_BUFFER, bounds=True),
@@ -270,7 +289,9 @@ def export_rigged_glb(
             'JOINTS_0': build.accessor(part['joints'], UNSIGNED_SHORT, 'VEC4', ARRAY_BUFFER),
             'WEIGHTS_0': build.accessor(part['weights'], FLOAT, 'VEC4', ARRAY_BUFFER),
         }
-        indices = build.accessor(np.asarray(part['triangles']).ravel(), UNSIGNED_INT, 'SCALAR', ELEMENT_ARRAY_BUFFER)
+        indices = build.accessor(
+            np.asarray(part['triangles']).ravel(), UNSIGNED_INT, 'SCALAR', ELEMENT_ARRAY_BUFFER
+        )
         return {'attributes': attributes, 'indices': indices, 'material': 0}
 
     meshes = [{'name': name, 'primitives': [primitive(mesh)]}]

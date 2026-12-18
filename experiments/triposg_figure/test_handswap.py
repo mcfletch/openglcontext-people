@@ -176,16 +176,28 @@ class TestRemnants:
         centre = mesh['positions'][mesh['triangles']].mean(axis=1)[:, 0]
         mesh['joints'][:, 0] = 4  # every vertex leans on the forearm: nothing is the hand's by bone
         merged, _, report = handswap.swap_hand(
-            mesh, labels, 5, np.array([0.75, 0, 0]), np.array([1.0, 0, 0]), donor(), np.zeros(3), 1.0, reach=1.0
+            mesh,
+            labels,
+            5,
+            np.array([0.75, 0, 0]),
+            np.array([1.0, 0, 0]),
+            donor(),
+            np.zeros(3),
+            1.0,
+            reach=1.0,
         )
         assert report['removed'] >= int(((centre > 0.75) & (labels == 14)).sum())
         assert report['removed'] > 0 and report['joined']
-        assert merged['positions'][:, 0].max() <= 0.75 + 0.6 + 1e-6  # nothing of the generated hand is left beyond the donor's
+        assert (
+            merged['positions'][:, 0].max() <= 0.75 + 0.6 + 1e-6
+        )  # nothing of the generated hand is left beyond the donor's
 
     def test_clothes_beyond_the_wrist_are_not_removed(self):
         mesh, labels = arm()
         labels[:] = 4  # a sleeve over the hand and the arm
-        merged, _, report = handswap.swap_hand(mesh, labels, 5, np.array([0.75, 0, 0]), np.array([1.0, 0, 0]), donor(), np.zeros(3), 1.0)
+        merged, _, report = handswap.swap_hand(
+            mesh, labels, 5, np.array([0.75, 0, 0]), np.array([1.0, 0, 0]), donor(), np.zeros(3), 1.0
+        )
         assert merged is mesh and report['removed'] == 0
 
 
@@ -197,10 +209,17 @@ class TestSeams:
         copies = len(positions) + np.arange(len(seam))
         remap = np.arange(len(positions))
         remap[seam] = copies
-        behind = positions[triangles].mean(axis=1)[:, 2] < 0  # the faces on one side of the seam read the copies
+        behind = (
+            positions[triangles].mean(axis=1)[:, 2] < 0
+        )  # the faces on one side of the seam read the copies
         triangles[behind] = remap[triangles[behind]]
-        split = {key: np.vstack([value, value[seam]]) if key != 'triangles' else triangles for key, value in mesh.items()}
-        merged, _, report = handswap.swap_hand(split, labels, 5, np.array([0.75, 0, 0]), np.array([1.0, 0, 0]), donor(), np.zeros(3), 1.0)
+        split = {
+            key: np.vstack([value, value[seam]]) if key != 'triangles' else triangles
+            for key, value in mesh.items()
+        }
+        merged, _, report = handswap.swap_hand(
+            split, labels, 5, np.array([0.75, 0, 0]), np.array([1.0, 0, 0]), donor(), np.zeros(3), 1.0
+        )
         assert report['joined'] and report['strip'] > 0
         assert len(merged['triangles']) > len(triangles) - report['removed']
 
@@ -219,5 +238,9 @@ class TestPalette:
         uv = np.vstack([[[0.1, 0.1], [0.2, 0.1], [0.15, 0.3]]] * 6)
         faces = np.arange(18).reshape(6, 3)
         labels = np.full(6, 4)
-        assert handswap.median_colour(picture, uv, faces, labels, ((4,),), np.array([1, 2, 3.0])) == pytest.approx([10, 20, 30])
-        assert handswap.median_colour(picture, uv, faces, labels, ((6,),), np.array([1, 2, 3.0])) == pytest.approx([1, 2, 3])
+        assert handswap.median_colour(
+            picture, uv, faces, labels, ((4,),), np.array([1, 2, 3.0])
+        ) == pytest.approx([10, 20, 30])
+        assert handswap.median_colour(
+            picture, uv, faces, labels, ((6,),), np.array([1, 2, 3.0])
+        ) == pytest.approx([1, 2, 3])

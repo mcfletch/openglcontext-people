@@ -50,7 +50,9 @@ class TestAffine:
         pixels[:, 1] *= 1.03  # a picture a few per cent taller than it is wide, as a generated one can be
         pixels += 416.0 + rng.normal(scale=0.5, size=pixels.shape)
         found = face_cameras.camera_from_pixels(points, pixels, size=832)
-        assert face_cameras.residual(points, pixels, *found, size=832) < 8.0  # the skew itself costs a few pixels, the shift must not
+        assert (
+            face_cameras.residual(points, pixels, *found, size=832) < 8.0
+        )  # the skew itself costs a few pixels, the shift must not
 
     def test_the_residual_is_reported_in_pixels(self):
         points, pixels, rotation = scene(np.radians(20), noise=1.0)
@@ -138,10 +140,14 @@ class TestWarp:
         read, _ = face_cameras.warp_field(placed, found, (1024, 1024))
         column, row = int(round(placed[0][0] / 1023 * 63)), int(round(placed[0][1] / 1023 * 63))
         lattice = np.array([column, row]) * 1023 / 63
-        assert read[row, column] - lattice == pytest.approx([12.0, -7.0], abs=15.0)  # the lattice point nearest it, not carried 150 px off
+        assert read[row, column] - lattice == pytest.approx(
+            [12.0, -7.0], abs=15.0
+        )  # the lattice point nearest it, not carried 150 px off
 
     def test_a_mapping_that_would_fold_is_smoothed_until_it_does_not(self):
-        placed = np.array([[300.0, 300.0], [320.0, 300.0], [700.0, 700.0], [100, 900], [900, 100], [900, 900], [100, 100]])
+        placed = np.array(
+            [[300.0, 300.0], [320.0, 300.0], [700.0, 700.0], [100, 900], [900, 100], [900, 900], [100, 100]]
+        )
         found = placed.copy()
         found[1] = [280.0, 300.0]  # a neighbour that crosses its partner
         read, smoothing = face_cameras.warp_field(placed, found, (1024, 1024))

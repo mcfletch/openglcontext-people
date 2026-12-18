@@ -585,14 +585,21 @@ class TestSurfaceMaps:
         xs, ys = np.meshgrid(grid, grid)
         uv = np.column_stack([xs.ravel(), ys.ravel()])
         index = np.arange(len(uv)).reshape(19, 19)
-        quads = np.stack([index[:-1, :-1], index[:-1, 1:], index[1:, 1:], index[1:, :-1]], axis=-1).reshape(-1, 4)
+        quads = np.stack([index[:-1, :-1], index[:-1, 1:], index[1:, 1:], index[1:, :-1]], axis=-1).reshape(
+            -1, 4
+        )
         faces = np.concatenate([quads[:, [0, 1, 2]], quads[:, [0, 2, 3]]])
         centre = uv[faces].mean(axis=1)
         face_labels = np.where(centre[:, 0] < 0.5, 11, 4).astype(np.uint8)
         green = bake.roughness_atlas(faces, uv, face_labels, 128)[..., 1].astype(int)
         row = green[64, 10:118]
-        assert abs(int(row[0]) - 255 * bake.ROUGHNESS[11]) < 10 and abs(int(row[-1]) - 255 * bake.ROUGHNESS[4]) < 10
-        assert np.abs(np.diff(row)).max() < 0.2 * 255 * (bake.ROUGHNESS[4] - bake.ROUGHNESS[11])  # no neighbouring pair spans a fifth of the difference
+        assert (
+            abs(int(row[0]) - 255 * bake.ROUGHNESS[11]) < 10
+            and abs(int(row[-1]) - 255 * bake.ROUGHNESS[4]) < 10
+        )
+        assert np.abs(np.diff(row)).max() < 0.2 * 255 * (
+            bake.ROUGHNESS[4] - bake.ROUGHNESS[11]
+        )  # no neighbouring pair spans a fifth of the difference
 
 
 class TestNormals:
@@ -717,7 +724,11 @@ class TestEvenSkin:
         points = np.column_stack([grid_x.ravel(), grid_y.ravel(), np.zeros(1600)])
         colours = np.tile([225.0, 170.0, 150.0], (1600, 1))
         beard = points[:, 1] < 0.3
-        colours[beard] = [70.0, 35.0, 25.0]  # dark brown: its hue is the skin's, its lightness a shadow could not reach
+        colours[beard] = [
+            70.0,
+            35.0,
+            25.0,
+        ]  # dark brown: its hue is the skin's, its lightness a shadow could not reach
         out = bake._even_skin(points, np.full(1600, 12), colours, 0.0, 1.0)
         assert np.abs(out[beard] - colours[beard]).max() < 1.0
 
@@ -979,7 +990,9 @@ class TestSideOnAlignedHead:
         flank = np.abs(new_positions[new_faces].mean(axis=1)[:, 0]) > 0.5
         return painted_by, flank
 
-    def test_the_side_photograph_paints_the_flank_of_a_hooded_head_that_the_head_picture_does_not_see(self, viewer):
+    def test_the_side_photograph_paints_the_flank_of_a_hooded_head_that_the_head_picture_does_not_see(
+        self, viewer
+    ):
         painted_by, flank = self.baked(viewer, 4)  # a scarf or a hood, labelled clothes
         assert flank.sum() > 10
         assert (painted_by[flank] == 2).mean() > 0.5
@@ -987,9 +1000,9 @@ class TestSideOnAlignedHead:
     def test_the_side_photograph_does_not_paint_the_skin_of_the_face(self, viewer):
         painted_by, flank = self.baked(viewer, 11)
         assert flank.sum() > 10
-        assert (painted_by[flank] == 2).sum() == 0  # its tone is not the head picture's, and a border between them shows as a patch
-
-
+        assert (
+            painted_by[flank] == 2
+        ).sum() == 0  # its tone is not the head picture's, and a border between them shows as a patch
 
 
 class TestGrazingVisibility:
@@ -1068,13 +1081,17 @@ class TestPainter:
         def painter(points, normals, baked):
             return np.full((len(points), 3), (0.0, 255.0, 0.0)), np.where(points[:, 1] > 0, 1.0, 0.0)
 
-        painted = bake.bake(new_positions, new_faces, uv, {'front': front}, cameras, viewer, 128, painter=painter)
+        painted = bake.bake(
+            new_positions, new_faces, uv, {'front': front}, cameras, viewer, 128, painter=painter
+        )
         centre = new_positions[new_faces].mean(axis=1)
         pixel = (uv[new_faces].mean(axis=1) * 127).astype(int)
         upper = centre[:, 1] > 0.2
         lower = centre[:, 1] < -0.2
         assert (painted[pixel[upper, 1], pixel[upper, 0]][:, 1] > 200).mean() > 0.9
-        assert np.array_equal(painted[pixel[lower, 1], pixel[lower, 0]], plain[pixel[lower, 1], pixel[lower, 0]])
+        assert np.array_equal(
+            painted[pixel[lower, 1], pixel[lower, 0]], plain[pixel[lower, 1], pixel[lower, 0]]
+        )
 
 
 class TestSmallFaces:
@@ -1082,7 +1099,16 @@ class TestSmallFaces:
         size = 64
         uv = np.array([[0.1, 0.1], [0.4, 0.1], [0.1, 0.4], [0.8, 0.8], [0.8004, 0.8], [0.8, 0.8004]])
         faces = np.array([[0, 1, 2], [3, 4, 5]])
-        positions = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.1, 0.1, 0.0], [0.11, 0.1, 0.0], [0.1, 0.11, 0.0]])
+        positions = np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.1, 0.1, 0.0],
+                [0.11, 0.1, 0.0],
+                [0.1, 0.11, 0.0],
+            ]
+        )
         found, bary = bake.rasterise(uv, faces, size)
         covered = found >= 0
         assert (found[covered] == 0).all()  # the second face holds no texel's centre
@@ -1090,7 +1116,9 @@ class TestSmallFaces:
         colours = np.tile([200.0, 30.0, 30.0], (int(covered.sum()), 1))
         texture = np.zeros((size, size, 3))
         texture[covered] = colours
-        painted_texture, painted = bake.paint_small_faces(texture, covered, uv, faces, positions, points, colours, found)
+        painted_texture, painted = bake.paint_small_faces(
+            texture, covered, uv, faces, positions, points, colours, found
+        )
         row, column = int(0.8 * size), int(0.8 * size)
         assert np.allclose(painted_texture[row, column], [200.0, 30.0, 30.0])
         assert painted[row, column] and not covered[row, column]

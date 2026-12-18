@@ -19,7 +19,9 @@ def setup(tmp_path, monkeypatch):
     work.mkdir(parents=True)
     trimesh.Trimesh(positions, faces, process=False).export(work / 'figure_head.glb')
     centre = positions[faces].mean(axis=1)
-    np.save(work / 'face_labels_head.npy', np.where(centre[:, 2] > 0.0, 11, 2).astype(np.uint8))  # the front is face, the back hair
+    np.save(
+        work / 'face_labels_head.npy', np.where(centre[:, 2] > 0.0, 11, 2).astype(np.uint8)
+    )  # the front is face, the back hair
     (work / 'graft.json').write_text(json.dumps({'plane': -0.5}))
     monkeypatch.setattr(smooth_head, 'CORPUS', tmp_path)
     return work, positions, faces
@@ -34,7 +36,10 @@ class TestSmoothFigure:
         hair[np.unique(faces[np.load(work / 'face_labels_head.npy') == smooth_head.HAIR])] = True
         face_only = ~hair
         assert moved > 0
-        assert np.linalg.norm(after[hair & (positions[:, 1] > -0.5)], axis=1).std() < 0.5 * np.linalg.norm(positions[hair & (positions[:, 1] > -0.5)], axis=1).std()
+        assert (
+            np.linalg.norm(after[hair & (positions[:, 1] > -0.5)], axis=1).std()
+            < 0.5 * np.linalg.norm(positions[hair & (positions[:, 1] > -0.5)], axis=1).std()
+        )
         assert np.allclose(after[face_only], positions[face_only], atol=1e-4)  # glb stores float32
 
     def test_a_figure_without_a_grafted_head_is_left_alone(self, tmp_path, monkeypatch):

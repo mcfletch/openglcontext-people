@@ -69,7 +69,9 @@ def test_a_fallback_view_counts_only_where_the_other_views_see_a_point_poorly():
     extra.photo[:] = (0, 0, 255)
     extra.fallback = True
     atlas = project.bake(P, T, N, uv, [extra, sure], size=32)
-    assert atlas[16, 16, 0] > 250 and atlas[16, 16, 2] < 5  # a view that faces the point squarely leaves nothing for the fallback
+    assert (
+        atlas[16, 16, 0] > 250 and atlas[16, 16, 2] < 5
+    )  # a view that faces the point squarely leaves nothing for the fallback
     assert project.bake(P, T, N, uv, [extra], size=32)[16, 16, 2] > 250  # alone it is the whole answer
     slanted = np.tile([0.0, np.sqrt(1 - 0.3**2), 0.3], (4, 1))  # facing the camera at 0.3
     grazing = project.bake(P, T, slanted, uv, [extra, sure], size=32)

@@ -53,7 +53,10 @@ def sphere_head(tmp_path, monkeypatch):
     """A sphere standing for the base head, with a landmark table of 120 points on its triangles."""
     sphere = trimesh.creation.icosphere(subdivisions=3, radius=0.1)
     head = parametric_head.HeadMesh(
-        np.asarray(sphere.vertices, float) + [0.0, 1.5, 0.0], np.asarray(sphere.faces), np.zeros((len(sphere.vertices), 2)), 0
+        np.asarray(sphere.vertices, float) + [0.0, 1.5, 0.0],
+        np.asarray(sphere.faces),
+        np.zeros((len(sphere.vertices), 2)),
+        0,
     )
     chosen = np.random.default_rng(3).choice(len(head.triangles), 120, replace=False)
     table = {str(i): [int(t), 1 / 3, 1 / 3, 1 / 3] for i, t in enumerate(chosen)}
@@ -67,7 +70,9 @@ class TestFitHead:
     def test_landmarks_land_over_their_targets_in_x_and_y(self, sphere_head):
         index, placed = parametric_head.table_points(sphere_head)
         wanted = np.zeros((parametric_head.LANDMARKS, 3))
-        wanted[index] = 1.1 * placed + [0.02, -0.5, 0.1] + 0.004 * np.sin(40 * placed)  # a larger head, moved, and uneven
+        wanted[index] = (
+            1.1 * placed + [0.02, -0.5, 0.1] + 0.004 * np.sin(40 * placed)
+        )  # a larger head, moved, and uneven
         valid = np.zeros(parametric_head.LANDMARKS, bool)
         valid[index] = True
         fitted = parametric_head.fit_head(sphere_head, wanted, valid)
@@ -80,7 +85,9 @@ class TestFitHead:
         index, placed = parametric_head.table_points(sphere_head)
         wanted = np.zeros((parametric_head.LANDMARKS, 3))
         wanted[index] = placed
-        wanted[index, 2] += np.random.default_rng(4).normal(scale=0.03, size=len(index))  # a landmark depth that is noise
+        wanted[index, 2] += np.random.default_rng(4).normal(
+            scale=0.03, size=len(index)
+        )  # a landmark depth that is noise
         valid = np.zeros(parametric_head.LANDMARKS, bool)
         valid[index] = True
         fitted = parametric_head.fit_head(sphere_head, wanted, valid)
@@ -145,7 +152,9 @@ class TestHeadPainter:
     def painter(self):
         """A painter over a flat head of two sheets: one facing a single red picture, one behind it that no picture sees."""
         size = parametric_head.PICTURE
-        front = np.stack(np.meshgrid(np.linspace(-0.1, 0.1, 30), np.linspace(0.6, 0.8, 30)), -1).reshape(-1, 2)
+        front = np.stack(np.meshgrid(np.linspace(-0.1, 0.1, 30), np.linspace(0.6, 0.8, 30)), -1).reshape(
+            -1, 2
+        )
         sheet = np.column_stack([front, np.zeros(len(front))])
         behind = sheet + [0.0, 0.0, -0.3]
         painter = object.__new__(parametric_head.HeadPainter)
@@ -166,7 +175,9 @@ class TestHeadPainter:
     def test_a_texel_no_picture_sees_takes_the_colour_of_those_round_it(self):
         painter, sheet, behind = self.painter()
         points = np.vstack([sheet, behind])
-        normals = np.vstack([np.tile([0.0, 0.0, 1.0], (len(sheet), 1)), np.tile([0.0, 0.0, -1.0], (len(behind), 1))])
+        normals = np.vstack(
+            [np.tile([0.0, 0.0, 1.0], (len(sheet), 1)), np.tile([0.0, 0.0, -1.0], (len(behind), 1))]
+        )
         colour, weight = painter(points, normals)
         assert np.allclose(colour[len(sheet) :], (200, 20, 20), atol=1)
         assert (weight[len(sheet) :] > 0.99).all()
@@ -216,7 +227,9 @@ class TestHullPush:
     def cameras(self, radius):
         size = parametric_head.PICTURE
         rows, columns = np.mgrid[:size, :size]
-        disc = (columns - size / 2) ** 2 + (rows - size / 2) ** 2 <= (1000.0 * radius) ** 2  # a disc in a picture at 1000 pixels a metre
+        disc = (columns - size / 2) ** 2 + (rows - size / 2) ** 2 <= (
+            1000.0 * radius
+        ) ** 2  # a disc in a picture at 1000 pixels a metre
         front = np.eye(3)
         side = np.array([[0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]])
         return [(front, 1000.0, np.zeros(2), disc), (side, 1000.0, np.zeros(2), disc)]
@@ -226,7 +239,9 @@ class TestHullPush:
         positions, triangles = np.asarray(sphere.vertices), np.asarray(sphere.faces)
         pushed = parametric_head.hull_push(positions, triangles, self.cameras(0.14), np.ones(len(positions)))
         radius = np.linalg.norm(pushed, axis=1)
-        assert abs(float(np.median(radius)) - 0.14) < 0.012  # a step, 3 mm, and the 0.04 of room does not reach the 0.05 limit
+        assert (
+            abs(float(np.median(radius)) - 0.14) < 0.012
+        )  # a step, 3 mm, and the 0.04 of room does not reach the 0.05 limit
 
     def test_the_push_is_limited_and_a_zero_weight_leaves_a_vertex_where_it_is(self):
         sphere = trimesh.creation.icosphere(subdivisions=3, radius=0.1)
@@ -240,7 +255,9 @@ class TestHullPush:
         sphere = trimesh.creation.icosphere(subdivisions=3, radius=0.1)
         positions, triangles = np.asarray(sphere.vertices), np.asarray(sphere.faces)
         pushed = parametric_head.hull_push(positions, triangles, self.cameras(0.08), np.ones(len(positions)))
-        assert abs(float(np.median(np.linalg.norm(pushed, axis=1))) - 0.1) < 1e-4  # most of the sphere is outside the 8 cm discs and stays
+        assert (
+            abs(float(np.median(np.linalg.norm(pushed, axis=1))) - 0.1) < 1e-4
+        )  # most of the sphere is outside the 8 cm discs and stays
 
 
 class TestHullWeight:
@@ -251,7 +268,9 @@ class TestHullWeight:
         facing = positions[:, 2] / 0.1
         assert (weight[positions[:, 1] < 0] == 0).all()  # below the brow
         assert (weight[(facing > 0.4) & (positions[:, 1] > 0)] == 0).all()  # a forehead
-        assert weight[(facing < -0.2) & (positions[:, 1] > 0.06)].min() == pytest.approx(1.0)  # the back of the skull
+        assert weight[(facing < -0.2) & (positions[:, 1] > 0.06)].min() == pytest.approx(
+            1.0
+        )  # the back of the skull
 
 
 class TestFineDetail:
@@ -267,12 +286,16 @@ class TestFineDetail:
     def test_the_painter_lays_the_detail_of_the_baked_colour_on_the_fill(self):
         painter, sheet, behind = TestHeadPainter().painter()
         points = np.vstack([sheet, behind])
-        normals = np.vstack([np.tile([0.0, 0.0, 1.0], (len(sheet), 1)), np.tile([0.0, 0.0, -1.0], (len(behind), 1))])
+        normals = np.vstack(
+            [np.tile([0.0, 0.0, 1.0], (len(sheet), 1)), np.tile([0.0, 0.0, -1.0], (len(behind), 1))]
+        )
         stripes = np.where((np.arange(len(points)) % 2 == 0)[:, None], 40.0, -40.0) * np.ones((1, 3))
         baked = np.full((len(points), 3), 100.0) + stripes
         smooth, _ = painter(points, normals)
         detailed, _ = painter(points, normals, baked)
-        assert np.std(detailed[len(sheet) :] - smooth[len(sheet) :]) > 10.0  # the unseen sheet shows the stripes
+        assert (
+            np.std(detailed[len(sheet) :] - smooth[len(sheet) :]) > 10.0
+        )  # the unseen sheet shows the stripes
         assert np.allclose(detailed[: len(sheet)], smooth[: len(sheet)])  # the seen sheet does not
 
 
@@ -290,7 +313,9 @@ class TestHullPushSeams:
         moved = np.where(use, copy[triangles], triangles)
         cameras = TestHullPush().cameras(0.14)
         pushed = parametric_head.hull_push(split, moved, cameras, np.ones(len(split)))
-        assert np.allclose(pushed[: len(positions)][left], pushed[len(positions) :])  # a vertex and its copy end at one place
+        assert np.allclose(
+            pushed[: len(positions)][left], pushed[len(positions) :]
+        )  # a vertex and its copy end at one place
 
 
 class TestDiffuseKinds:
@@ -299,7 +324,9 @@ class TestDiffuseKinds:
         points = rng.uniform(0.0, 0.1, size=(600, 3))
         kinds = (points[:, 1] > 0.05).astype(int)
         seen = rng.uniform(size=600) < 0.5
-        colour = np.where(kinds[:, None] == 1, 200.0, 20.0) * np.ones((1, 3))  # the upper kind is light, the lower dark
+        colour = np.where(kinds[:, None] == 1, 200.0, 20.0) * np.ones(
+            (1, 3)
+        )  # the upper kind is light, the lower dark
         colour[~seen] = 0.0
         filled = parametric_head.diffuse(points, colour, seen, ~seen, kinds)
         assert np.allclose(filled[~seen & (kinds == 1)], 200.0, atol=1.0)
