@@ -6,8 +6,8 @@ front of it, so hidden faces are the body's under the cloth and the cloth's insi
 from __future__ import annotations
 
 import numpy as np
-from opengl_people.layering import vertex_normals
-from opengl_people.tailoring import closest_triangles
+from openglcontext_people.layering import vertex_normals
+from openglcontext_people.tailoring import closest_triangles
 
 
 class Surface:
@@ -69,8 +69,8 @@ def covered_by(body: Surface, cloth: Surface, reach: float = 0.08, sunk: float =
     cloth within ``reach`` ahead of it or ``sunk`` behind it (skin that has come through the cloth).  A triangle is hidden when all of its
     corners and their neighbours are covered, so a ring of skin stays at the edge of the covered area and no slit opens beside the cloth.
     """
-    from opengl_people.layering import _cone, _triangles_inside
-    from opengl_people.rays import blocked
+    from openglcontext_people.layering import _cone, _triangles_inside
+    from openglcontext_people.rays import blocked
     used = np.unique(body.triangles); covered = np.ones(len(used), bool); slants = _cone(body.normals, cone)
     for slant in slants:
         covered &= blocked(body.positions[used], slant[used], cloth.positions, cloth.triangles, reach, sunk)

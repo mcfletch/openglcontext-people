@@ -2,18 +2,18 @@
 
 import pytest
 
-from opengl_people.bodyshape import Macros, Shaper, default_data_dir
-from opengl_people.clips import Clips
-from opengl_people.clothing import AssetPack
-from opengl_people.figure import Figure
-from opengl_people.motion import SOURCE, retarget_clips
-from opengl_people.rigging import Rig
+from openglcontext_people.bodyshape import Macros, Shaper, default_data_dir
+from openglcontext_people.clips import Clips
+from openglcontext_people.clothing import AssetPack
+from openglcontext_people.figure import Figure
+from openglcontext_people.motion import SOURCE, retarget_clips
+from openglcontext_people.rigging import Rig
 
 
 @pytest.fixture(scope='session')
 def shaper() -> Shaper:
     if not (default_data_dir() / 'targets' / 'target.json').exists():
-        pytest.skip('MakeHuman data not fetched: run opengl-people-fetch')
+        pytest.skip('MakeHuman data not fetched: run oglc-people-fetch')
     return Shaper()
 
 
@@ -28,7 +28,7 @@ def pack() -> AssetPack:
 @pytest.fixture(scope='session')
 def rig(shaper: Shaper) -> Rig:
     if not (shaper.data / 'rigs' / 'standard' / 'rig.game_engine.json').exists():
-        pytest.skip('rig data not fetched: run opengl-people-fetch')
+        pytest.skip('rig data not fetched: run oglc-people-fetch')
     return Rig.load(shaper.data)
 
 

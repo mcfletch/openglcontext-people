@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import rigfit
 
-from opengl_people.rigging import Pose, Rig
+from openglcontext_people.rigging import Pose, Rig
 
 __all__ = ['Flag', 'POSES', 'check_figure', 'check_texture', 'outliers', 'pose_rotations', 'skin_pose']
 

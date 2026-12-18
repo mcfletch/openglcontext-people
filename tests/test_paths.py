@@ -2,27 +2,27 @@
 
 import pytest
 
-from opengl_people import paths
-from opengl_people.generate import parse_values
+from openglcontext_people import paths
+from openglcontext_people.generate import parse_values
 
 
 def test_cache_directory_follows_xdg_cache_home(monkeypatch, tmp_path):
     monkeypatch.setattr(paths.sys, 'platform', 'linux')
     monkeypatch.setenv('XDG_CACHE_HOME', str(tmp_path))
-    assert paths.cache_directory() == tmp_path / 'opengl-people'
+    assert paths.cache_directory() == tmp_path / 'openglcontext-people'
 
 
 def test_cache_directory_falls_back_to_the_home_cache(monkeypatch, tmp_path):
     monkeypatch.setattr(paths.sys, 'platform', 'linux')
     monkeypatch.delenv('XDG_CACHE_HOME', raising=False)
     monkeypatch.setattr(paths.Path, 'home', classmethod(lambda cls: tmp_path))
-    assert paths.cache_directory() == tmp_path / '.cache' / 'opengl-people'
+    assert paths.cache_directory() == tmp_path / '.cache' / 'openglcontext-people'
 
 
 def test_cache_directory_uses_localappdata_on_windows(monkeypatch, tmp_path):
     monkeypatch.setattr(paths.sys, 'platform', 'win32')
     monkeypatch.setenv('LOCALAPPDATA', str(tmp_path))
-    assert paths.cache_directory() == tmp_path / 'opengl-people'
+    assert paths.cache_directory() == tmp_path / 'openglcontext-people'
 
 
 def test_write_atomic_creates_the_directory_and_replaces_whole(tmp_path):

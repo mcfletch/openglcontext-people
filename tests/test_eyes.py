@@ -3,12 +3,12 @@
 import numpy as np
 import pytest
 
-from opengl_people.bodyshape import Macros
-from opengl_people.clothing import EYE_COLOURS, Garment
-from opengl_people.editor.controls import PAGES, PersonControls
-from opengl_people.export import export_glb
-from opengl_people.lod import LEVELS, SLACK
-from opengl_people.materials import finish_of
+from openglcontext_people.bodyshape import Macros
+from openglcontext_people.clothing import EYE_COLOURS, Garment
+from openglcontext_people.editor.controls import PAGES, PersonControls
+from openglcontext_people.export import export_glb
+from openglcontext_people.lod import LEVELS, SLACK
+from openglcontext_people.materials import finish_of
 
 BARE = {'outfit': 'none', 'shoes': 'none', 'hair': 'none', 'hat': 'none'}
 

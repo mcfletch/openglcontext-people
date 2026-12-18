@@ -11,7 +11,7 @@ if __name__ == '__main__':
     garment, pose, out = sys.argv[1:4]
     out = os.path.abspath(out); pose = os.path.abspath(pose)
     build = dress.prepare(garment)
-    import opengl_people.export as export
+    import openglcontext_people.export as export
     original = export.export_glb
     def without_covered(figure, *args, **kwargs):
         print('body triangles hidden: %.1f%%' % (100 * dress.hide_covered(figure)))

@@ -3,9 +3,9 @@
 import numpy as np
 import pytest
 
-from opengl_people.bodyshape import Macros
-from opengl_people.motion import SOURCE, load_or_retarget
-from opengl_people.rigging import Pose
+from openglcontext_people.bodyshape import Macros
+from openglcontext_people.motion import SOURCE, load_or_retarget
+from openglcontext_people.rigging import Pose
 
 
 def test_the_rig_is_the_vrm_humanoid_with_parents_first(rig):

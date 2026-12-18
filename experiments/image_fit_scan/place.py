@@ -1,7 +1,7 @@
 import sys, numpy as np
 from scipy.spatial import cKDTree
 from align import *
-from opengl_people.export import export_glb
+from openglcontext_people.export import export_glb
 
 def unpose(m, x, K=6):
     P, p = m.posed(x)

@@ -3,8 +3,8 @@ requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "opengl_people"
-# Read from src/opengl_people/__init__.py: release.yml decides whether to publish
+name = "openglcontext-people"
+# Read from src/openglcontext_people/__init__.py: release.yml decides whether to publish
 # by reading `__version__`, and a second copy here could drift from it.
 dynamic = ["version"]
 description = "Human figures for games: MakeHuman bodies shaped by sliders, dressed, rigged and exported as glTF"
@@ -39,29 +39,29 @@ dependencies = [
 engine = ["OpenGLContext[gltf]"]
 test = ["pytest"]
 dev = [
-    "opengl_people[test]",
+    "openglcontext-people[test]",
     "mypy",
     "ruff",
     "tox>=4.0",
 ]
 
 [project.scripts]
-opengl-people = "opengl_people.generate:main"
-opengl-people-fetch = "opengl_people.data:main"
-oglc-people-editor = "opengl_people.editor.app:main"
+oglc-people = "openglcontext_people.generate:main"
+oglc-people-fetch = "openglcontext_people.data:main"
+oglc-people-editor = "openglcontext_people.editor.app:main"
 
 [project.urls]
-Homepage = "https://github.com/mcfletch/opengl_people"
-Repository = "https://github.com/mcfletch/opengl_people"
+Homepage = "https://github.com/mcfletch/openglcontext-people"
+Repository = "https://github.com/mcfletch/openglcontext-people"
 
 [tool.setuptools.dynamic]
-version = {attr = "opengl_people.__version__"}
+version = {attr = "openglcontext_people.__version__"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-opengl_people = ["py.typed"]
+openglcontext_people = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "src"]

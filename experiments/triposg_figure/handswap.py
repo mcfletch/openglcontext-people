@@ -1,7 +1,7 @@
 """Hands with fingers for a generated figure: the donor hand, scaled to the wrist, joined to the arm.
 
 The generated hand has fused fingers and cannot grip.  Where an arm's skin runs into a hand, the skin faces of the hand are removed and the donor
-rig's hand (``opengl_people.rigging``: the base mesh's hand and fingers with their finger-bone weights) takes their place.  The figure is in the donor's A pose,
+rig's hand (``openglcontext_people.rigging``: the base mesh's hand and fingers with their finger-bone weights) takes their place.  The figure is in the donor's A pose,
 so the donor hand needs no turning: it is scaled about its wrist and moved to the figure's.  A band of triangles joins the donor hand's open edge at the
 wrist to the arm's open edge where the hand was cut off.
 """

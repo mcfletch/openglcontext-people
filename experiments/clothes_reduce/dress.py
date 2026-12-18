@@ -187,7 +187,7 @@ if __name__ == '__main__':
     a = ap.parse_args(); out = os.path.abspath(a.out)
     figure, cloth, (macros, details), build = dressed(a.garment, a.pose)
     tinted_hair(figure, build.char.get('hair'), build.char.CFG.get('hair_colour'))
-    from opengl_people.export import export_glb
+    from openglcontext_people.export import export_glb
     skin = build.skin_of(figure, macros) if os.path.exists(os.path.join(FIT, build.char.get('front_half'))) and os.path.exists(os.path.join(FIT, build.char.get('seg_front'))) else plain_skin(build, figure, macros)
     import audit as _audit, json as _json
     sidecar = os.path.splitext(os.environ['CLOTH'])[0] + '_sleeves.json'

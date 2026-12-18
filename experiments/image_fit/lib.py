@@ -1,10 +1,10 @@
-"""Experiment harness: a dressed opengl_people figure driven by a flat parameter vector, projected into the sheet's views."""
+"""Experiment harness: a dressed openglcontext_people figure driven by a flat parameter vector, projected into the sheet's views."""
 import numpy as np
 from dataclasses import dataclass
-from opengl_people.generate import build_figure
-from opengl_people.bodyshape import Macros
-from opengl_people.figure import Figure
-from opengl_people.rigging import Pose, _rotation_matrices
+from openglcontext_people.generate import build_figure
+from openglcontext_people.bodyshape import Macros
+from openglcontext_people.figure import Figure
+from openglcontext_people.rigging import Pose, _rotation_matrices
 
 class TwoOverFigure(Figure):
     """Wears a second 'over' garment (the apron) beside the vest: the engine's slot holds one."""
@@ -49,10 +49,10 @@ class Cam:
 
 # -- experiment recipes: parametric garments built from the pack's meshes by tailoring --------------------
 from dataclasses import dataclass, replace as _replace
-from opengl_people import wardrobe
-from opengl_people.clothing import Garment
-from opengl_people.materials import cloth_texture
-from opengl_people.tailoring import cut_at, cut_below
+from openglcontext_people import wardrobe
+from openglcontext_people.clothing import Garment
+from openglcontext_people.materials import cloth_texture
+from openglcontext_people.tailoring import cut_at, cut_below
 
 @dataclass(frozen=True)
 class Shirt(wardrobe.Recipe):
@@ -83,7 +83,7 @@ class Oxford(wardrobe.Recipe):
 wardrobe.RECIPES['xshirt'] = Shirt()
 wardrobe.RECIPES['xoxford'] = Oxford()
 
-from opengl_people.tailoring import keep_triangles, METRES_PER_UNIT
+from openglcontext_people.tailoring import keep_triangles, METRES_PER_UNIT
 
 @dataclass(frozen=True)
 class Waistcoat(wardrobe.Recipe):

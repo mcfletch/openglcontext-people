@@ -37,7 +37,7 @@ def test_bald_and_covered_heads_have_no_hair_asset():
 
 
 def test_every_hair_style_the_model_may_answer_has_an_asset_or_none():
-    from opengl_people.clothing import SLOTS
+    from openglcontext_people.clothing import SLOTS
 
     offered = set(SLOTS['hair'][1]) | {'none'}
     assert set(attributes.HAIR.values()) <= offered

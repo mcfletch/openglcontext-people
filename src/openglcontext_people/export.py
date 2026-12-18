@@ -127,7 +127,7 @@ def export_glb(
     nodes = _skeleton_nodes(rig, figure.rest)
     skin_index = build.accessor(_inverse_binds(figure.heads), FLOAT, 'MAT4')
     credits = figure.credits()
-    asset: dict = {'version': '2.0', 'generator': 'opengl_people'}
+    asset: dict = {'version': '2.0', 'generator': 'openglcontext_people'}
     if credits:
         asset['copyright'] = 'Clothing: ' + '; '.join(credits)
         asset['extras'] = {'credits': credits}
@@ -279,7 +279,7 @@ def export_rigged_glb(
         meshes.append({'name': f'{name}_{part}', 'primitives': [primitive(part_mesh)]})
         nodes.append({'name': f'{name}_{part}', 'mesh': len(meshes) - 1, 'skin': 0, 'extras': {'role': part}})
     gltf = {
-        'asset': {'version': '2.0', 'generator': 'opengl_people'},
+        'asset': {'version': '2.0', 'generator': 'openglcontext_people'},
         'scene': 0,
         'scenes': [{'nodes': [0, *range(count, len(nodes))]}],
         'nodes': nodes,

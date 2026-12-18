@@ -155,7 +155,7 @@ Because the head was modelled from the restored picture, the picture is register
 
 ### A head fitted to the face landmarks
 
-`parametric_head.py NAME` builds the head from MakeHuman's base mesh (`opengl_people.bodyshape`) instead of asking the generator for one. The base head, shaped for the figure's
+`parametric_head.py NAME` builds the head from MakeHuman's base mesh (`openglcontext_people.bodyshape`) instead of asking the generator for one. The base head, shaped for the figure's
 `gender` and `age` in `work/attributes.json` (the triangles are those of the default female above 1.25 m, whatever the shape, with the two eyeballs), has ears with rims, nostrils,
 eyelids and lips on a smooth surface. `parametric_head_landmarks.json` places MediaPipe's 468 landmarks on it as a triangle number and barycentric weights each
 (`--landmark-table` rebuilds it from a render through `landmarks_of.py` in the MediaPipe environment). `photo_landmarks` lifts the photograph's landmarks into the body's
@@ -234,7 +234,7 @@ degrees is brought to that angle, so a nearest point on another layer of a thin 
 
 `pose_landmarks.py` finds MediaPipe's 33 body landmarks and the 21 landmarks of each hand on the front photograph. `rig_figure.py` lifts the body
 landmarks onto the mesh through the fitted front camera (the middle of the chord of the mesh through the pixel's line of sight, `rigfit.chord_point`) and fits the
-donor skeleton of `opengl_people.rigging` to them: the limbs take the joints; the trunk, clavicles, neck and head take the donor's coordinates in the body frame (origin
+donor skeleton of `openglcontext_people.rigging` to them: the limbs take the joints; the trunk, clavicles, neck and head take the donor's coordinates in the body frame (origin
 at the hips, axes up to the shoulders, across the shoulders, and forward); the knees, ankles and toes take the hips' depth plus the donor's offset, since a
 line through a skirt meets the legs it hides at the middle of the cloth. The A-pose skeleton keeps the figure's bone lengths along the donor's bone directions, so
 the retargeted clips play on it. Each vertex takes the four nearest bone segments as skin weights, the weights are diffused over the surface (six iterations of moving half way to the neighbours' mean, on the mesh welded by position, `rigfit.smooth_weights`) so a joint blends over a few centimetres, the vertices of a shoe move with the foot and not the toes (`rigfit.merge_bone`: a boot does not bend there), the head is rigid above the neck cut, and the vertices are unposed by

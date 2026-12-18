@@ -8,7 +8,7 @@ rotations (the identity), so those rotations play on any shape; only the hips
 translation depends on the body, and ``clips.Clips`` scales it by the ratio of
 hip heights.
 
-This module needs the engine (``pip install opengl_people[engine]``): the retargeter reads
+This module needs the engine (``pip install openglcontext-people[engine]``): the retargeter reads
 glTF through ``OpenGLContext.character``.
 """
 

@@ -4,13 +4,13 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from opengl_people.bodyshape import Macros
-from opengl_people.clothing import Garment
-from opengl_people.lod import LEVELS, SLACK, reduce_garment, scalp_under
-from opengl_people.materials import finish_of, mean_colour
-from opengl_people.skins import paint_scalp
-from opengl_people.tailoring import closest_triangles
-from opengl_people.wardrobe import neutral_body
+from openglcontext_people.bodyshape import Macros
+from openglcontext_people.clothing import Garment
+from openglcontext_people.lod import LEVELS, SLACK, reduce_garment, scalp_under
+from openglcontext_people.materials import finish_of, mean_colour
+from openglcontext_people.skins import paint_scalp
+from openglcontext_people.tailoring import closest_triangles
+from openglcontext_people.wardrobe import neutral_body
 
 BARE = {'outfit': 'none', 'shoes': 'none', 'hat': 'none'}
 

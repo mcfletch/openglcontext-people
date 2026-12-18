@@ -2,7 +2,7 @@
 
 Reads ``corpus/NAME/work/triposg/`` ``textured.glb`` (``apply_bake.py``), ``atlas.png``, ``roughness.png``, ``normal.png``, ``mask_front.png`` and
 ``pose_landmarks.json`` (``pose_landmarks.py``).  The body landmarks are lifted onto the mesh through the front camera (``rigfit``), the donor skeleton of
-``opengl_people.rigging`` is fitted to them, the mesh is unposed to the donor's A pose, and ``rigged.glb`` is the figure skinned to that skeleton with
+``openglcontext_people.rigging`` is fitted to them, the mesh is unposed to the donor's A pose, and ``rigged.glb`` is the figure skinned to that skeleton with
 the donor's retargeted clips.  ``rig.json`` records the joints.  View it with ``oglc-view rigged.glb --animation Walk_Loop``.
 """
 
@@ -27,11 +27,11 @@ import triposg_figure
 import underbody
 from PIL import Image
 
-from opengl_people.bodyshape import Macros, Shaper
-from opengl_people.export import export_rigged_glb
-from opengl_people.motion import load_or_retarget
-from opengl_people.paths import cache_directory
-from opengl_people.rigging import Rig
+from openglcontext_people.bodyshape import Macros, Shaper
+from openglcontext_people.export import export_rigged_glb
+from openglcontext_people.motion import load_or_retarget
+from openglcontext_people.paths import cache_directory
+from openglcontext_people.rigging import Rig
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'clothes_reduce'))

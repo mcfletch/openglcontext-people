@@ -3,8 +3,14 @@
 import numpy as np
 import pytest
 
-from opengl_people.bodyshape import DETAILS, MUSCLE_REACH, Macros, muscle_from_slider, rebalance_ancestry
-from opengl_people.editor.controls import PAGES
+from openglcontext_people.bodyshape import (
+    DETAILS,
+    MUSCLE_REACH,
+    Macros,
+    muscle_from_slider,
+    rebalance_ancestry,
+)
+from openglcontext_people.editor.controls import PAGES
 
 
 def body(shaper, details=None, **macros):
@@ -132,7 +138,7 @@ def test_ancestry_that_has_not_changed_is_left_alone():
 
 
 def test_the_ancestry_sliders_of_the_controls_stay_adding_up_to_one():
-    from opengl_people.editor.controls import PersonControls
+    from openglcontext_people.editor.controls import PersonControls
 
     controls = PersonControls()
     controls.settle_ancestry()
@@ -149,7 +155,7 @@ def test_the_ancestry_sliders_of_the_controls_stay_adding_up_to_one():
 
 
 def test_resetting_the_controls_does_not_read_as_a_move_of_one_ancestry():
-    from opengl_people.editor.controls import PersonControls
+    from openglcontext_people.editor.controls import PersonControls
 
     controls = PersonControls()
     controls.african = 0.9

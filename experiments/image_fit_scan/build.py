@@ -4,8 +4,8 @@ from PIL import Image
 from scipy import ndimage as ndi
 from scipy.spatial import cKDTree
 from place import *            # ScanFit, unpose, C, T, UV, IMG, ...
-from opengl_people.skins import skin_for
-from opengl_people.wardrobe import tint
+from openglcontext_people.skins import skin_for
+from openglcontext_people.wardrobe import tint
 import lib
 import char
 

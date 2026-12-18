@@ -4,9 +4,9 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from opengl_people.bodyshape import Macros
-from opengl_people.export import export_glb
-from opengl_people.wardrobe import BOOT_HEIGHTS, RECIPES, Boots, catalogue, neutral_body, tint
+from openglcontext_people.bodyshape import Macros
+from openglcontext_people.export import export_glb
+from openglcontext_people.wardrobe import BOOT_HEIGHTS, RECIPES, Boots, catalogue, neutral_body, tint
 
 BASE = 'madmanny_tight_leather_boots'
 

@@ -5,8 +5,8 @@ import zipfile
 import numpy as np
 import pytest
 
-from opengl_people.bodyshape import Macros
-from opengl_people.clothing import SLOTS, AssetPack, Garment, LicenceError, catalogue, licence_of
+from openglcontext_people.bodyshape import Macros
+from openglcontext_people.clothing import SLOTS, AssetPack, Garment, LicenceError, catalogue, licence_of
 
 
 def every_garment():

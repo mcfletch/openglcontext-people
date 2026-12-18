@@ -84,7 +84,7 @@ def head_mesh(gender: float = 0.0, age: float = 0.5) -> HeadMesh:
 
     The triangles are those of the default female above ``NECK_HEIGHT``, whatever the shape, so a triangle number means the same place on every head and ``parametric_head_landmarks.json`` applies to all.
     """
-    from opengl_people.bodyshape import Macros, Shaper
+    from openglcontext_people.bodyshape import Macros, Shaper
 
     shaper = Shaper()
     body = shaper.base.groups['body']

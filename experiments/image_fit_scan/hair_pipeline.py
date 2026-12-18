@@ -68,7 +68,7 @@ def braid_mesh(f, Cn, T, rear, sides=8, ring_step=8, thickness=0.85):
     rows = np.arange(root, tip + 1, ring_step); n = len(rows)
     y = top_m - (rows - r0) / s
     body = next(p for p in f.parts if p.name == 'body')
-    from opengl_people.tailoring import surface_z
+    from openglcontext_people.tailoring import surface_z
     idx0 = np.nonzero(ok)[0]
     cs = ndi.gaussian_filter1d(np.interp(rows, idx0, centre[idx0]), 4); hs = ndi.gaussian_filter1d(np.interp(rows, idx0, half[idx0]), 4)
     cx = -(cs - np.median(centre[ok])) / s                      # from behind, +x is on the image's left

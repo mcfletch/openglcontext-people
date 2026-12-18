@@ -7,7 +7,7 @@ from dataclasses import replace
 from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
 from fit2 import *
-from opengl_people.export import export_glb
+from openglcontext_people.export import export_glb
 
 IMAGES = {'front': '../keeper.png', 'back': '../keeper.png', 'q': 'user_ref.png', 's': 'side1.png'}
 ALLOWED = {'body': {1}, 'apron-xwaist': {3, 4}, 'apron-xwaist-straps': {3, 4, 2}, 'elvs_crude_t-shirt_male': {3, 4},

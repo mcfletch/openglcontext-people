@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from opengl_people.bodyshape import Macros
-from opengl_people.lod import LEVELS
+from openglcontext_people.bodyshape import Macros
+from openglcontext_people.lod import LEVELS
 
 LOOKS = {
     'a laced boot, a suit and short hair': {

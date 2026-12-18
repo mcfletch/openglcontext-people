@@ -3,10 +3,10 @@
 import numpy as np
 import pytest
 
-from opengl_people.bodyshape import Macros
-from opengl_people.lod import LEVELS, allocate, reduce_garment, surface_area
-from opengl_people.tailoring import closest_triangles
-from opengl_people.wardrobe import neutral_body
+from openglcontext_people.bodyshape import Macros
+from openglcontext_people.lod import LEVELS, allocate, reduce_garment, surface_area
+from openglcontext_people.tailoring import closest_triangles
+from openglcontext_people.wardrobe import neutral_body
 
 BASE = 'madmanny_tight_leather_boots'
 
@@ -60,7 +60,7 @@ def distance_to_surface(points, positions, triangles):
 def boot(pack, shaper):
     if not pack.has('clothes/%s/%s.mhclo' % (BASE, BASE)):
         pytest.skip('%s is in an archive that is not installed' % BASE)
-    from opengl_people.clothing import Garment
+    from openglcontext_people.clothing import Garment
 
     return Garment.load(pack, 'shoes', BASE)
 
@@ -94,7 +94,7 @@ def test_surface_area_of_a_garment_is_in_square_metres(boot, shaper):
 
 
 # -- focus --------------------------------------------------------------------
-from opengl_people.lod import Focus  # noqa: E402 - the focus tests follow the reduction tests
+from openglcontext_people.lod import Focus  # noqa: E402 - the focus tests follow the reduction tests
 
 
 def test_a_focus_warp_is_undone_exactly_by_its_inverse():
@@ -120,7 +120,7 @@ def test_a_focus_warp_keeps_distant_points_in_order():
 
 def head_error(figure_mesh_fitted, reduced_fitted, reduced, original, neutral, centre, radius):
     """The largest distance from the reduced mesh's vertices near ``centre`` to the original's surface."""
-    from opengl_people.tailoring import closest_triangles
+    from openglcontext_people.tailoring import closest_triangles
 
     points = reduced_fitted[np.unique(reduced.mesh.base_triangles)]
     points = points[np.linalg.norm(points - centre, axis=1) < radius]

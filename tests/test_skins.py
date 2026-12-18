@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from opengl_people.skins import SkinLibrary, swimwear_mask
-from opengl_people.wardrobe import RECIPES
+from openglcontext_people.skins import SkinLibrary, swimwear_mask
+from openglcontext_people.wardrobe import RECIPES
 
 DARK = (30, 30, 36)
 
@@ -54,7 +54,7 @@ def test_the_shorts_and_the_top_are_painted_apart(shaper, pack):
 
 
 def test_a_blend_without_underwear_has_no_paint_either(shaper, pack):
-    from opengl_people.bodyshape import Macros
+    from openglcontext_people.bodyshape import Macros
 
     skins = library(shaper, pack)
     key = skins.choose(Macros(gender=0.0, african=0.5, asian=0.0, caucasian=0.5))
@@ -63,7 +63,7 @@ def test_a_blend_without_underwear_has_no_paint_either(shaper, pack):
 
 
 def test_a_body_of_one_ancestry_wears_that_ancestrys_skin(shaper, pack):
-    from opengl_people.bodyshape import Macros
+    from openglcontext_people.bodyshape import Macros
 
     skins = library(shaper, pack)
     assert (
@@ -76,7 +76,7 @@ def test_a_body_of_one_ancestry_wears_that_ancestrys_skin(shaper, pack):
 
 
 def test_a_mixed_ancestry_wears_a_blend_of_the_skins(shaper, pack):
-    from opengl_people.bodyshape import Macros
+    from openglcontext_people.bodyshape import Macros
 
     skins = library(shaper, pack)
     key = skins.choose(Macros(gender=1.0, african=0.5, asian=0.0, caucasian=0.5))
@@ -88,7 +88,7 @@ def test_a_mixed_ancestry_wears_a_blend_of_the_skins(shaper, pack):
 
 
 def test_the_skin_changes_gradually_as_one_ancestry_is_raised_and_does_not_toggle(shaper, pack):
-    from opengl_people.bodyshape import Macros, rebalance_ancestry
+    from openglcontext_people.bodyshape import Macros, rebalance_ancestry
 
     skins = library(shaper, pack)
     previous = {'african': 0.0, 'asian': 0.0, 'caucasian': 1.0}
@@ -102,7 +102,7 @@ def test_the_skin_changes_gradually_as_one_ancestry_is_raised_and_does_not_toggl
 
 
 def test_blending_quantises_so_a_slider_does_not_make_a_picture_per_step(shaper, pack):
-    from opengl_people.bodyshape import Macros
+    from openglcontext_people.bodyshape import Macros
 
     skins = library(shaper, pack)
     first = skins.choose(Macros(gender=1.0, african=0.500, asian=0.0, caucasian=0.500))
@@ -134,7 +134,7 @@ def test_underwear_is_painted_only_where_nothing_covers_it(figure, worn, exposed
 
 
 def test_a_clothed_figure_has_a_skin_with_no_paint_and_a_bare_one_has_it(figure):
-    from opengl_people.skins import skin_for
+    from openglcontext_people.skins import skin_for
 
     figure.dress({'outfit': 'male_casualsuit03', **UNDER})
     assert painted(skin_for(figure, {'gender': 1.0})) == 0

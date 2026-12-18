@@ -1,6 +1,6 @@
 import os, sys, numpy as np, trimesh
 os.environ.setdefault('PYOPENGL_PLATFORM', 'egl'); os.environ.setdefault('EGL_PLATFORM', 'surfaceless'); os.environ.setdefault('LIBGL_ALWAYS_SOFTWARE', '1')
-sys.path.insert(0, '/workspaces/OpenGL-dev/opengl_people/experiments/clothes_reduce')
+sys.path.insert(0, '/workspaces/OpenGL-dev/openglcontext-people/experiments/clothes_reduce')
 import glview
 from PIL import Image
 SP = '/tmp/claude-1000/-workspaces-OpenGL-dev/45035786-111e-4c31-addb-4a120c614166/scratchpad'

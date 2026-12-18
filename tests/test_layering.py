@@ -5,10 +5,10 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from opengl_people.bodyshape import METRES_PER_UNIT, BaseMesh, Macros
-from opengl_people.clothing import Garment
-from opengl_people.layering import covered_skin, covered_triangles, trimmed_under
-from opengl_people.tailoring import closest_triangles
+from openglcontext_people.bodyshape import METRES_PER_UNIT, BaseMesh, Macros
+from openglcontext_people.clothing import Garment
+from openglcontext_people.layering import covered_skin, covered_triangles, trimmed_under
+from openglcontext_people.tailoring import closest_triangles
 
 #: Eight base-mesh vertices in a rough box, 1 m tall, centred on the origin.
 BASE = np.array(
@@ -105,7 +105,7 @@ def test_a_garment_under_nothing_is_returned_as_it_is():
     'boots', ['culturalibre_hero_boots_1', 'culturalibre_hero_boots_3', 'culturalibre_male_boots']
 )
 def test_jeans_do_not_fight_the_form_fitting_boots_worn_over_them(pack, shaper, boots):
-    from opengl_people.wardrobe import neutral_body
+    from openglcontext_people.wardrobe import neutral_body
 
     if not pack.has('clothes/%s/%s.mhclo' % (boots, boots)):
         pytest.skip('%s is in an archive that is not installed' % boots)
@@ -115,7 +115,7 @@ def test_jeans_do_not_fight_the_form_fitting_boots_worn_over_them(pack, shaper, 
     trimmed = trimmed_under(jeans, [boot], neutral)
     assert len(trimmed.mesh.triangles) < len(jeans.mesh.triangles)
 
-    from opengl_people.tailoring import rim_height
+    from openglcontext_people.tailoring import rim_height
 
     surface, triangles = boot.fit(neutral), boot.mesh.base_triangles
     fitted = trimmed.fit(neutral)
@@ -129,7 +129,7 @@ def test_jeans_do_not_fight_the_form_fitting_boots_worn_over_them(pack, shaper, 
 
 
 def test_a_figure_hides_the_trousers_under_its_boots(figure):
-    from opengl_people.clothing import Garment
+    from openglcontext_people.clothing import Garment
 
     figure.dress({'outfit': 'male_casualsuit03', 'shoes': 'none', 'hair': 'none', 'hat': 'none'})
     bare = {part.name: len(part.triangles) for part in figure.parts}
@@ -158,8 +158,8 @@ def test_a_garment_is_not_trimmed_by_one_worn_under_it(figure):
 
 
 def test_a_closed_upper_garment_covers_nothing_above_its_highest_point(pack, shaper):
-    from opengl_people.tailoring import rim_height
-    from opengl_people.wardrobe import neutral_body
+    from openglcontext_people.tailoring import rim_height
+    from openglcontext_people.wardrobe import neutral_body
 
     if not pack.has('clothes/culturalibre_hero_boots_3/culturalibre_hero_boots_3.mhclo'):
         pytest.skip('the boots are in an archive that is not installed')
@@ -194,7 +194,7 @@ def test_trousers_trimmed_under_boots_are_stitched_so_there_is_no_gap(figure):
 
 
 def test_a_trimmed_edge_is_stitched_to_the_open_edge_of_the_garment_over_it():
-    from opengl_people.layering import _nearest_on_segments, _open_edges
+    from openglcontext_people.layering import _nearest_on_segments, _open_edges
 
     lower = sleeve(0.19, rings=11)
     upper = replace(sleeve(0.2, slot='shoes', top=0.5, rings=6), ceiling=0.5)
@@ -247,7 +247,7 @@ def test_a_garment_trimmed_with_no_body_to_bridge_to_is_not_bridged(figure):
 
 
 def test_the_figure_bridges_trousers_under_boots_and_not_hair_under_a_hat(figure):
-    from opengl_people.layering import trimmed_under as trim
+    from openglcontext_people.layering import trimmed_under as trim
 
     figure.dress(
         {'outfit': 'male_casualsuit03', 'shoes': 'culturalibre_hero_boots_3', 'hair': 'none', 'hat': 'none'}
@@ -264,7 +264,7 @@ def test_the_figure_bridges_trousers_under_boots_and_not_hair_under_a_hat(figure
 
 def test_trousers_just_below_the_hem_of_a_coat_are_not_covered_by_it(figure):
     """A coat's hem is an edge: the trousers go on past it, and hiding them there leaves a band through to the body."""
-    from opengl_people.wardrobe import RECIPES
+    from openglcontext_people.wardrobe import RECIPES
 
     for name in ('coat_wool_walnut', 'trousers_wool_grey'):
         recipe = RECIPES[name]
@@ -333,7 +333,7 @@ def test_a_figure_shows_the_skin_of_the_neck_that_a_trimmed_robe_listed_as_hidde
 
 def test_a_top_is_worn_over_the_bottom_and_trims_it(figure):
     outfit = {'outfit': 'none', 'shoes': 'none', 'hair': 'none', 'hat': 'none', 'over': 'none'}
-    from opengl_people.wardrobe import RECIPES
+    from openglcontext_people.wardrobe import RECIPES
 
     for name in ('tunic_wool_walnut', 'workpants_wool_walnut'):
         if not figure.pack.has('clothes/%s/%s.mhclo' % (RECIPES[name].base, RECIPES[name].base)):

@@ -1,6 +1,6 @@
 """A clothes-only sheet (one or two views, any size) as orthographic views registered to a mesh's silhouette."""
 import sys, types, numpy as np
-sys.path.insert(0, '/workspaces/OpenGL-dev/opengl_people/experiments/image_fit_scan')
+sys.path.insert(0, '/workspaces/OpenGL-dev/openglcontext-people/experiments/image_fit_scan')
 from PIL import Image
 from scipy import ndimage as ndi
 import views as V

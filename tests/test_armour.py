@@ -3,9 +3,9 @@
 import numpy as np
 import pytest
 
-from opengl_people.armour import KITS, joints, plate, sleeve
-from opengl_people.materials import FABRICS, finish_of
-from opengl_people.wardrobe import RECIPES, Armour, catalogue
+from openglcontext_people.armour import KITS, joints, plate, sleeve
+from openglcontext_people.materials import FABRICS, finish_of
+from openglcontext_people.wardrobe import RECIPES, Armour, catalogue
 
 DRESS = {'outfit': 'none', 'top': 'none', 'bottom': 'none', 'shoes': 'none', 'hat': 'none', 'hair': 'none'}
 

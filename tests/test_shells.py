@@ -3,9 +3,9 @@
 import numpy as np
 import pytest
 
-from opengl_people.bodyshape import Macros
-from opengl_people.shells import front_panel, ring_path
-from opengl_people.tailoring import closest_triangles, surface_z
+from openglcontext_people.bodyshape import Macros
+from openglcontext_people.shells import front_panel, ring_path
+from openglcontext_people.tailoring import closest_triangles, surface_z
 
 ROWS = [(1.30, 0.13), (1.10, 0.15), (0.90, 0.19), (0.50, 0.22)]
 
@@ -86,7 +86,7 @@ def test_a_panel_stands_clear_of_the_garments_worn_under_it(figure, body):
     neutral = figure.neutral()
     if not figure.pack.has('clothes/toigo_long_full_skirt/toigo_long_full_skirt.mhclo'):
         pytest.skip('the skirt is not installed')
-    from opengl_people.wardrobe import RECIPES
+    from openglcontext_people.wardrobe import RECIPES
 
     skirt = RECIPES['skirt_wool_woad'].build(figure.pack, neutral)[0]
     bare = front_panel(body, neutral, ROWS, rows=14, columns=7, name='bare', thickness=0.012)
@@ -113,7 +113,7 @@ def test_a_panel_stands_clear_of_folds_that_fall_between_its_vertices(figure, bo
     neutral = figure.neutral()
     if not figure.pack.has('clothes/toigo_long_full_skirt/toigo_long_full_skirt.mhclo'):
         pytest.skip('the skirt is not installed')
-    from opengl_people.wardrobe import RECIPES
+    from openglcontext_people.wardrobe import RECIPES
 
     skirt = RECIPES['skirt_wool_woad'].build(figure.pack, neutral)[0]
     panel = front_panel(body, neutral, ROWS, rows=8, columns=5, name='coarse', thickness=0.005, under=[skirt])

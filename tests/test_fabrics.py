@@ -3,10 +3,10 @@
 import numpy as np
 import pytest
 
-from opengl_people.clothing import Garment
-from opengl_people.lod import LEVELS, SLACK
-from opengl_people.materials import DYES, FABRICS, cloth_texture, finish_of
-from opengl_people.wardrobe import RECIPES, Dyed, catalogue, neutral_body
+from openglcontext_people.clothing import Garment
+from openglcontext_people.lod import LEVELS, SLACK
+from openglcontext_people.materials import DYES, FABRICS, cloth_texture, finish_of
+from openglcontext_people.wardrobe import RECIPES, Dyed, catalogue, neutral_body
 
 
 def mean(picture):
@@ -97,8 +97,8 @@ def test_every_dyed_recipe_builds_and_fits_the_neutral_body(pack, shaper):
 
 
 # -- outfits ------------------------------------------------------------------
-from opengl_people.clothing import SLOTS  # noqa: E402 - the outfit tests follow the cloth tests
-from opengl_people.wardrobe import OUTFITS  # noqa: E402
+from openglcontext_people.clothing import SLOTS  # noqa: E402 - the outfit tests follow the cloth tests
+from openglcontext_people.wardrobe import OUTFITS  # noqa: E402
 
 
 def available(pack, slot, name):
@@ -131,7 +131,7 @@ def test_a_figure_in_each_outfit_is_dressed_and_inside_the_budget(figure, outfit
 
 
 def test_choosing_a_preset_in_the_editor_puts_its_garments_in_the_slots():
-    from opengl_people.editor.controls import PAGES, PersonControls
+    from openglcontext_people.editor.controls import PAGES, PersonControls
 
     assert PAGES['Outfit'][0] == 'preset'
     controls = PersonControls()
@@ -145,7 +145,7 @@ def test_choosing_a_preset_in_the_editor_puts_its_garments_in_the_slots():
 
 
 def test_a_slot_changed_after_a_preset_stays_changed():
-    from opengl_people.editor.controls import PersonControls
+    from openglcontext_people.editor.controls import PersonControls
 
     controls = PersonControls()
     controls.settle_preset()
@@ -158,7 +158,7 @@ def test_a_slot_changed_after_a_preset_stays_changed():
 
 
 def test_the_none_preset_leaves_what_is_worn_alone():
-    from opengl_people.editor.controls import PersonControls
+    from openglcontext_people.editor.controls import PersonControls
 
     controls = PersonControls()
     controls.settle_preset()
@@ -168,7 +168,7 @@ def test_the_none_preset_leaves_what_is_worn_alone():
 
 
 def test_the_generator_dresses_a_preset_and_explicit_slots_win(figure, pack):
-    from opengl_people.generate import looks_for
+    from openglcontext_people.generate import looks_for
 
     looks = looks_for({'preset': 'peasant_man', 'hat': 'none', 'eyes': 'blue'})
     assert looks['top'] == OUTFITS['peasant_man']['top']
@@ -250,7 +250,7 @@ def test_an_apron_worn_over_a_skirt_and_blouse_dresses_the_figure_inside_the_bud
 
 
 # -- vests --------------------------------------------------------------------
-from opengl_people.wardrobe import Vest  # noqa: E402
+from openglcontext_people.wardrobe import Vest  # noqa: E402
 
 
 @pytest.fixture

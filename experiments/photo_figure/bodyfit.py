@@ -20,8 +20,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'image_fit_scan'))
 import silhouette  # noqa: E402
 from lib import make, rotvec_quat  # noqa: E402
 
-from opengl_people.bodyshape import Macros  # noqa: E402
-from opengl_people.rigging import Pose  # noqa: E402
+from openglcontext_people.bodyshape import Macros  # noqa: E402
+from openglcontext_people.rigging import Pose  # noqa: E402
 
 #: The weight and muscle sliders (0 to 1) a build allows.
 BUILDS = {

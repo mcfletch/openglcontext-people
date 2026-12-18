@@ -15,8 +15,8 @@ The mesh already matches the photograph's silhouette (overlap 0.88 to 0.91 on da
 | Face landmarks | `flux2_server/face.py`, `experiments/image_fit_scan/facelm.py` (MediaPipe, 468 points) | Eye, brow, lip and face-oval polygons, head pose |
 | Pose landmarks | `body.py`, `experiments/image_fit/seglab.py` | Joints for hands, feet and limbs |
 | UV atlas | `xatlas` (a flux-server dependency) | Charts for a mesh |
-| Tiling cloth | `opengl_people/materials.py` (`FABRICS`: linen, wool, cotton, canvas, knit, silk, leather, fleece, steel, iron, bronze; `DYES`; `cloth_texture`) | Weave texture per fabric and dye, with roughness, sheen and metallic |
-| Hair | `opengl_people/hair.py` | Strand-card atlas, braid rope pattern |
+| Tiling cloth | `openglcontext-people/materials.py` (`FABRICS`: linen, wool, cotton, canvas, knit, silk, leather, fleece, steel, iron, bronze; `DYES`; `cloth_texture`) | Weave texture per fabric and dye, with roughness, sheen and metallic |
+| Hair | `openglcontext-people/hair.py` | Strand-card atlas, braid rope pattern |
 | Attribute reader | `clothes_reduce/attributes.py` (vision-language model on the Ollama host) | Gender, age, hair style and colour, build |
 
 New work is the segmentation by garment type, the transfer of labels to the mesh, the atlas baked from labelled charts, and the face and hair texture.
@@ -226,7 +226,7 @@ model's head.
 The engine draws N copies of one skinned character as a single instanced draw with a joint palette per instance (`passes/instancing.py`, `_skinning_inc.glsl`). The measured cost is 124 fps for 250 figures of 57 bones and about 4 000 vertices. The output therefore has to load as a `CharacterModel` and batch.
 
 - One skinned primitive and one material per level, so all instances of a character share one draw, one atlas and one skeleton. Variation between instances is the instance tint through `aInstanceMaterial` (`pbr.vert`, location 10), not more textures. A tint should reach cloth and leave skin alone, so each vertex carries a tint weight in `COLOR_0` taken from its label (cloth 1, skin and eyes 0, hair a set value). Whether the shader multiplies the instance tint by `COLOR_0` is read from `pbr.vert` in the first milestone; if it does not, the engine gets that change.
-- The skeleton is the VRM skeleton `opengl_people.rigging` already writes, up to 4 influences per vertex (`JOINTS_0`, `WEIGHTS_0`), so the existing clips retarget.
+- The skeleton is the VRM skeleton `openglcontext_people.rigging` already writes, up to 4 influences per vertex (`JOINTS_0`, `WEIGHTS_0`), so the existing clips retarget.
 - Skin weights are solved on the final mesh. The rig is fitted to the cleaned mesh first and heat-diffusion weights are computed on the decimated mesh, which has 12 000 faces (the solve time is unmeasured). Weights are not carried through decimation: carried joint indices cannot be blended, and a merged vertex would keep one end's weights.
 - Decimation protects the joints. `importance` gains a weight for vertices within 6 cm of an elbow, knee, shoulder, hip or wrist, so those regions keep the loops that bend. The weights are `opengl_decimate`'s `vertex_weight`, as for hands.
 - Levels of detail come from one recorded collapse sequence (`collapse_sequence`), cut at 12 000, 3 000 and 1 000 faces. UVs travel with the surviving corners, with `lock_seams` on so no chart borrows from its neighbour, so every level reads the same atlas. Each level is its own file beside the first (`NAME.glb`, `NAME_lod1.glb`) with the same skeleton, which is how the engine's `LOD` node and `twig-bb` already load figures.
@@ -234,7 +234,7 @@ The engine draws N copies of one skinned character as a single instanced draw wi
 
 ## A pose, skeleton and hands
 
-Decided: every figure is posed back to the standard A pose and normalised there, and the hands are rebuilt with finger topology so they can grip. The generated mesh keeps the photographed pose and fused fingers, so both need work between the cleanup and the texturing. The MakeHuman body that `opengl_people` already rigs (`rigging.Rig`: the game-engine skeleton under VRM bone names, finger bones, skin weights, `Pose.skin`) is the donor for the skeleton, the pose and the hands.
+Decided: every figure is posed back to the standard A pose and normalised there, and the hands are rebuilt with finger topology so they can grip. The generated mesh keeps the photographed pose and fused fingers, so both need work between the cleanup and the texturing. The MakeHuman body that `openglcontext_people` already rigs (`rigging.Rig`: the game-engine skeleton under VRM bone names, finger bones, skin weights, `Pose.skin`) is the donor for the skeleton, the pose and the hands.
 
 ### Fit the skeleton in the photographed pose
 
@@ -270,9 +270,9 @@ The engine rule applies, so reusable parts live in the libraries and the experim
 | Part | Home |
 |---|---|
 | Segmentation endpoint, face view generation | `flux-server/flux2_server/segments.py`, `faces.py` |
-| Label transfer, graph cut, atlas split, material assignment | `opengl_people/experiments/triposg_figure/` first, then `opengl_people/src/opengl_people/` |
-| Fabric table, dye matching | `opengl_people/materials.py` |
-| Atlas baking, packed parameter maps | `opengl_people/export.py` |
+| Label transfer, graph cut, atlas split, material assignment | `openglcontext-people/experiments/triposg_figure/` first, then `openglcontext-people/src/openglcontext_people/` |
+| Fabric table, dye matching | `openglcontext-people/materials.py` |
+| Atlas baking, packed parameter maps | `openglcontext-people/export.py` |
 
 Each stage gets a test on a synthetic case first (a labelled sphere with two cameras for the transfer, a two-colour sheet for the dye match, a known cylinder for the face map).
 

@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from opengl_people.export import export_glb
+from openglcontext_people.export import export_glb
 
 
 def load(figure):
@@ -85,8 +85,8 @@ def test_the_engine_loads_a_rigged_mesh_and_plays_a_clip_on_it(shaper, rig, clip
     from OpenGLContext.character.model import CharacterModel
     from PIL import Image
 
-    from opengl_people.bodyshape import Macros
-    from opengl_people.export import export_rigged_glb
+    from openglcontext_people.bodyshape import Macros
+    from openglcontext_people.export import export_rigged_glb
 
     heads = rig.heads(shaper.shape(Macros()))
     hips, upper_arm = rig.names.index('hips'), rig.names.index('leftUpperArm')
@@ -113,8 +113,8 @@ def test_the_engine_loads_a_rigged_mesh_and_plays_a_clip_on_it(shaper, rig, clip
 def test_a_clip_subset_can_be_exported_with_a_rigged_mesh(shaper, rig, clips):
     from PIL import Image
 
-    from opengl_people.bodyshape import Macros
-    from opengl_people.export import export_rigged_glb
+    from openglcontext_people.bodyshape import Macros
+    from openglcontext_people.export import export_rigged_glb
 
     heads = rig.heads(shaper.shape(Macros()))
     mesh = {
@@ -137,8 +137,8 @@ def test_a_rigged_export_poses_the_same_in_a_crowd_as_alone(shaper, rig, clips):
     from OpenGLContext.loaders.gltf import load_gltf, parse_gltf
     from PIL import Image
 
-    from opengl_people.bodyshape import Macros
-    from opengl_people.export import export_rigged_glb
+    from openglcontext_people.bodyshape import Macros
+    from openglcontext_people.export import export_rigged_glb
 
     heads = rig.heads(shaper.shape(Macros()))
     hips = rig.names.index('hips')
@@ -172,8 +172,8 @@ def test_parts_are_separate_nodes_on_the_same_skeleton_that_can_be_told_apart(sh
     from OpenGLContext.character.model import CharacterModel
     from PIL import Image
 
-    from opengl_people.bodyshape import Macros
-    from opengl_people.export import export_rigged_glb
+    from openglcontext_people.bodyshape import Macros
+    from openglcontext_people.export import export_rigged_glb
 
     heads = rig.heads(shaper.shape(Macros()))
     hips = rig.names.index('hips')

@@ -5,12 +5,12 @@ import numpy as np
 import pytest
 import rigfit
 
-bodyshape = pytest.importorskip('opengl_people.bodyshape')
+bodyshape = pytest.importorskip('openglcontext_people.bodyshape')
 
 
 @pytest.fixture(scope='module')
 def skeleton():
-    from opengl_people.rigging import Rig
+    from openglcontext_people.rigging import Rig
 
     try:
         shaper = bodyshape.Shaper(None)

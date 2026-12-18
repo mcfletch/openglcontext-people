@@ -5,9 +5,9 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from opengl_people.bodyshape import METRES_PER_UNIT, BaseMesh
-from opengl_people.clothing import Garment
-from opengl_people.tailoring import (
+from openglcontext_people.bodyshape import METRES_PER_UNIT, BaseMesh
+from openglcontext_people.clothing import Garment
+from openglcontext_people.tailoring import (
     attachment,
     bind_points,
     closest_triangles,
@@ -205,7 +205,7 @@ def test_a_cut_garment_has_a_ceiling_at_the_lowest_point_of_its_rim():
 
 
 def test_a_body_triangle_reaching_above_the_ceiling_is_not_hidden():
-    from opengl_people.bodyshape import GroupMesh
+    from openglcontext_people.bodyshape import GroupMesh
 
     body = GroupMesh(
         'body',
@@ -244,8 +244,8 @@ def test_closest_triangles_picks_the_nearest_triangle_and_its_weights():
 
 
 def test_the_shortlist_finds_the_same_surface_as_looking_at_every_triangle(pack, shaper):
-    from opengl_people.clothing import Garment
-    from opengl_people.wardrobe import neutral_body
+    from openglcontext_people.clothing import Garment
+    from openglcontext_people.wardrobe import neutral_body
 
     if not pack.has('clothes/male_casualsuit03/male_casualsuit03.mhclo'):
         pytest.skip('the system assets are not installed')
@@ -265,7 +265,7 @@ def test_the_shortlist_finds_the_same_surface_as_looking_at_every_triangle(pack,
 
 
 def test_a_point_held_at_two_places_is_reproduced_and_takes_the_shares_of_their_bindings():
-    from opengl_people.tailoring import bind_blended
+    from openglcontext_people.tailoring import bind_blended
 
     garment = sleeve()
     points = np.array([[0.1, 0.3, 0.1], [-0.15, 0.8, 0.0]])

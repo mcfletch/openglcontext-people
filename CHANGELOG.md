@@ -31,13 +31,13 @@
 - Fisherman's sweaters in neutral wool (`sweater_wool_*`); the flat cap and the `bodice_*` and `camisole` tops are not offered.
 - Presets `barmaid`, `pirate`, `thief`, `smith`, `baker` and `shepherdess`; `shepherd` wears a fleece vest.
 - `tailoring.cut_below` cuts a garment off at a height with a level hem.
-- Plate armour (`opengl_people.armour`): bracers, pauldrons, greaves, gorget and cuirass, alone or as `fragments` and `plate` kits, in steel, iron
+- Plate armour (`openglcontext_people.armour`): bracers, pauldrons, greaves, gorget and cuirass, alone or as `fragments` and `plate` kits, in steel, iron
   and bronze (`over=armour_<kit>_<metal>`); presets `man_at_arms` and `sentry`. Metals are drawn metallic in the editor and the exported glTF.
-- Generated hair (`opengl_people.hair`): `flowing`, `flowing_long`, `pigtails`, `pigtails_low`, `coiled_braids`, `crown_braid` and
+- Generated hair (`openglcontext_people.hair`): `flowing`, `flowing_long`, `pigtails`, `pigtails_low`, `coiled_braids`, `crown_braid` and
   `plait`, each in black, brown, blonde, red and grey, as `hair=<style>_<colour>`. A scalp cap, alpha-cut ribbon cards and braided
   ropes on one strand picture, measured from the head they are made for and bound to the scalp where each lock grows.
 - Cloth past the hem of a garment worn over it is not hidden under it.
 - The body takes the triangles the other parts leave of a level's budget.
-- `opengl-people`, `opengl-people-fetch` and `oglc-people-editor`.
+- `oglc-people`, `oglc-people-fetch` and `oglc-people-editor`.
 - Panels of cloth (aprons) are drawn from both sides: `Garment.double_sided`, written to the glTF material and honoured by the editor.
 - A garment can carry a tangent-space normal picture: `Garment.normal`, written to the glTF material as `normalTexture`.

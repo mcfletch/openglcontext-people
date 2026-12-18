@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from opengl_people.rays import blocked, hits
+from openglcontext_people.rays import blocked, hits
 
 #: One triangle in the plane z = 1, wound so that its front face looks along +z.
 POSITIONS = np.array([[-1.0, -1.0, 1.0], [1.0, -1.0, 1.0], [0.0, 1.0, 1.0]])

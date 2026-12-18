@@ -1,6 +1,6 @@
 """Generate a figure as a .glb without a window.
 
-    opengl-people person.glb --set gender=1,age=0.6,outfit=male_casualsuit01,hair=short04
+    oglc-people person.glb --set gender=1,age=0.6,outfit=male_casualsuit01,hair=short04
 
 ``--set`` takes the slider names of ``editor/controls.py``. The file loads as an
 ``OpenGLContext.character.model.CharacterModel`` with the Quaternius clips.

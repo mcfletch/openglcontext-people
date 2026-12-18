@@ -1,7 +1,7 @@
 name: release
 
 # Every push to main runs the test matrix; if it is green and the version in
-# src/opengl_people/__init__.py is not already on PyPI, the sdist and wheel are
+# src/openglcontext_people/__init__.py is not already on PyPI, the sdist and wheel are
 # built and published there by trusted publishing.
 on:
   push:
@@ -29,24 +29,24 @@ jobs:
         run: |
           VERSION=$(python - <<'EOF'
           import pathlib, re, sys
-          text = pathlib.Path('src/opengl_people/__init__.py').read_text(encoding='utf-8')
+          text = pathlib.Path('src/openglcontext_people/__init__.py').read_text(encoding='utf-8')
           match = re.search(r"__version__\s*=\s*['\"]([^'\"]+)['\"]", text)
           if not match:
-              sys.exit('no __version__ in src/opengl_people/__init__.py')
+              sys.exit('no __version__ in src/openglcontext_people/__init__.py')
           print(match.group(1))
           EOF
           )
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           CODE=$(curl -s -o /dev/null -w '%{http_code}' \
-                 "https://pypi.org/pypi/opengl_people/$VERSION/json" || echo 000)
+                 "https://pypi.org/pypi/openglcontext-people/$VERSION/json" || echo 000)
           if [ "$CODE" = "200" ]; then
-              echo "opengl_people $VERSION is already on PyPI; nothing to publish."
+              echo "openglcontext-people $VERSION is already on PyPI; nothing to publish."
               echo "publish=false" >> "$GITHUB_OUTPUT"
           elif [ "$CODE" = "404" ]; then
-              echo "opengl_people $VERSION is not on PyPI; it will be published."
+              echo "openglcontext-people $VERSION is not on PyPI; it will be published."
               echo "publish=true" >> "$GITHUB_OUTPUT"
           else
-              echo "PyPI answered HTTP $CODE for opengl_people $VERSION; refusing to guess."
+              echo "PyPI answered HTTP $CODE for openglcontext-people $VERSION; refusing to guess."
               exit 1
           fi
 

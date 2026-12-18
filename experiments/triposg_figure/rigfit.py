@@ -2,7 +2,7 @@
 
 The figure stands as it was photographed.  MediaPipe's body landmarks on the front photograph, lifted onto the mesh through the front camera,
 give the joints of the limbs; the trunk, neck, head and shoulders are placed from the donor skeleton's proportions.  The donor is the rig in
-``opengl_people.rigging`` (VRM bone names, identity rest rotations), whose retargeted clips play on any skeleton with its bone directions.
+``openglcontext_people.rigging`` (VRM bone names, identity rest rotations), whose retargeted clips play on any skeleton with its bone directions.
 The A-pose skeleton keeps the figure's bone lengths and takes the donor's directions, each vertex takes skin weights from its distance to the
 bones, and the vertices are unposed by inverting the linear blend of the bone turns, so skinning the unposed mesh with the A-pose skeleton
 gives the photographed figure back.

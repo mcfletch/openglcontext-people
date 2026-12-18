@@ -1,7 +1,7 @@
 """A body kept under the clothes of a generated figure, so a gap in a garment shows a body and not the inside of the shell.
 
 The generator models clothes as shells and does not model what they cover: a vest's armhole opens on nothing, and so does any tear in a skirt.  The donor rig's body
-(``opengl_people.rigging``: the torso, neck, arms and legs of the base mesh with their bone weights) is fitted to the figure's A-pose skeleton, each bone scaled to the
+(``openglcontext_people.rigging``: the torso, neck, arms and legs of the base mesh with their bone weights) is fitted to the figure's A-pose skeleton, each bone scaled to the
 figure's length, and every vertex is then pulled in behind the figure's own surface along the line out from the bone, so the body is hidden wherever the figure has a
 surface and shows where it has none.
 """

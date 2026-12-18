@@ -10,7 +10,7 @@ from pathlib import Path
 __all__ = ['cache_directory', 'write_atomic']
 
 #: The directory under the user's cache directory that holds this package's downloads and caches.
-NAME = 'opengl-people'
+NAME = 'openglcontext-people'
 
 
 def cache_directory() -> Path:

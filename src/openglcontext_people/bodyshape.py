@@ -100,7 +100,7 @@ NEGLIGIBLE = 1e-3
 
 
 def default_data_dir() -> Path:
-    """Where ``opengl-people-fetch`` puts the MPFB data directory, under the user's cache directory."""
+    """Where ``oglc-people-fetch`` puts the MPFB data directory, under the user's cache directory."""
     return cache_directory() / 'mpfb2' / 'src' / 'mpfb' / 'data'
 
 
@@ -327,7 +327,7 @@ class Shaper:
         targets = self.data / 'targets'
         if not (targets / 'target.json').exists():
             raise FileNotFoundError(
-                'MakeHuman data not found at %s; run opengl-people-fetch or pass --data' % self.data
+                'MakeHuman data not found at %s; run oglc-people-fetch or pass --data' % self.data
             )
         with open(targets / 'macrodetails' / 'macro.json', encoding='utf-8') as source:
             self.macro = json.load(source)['macrotargets']

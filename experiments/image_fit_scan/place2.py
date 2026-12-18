@@ -1,8 +1,8 @@
 import sys, numpy as np
 from PIL import Image
 from place import *
-from opengl_people.skins import skin_for
-from opengl_people.wardrobe import tint
+from openglcontext_people.skins import skin_for
+from openglcontext_people.wardrobe import tint
 x = np.load(sys.argv[1]); m = ScanFit(); m.shape(x)
 values = dict(SPEC, weight=float(x[NV]), height=float(x[-1]), **{k: float(v) for k, v in zip(DETAILS, x[NV + 1:-1])})
 Cn = unpose(m, x)

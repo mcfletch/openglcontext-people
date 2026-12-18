@@ -1,4 +1,4 @@
-# opengl_people
+# openglcontext-people
 
 Human figures for games. A body is MakeHuman's base mesh shaped by sliders (age, gender, muscle,
 weight, height, ancestry and 32 detail targets), dressed with MakeHuman garments fitted to that
@@ -12,11 +12,11 @@ The design, with the population sampler, the clothing rules and the milestones, 
 ## Install and run
 
 ```bash
-pip install opengl_people[engine]
-opengl-people-fetch                  # once: about 75 MB of CC0 MakeHuman data into the cache directory
+pip install openglcontext-people[engine]
+oglc-people-fetch                    # once: about 75 MB of CC0 MakeHuman data into the cache directory
 oglc-people-editor                   # sliders on the left, the dressed, animated figure on the right
 oglc-people-editor --set gender=1,age=0.8,outfit=male_elegantsuit01,clip=Walk_Loop
-opengl-people person.glb --set gender=0,outfit=female_casualsuit02
+oglc-people person.glb --set gender=0,outfit=female_casualsuit02
 oglc-view person.glb --animation Walk_Loop
 ```
 
@@ -26,7 +26,7 @@ OpenGLContext, which retargets the animation clips and runs the editor.
 Two archives are read besides the fetched data:
 
 - `makehuman_system_assets_cc0.zip`: skins, hair, clothes, shoes and hats. It is read from the user
-  cache directory (`~/.cache/opengl-people/` on Linux), else from the workspace's
+  cache directory (`~/.cache/openglcontext-people/` on Linux), else from the workspace's
   `blender-asset-packs/`. `--pack` names another.
 - Further CC0 asset packs named in `clothing.EXTRA_PACKS` (`shoes01_cc0.zip`), found in the same two places.
   A garment's licence is the one in its own `.mhclo` header; `Garment.load` raises `LicenceError` for a
@@ -66,8 +66,8 @@ every slider to its default; Export .glb writes `person.glb` in the working dire
 | `materials` | How a garment is shaded: matte hair with a soft sheen, glossy eyes, cloth by its file's shininess |
 | `skins` | Skin pictures by age band, dominant ancestry and gender; shorts and a chest band painted into the skin of an unclothed figure |
 | `export` | A figure as a skinned `.glb` with its textures and clips |
-| `generate` | `opengl-people`: the same figure as a file, with no window |
-| `data` | `opengl-people-fetch`: sparse checkout of MPFB's data directories (targets, base mesh, rigs) |
+| `generate` | `oglc-people`: the same figure as a file, with no window |
+| `data` | `oglc-people-fetch`: sparse checkout of MPFB's data directories (targets, base mesh, rigs) |
 | `editor` | `oglc-people-editor`: a non-modal side panel built from a node's fields, and a `PBRMesh` per part rewritten with `set_vertices` |
 
 ## Measured

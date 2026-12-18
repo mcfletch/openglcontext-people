@@ -202,7 +202,7 @@ if __name__ == '__main__':
     from build import build as build_figure
     from PIL import Image as _I
     from dataclasses import replace
-    from opengl_people.export import export_glb
+    from openglcontext_people.export import export_glb
     pass
     import json
     if char.get('sculpt'): lib.load_face_sculpt()

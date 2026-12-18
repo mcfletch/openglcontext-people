@@ -74,7 +74,7 @@ def skirt(body, shape, cameras, small_masks, raster, baked, P, rows, log=print):
     """The figure wearing a lofted skirt or robe over the rows ``rows`` (first, hem) of the front mask, for the fitted ``body`` and its views."""
     import lib
 
-    from opengl_people import wardrobe
+    from openglcontext_people import wardrobe
 
     front = cameras['front']
     names, heads = list(body.figure.rig.names), body.figure.heads
@@ -178,7 +178,7 @@ if __name__ == '__main__':
         a.size,
         log=lambda *x: print(a.name, *x, flush=True),
     )
-    from opengl_people.export import export_glb
+    from openglcontext_people.export import export_glb
 
     out = os.path.join(root, 'work', 'photo_figure.glb')
     with open(out + '.new', 'wb') as f:

@@ -5,7 +5,7 @@ mesh metadata, with the licence files. The data is CC0 1.0 (``LICENSE.md``
 section C in the checkout); MPFB's Python is GPL-3.0 and is not read or run
 by anything here.
 
-    opengl-people-fetch [DIRECTORY]
+    oglc-people-fetch [DIRECTORY]
 
 DIRECTORY defaults to the user's cache directory. The checkout is about 75 MB.
 """

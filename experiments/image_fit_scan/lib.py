@@ -1,10 +1,10 @@
-"""Experiment harness: a dressed opengl_people figure driven by a flat parameter vector, projected into the sheet's views."""
+"""Experiment harness: a dressed openglcontext_people figure driven by a flat parameter vector, projected into the sheet's views."""
 import numpy as np
 from dataclasses import dataclass
-from opengl_people.generate import build_figure
-from opengl_people.bodyshape import Macros
-from opengl_people.figure import Figure
-from opengl_people.rigging import Pose, _rotation_matrices
+from openglcontext_people.generate import build_figure
+from openglcontext_people.bodyshape import Macros
+from openglcontext_people.figure import Figure
+from openglcontext_people.rigging import Pose, _rotation_matrices
 
 class TwoOverFigure(Figure):
     """Wears a second 'over' garment (the apron) beside the vest: the engine's slot holds one."""
@@ -49,10 +49,10 @@ class Cam:
 
 # -- experiment recipes: parametric garments built from the pack's meshes by tailoring --------------------
 from dataclasses import dataclass, replace as _replace
-from opengl_people import wardrobe
-from opengl_people.clothing import Garment
-from opengl_people.materials import cloth_texture
-from opengl_people.tailoring import cut_at, cut_below
+from openglcontext_people import wardrobe
+from openglcontext_people.clothing import Garment
+from openglcontext_people.materials import cloth_texture
+from openglcontext_people.tailoring import cut_at, cut_below
 
 @dataclass(frozen=True)
 class Shirt(wardrobe.Recipe):
@@ -83,7 +83,7 @@ class Oxford(wardrobe.Recipe):
 wardrobe.RECIPES['xshirt'] = Shirt()
 wardrobe.RECIPES['xoxford'] = Oxford()
 
-from opengl_people.tailoring import keep_triangles, METRES_PER_UNIT
+from openglcontext_people.tailoring import keep_triangles, METRES_PER_UNIT
 
 @dataclass(frozen=True)
 class Waistcoat(wardrobe.Recipe):
@@ -130,8 +130,8 @@ wardrobe.RECIPES['xapron'] = wardrobe.Apron('xwaist', 'canvas', 'walnut')
 # -- clothes from an image-to-3D mesh, bound to the body -------------------------------------------------
 import json as _json, struct as _struct, io as _io
 from PIL import Image as _Image
-from opengl_people.tailoring import attachment as _attachment
-from opengl_people.clothing import GroupMesh as _GroupMesh
+from openglcontext_people.tailoring import attachment as _attachment
+from openglcontext_people.clothing import GroupMesh as _GroupMesh
 
 def load_glb_mesh(path):
     d = open(path, 'rb').read(); n = _struct.unpack('<I', d[12:16])[0]
@@ -362,8 +362,8 @@ def cover_skin(skin, part, weight, colour):
     return _Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), 'RGB')
 
 # -- hair laid over the scanned clothes -----------------------------------------------------------------
-from opengl_people.hair import build_style as _build_style
-from opengl_people.tailoring import bind_points as _bind_points
+from openglcontext_people.hair import build_style as _build_style
+from openglcontext_people.tailoring import bind_points as _bind_points
 
 def oriented_vertex_normals(P, T, body_pos):
     """Area-weighted vertex normals of the shell, each turned to face away from the body."""
@@ -469,7 +469,7 @@ def fill_small_holes(P, T, max_perimeter=0.3):
 
 def register_level(name, total, like='high'):
     """A level of detail of ``total`` triangles for the whole figure, with the deviation limits of ``like``."""
-    import opengl_people.lod as lod, opengl_people.figure as fig
+    import openglcontext_people.lod as lod, openglcontext_people.figure as fig
     lod.LEVELS[name] = total; fig.HAIR_ERROR[name] = fig.HAIR_ERROR[like]; fig.GARMENT_ERROR[name] = fig.GARMENT_ERROR[like]
 
 def clean_boundary(P, T, min_angle=14.0, rounds=3, fragment=0.02, smooth=4):
@@ -532,7 +532,7 @@ def orient_triangles(P, T, body_pos):
     return T, int(flip.sum())
 
 # -- a fixed displacement added to the shaped base mesh (the face sculpt) ---------------------------------------------
-from opengl_people.bodyshape import Shaper as _Shaper
+from openglcontext_people.bodyshape import Shaper as _Shaper
 FACE_DISP = {'idx': None, 'vec': None}
 _shape_without_sculpt = _Shaper.shape
 

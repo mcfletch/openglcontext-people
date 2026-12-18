@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from opengl_people.bodyshape import DETAILS, Detail, Macros, Shaper, normals_of
-from opengl_people.editor.controls import PAGES, PersonControls
+from openglcontext_people.bodyshape import DETAILS, Detail, Macros, Shaper, normals_of
+from openglcontext_people.editor.controls import PAGES, PersonControls
 
 
 def body_height(shaper: Shaper, macros: Macros, details=None) -> float:
@@ -141,7 +141,7 @@ def test_the_detail_control_names_a_level_or_full():
 
 
 def test_the_muscle_slider_also_drives_the_limb_and_back_muscle_targets(shaper, monkeypatch):
-    from opengl_people import bodyshape
+    from openglcontext_people import bodyshape
 
     macros = Macros(gender=1.0, muscle=bodyshape.muscle_from_slider(1.0))
     with_details = shaper.shape(macros)
@@ -155,7 +155,7 @@ def test_the_muscle_slider_also_drives_the_limb_and_back_muscle_targets(shaper, 
 
 
 def test_the_muscle_details_leave_the_default_body_as_it_was(shaper, monkeypatch):
-    from opengl_people import bodyshape
+    from openglcontext_people import bodyshape
 
     default = shaper.shape(Macros())
     monkeypatch.setattr(bodyshape, 'MUSCLE_DETAIL_GAIN', 0.0)

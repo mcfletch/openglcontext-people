@@ -18,8 +18,8 @@ from scipy.spatial import cKDTree
 FIT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'image_fit_scan')
 if FIT not in sys.path: sys.path.insert(0, FIT)
 from lib import make, rotvec_quat                      # noqa: E402  (the experiment harness, on the path above)
-from opengl_people.bodyshape import Macros               # noqa: E402
-from opengl_people.rigging import Pose                   # noqa: E402
+from openglcontext_people.bodyshape import Macros               # noqa: E402
+from openglcontext_people.rigging import Pose                   # noqa: E402
 
 LIMBS = ['leftUpperArm', 'rightUpperArm', 'leftLowerArm', 'rightLowerArm', 'leftUpperLeg', 'rightUpperLeg', 'leftLowerLeg', 'rightLowerLeg']
 DETAILS = ['torso-scale-horiz-decr-incr', 'measure-shoulder-dist-decr-incr', 'hip-scale-horiz-decr-incr', 'measure-upperarm-length-decr-incr',

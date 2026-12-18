@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from opengl_people.bodyshape import Macros
-from opengl_people.hair import (
+from openglcontext_people.bodyshape import Macros
+from openglcontext_people.hair import (
     COLOURS,
     STYLES,
     Head,
@@ -14,7 +14,7 @@ from opengl_people.hair import (
     ribbon,
     rope,
 )
-from opengl_people.wardrobe import RECIPES, catalogue
+from openglcontext_people.wardrobe import RECIPES, catalogue
 
 DRESS = {'outfit': 'none', 'top': 'none', 'bottom': 'none', 'shoes': 'none', 'over': 'none', 'hat': 'none'}
 

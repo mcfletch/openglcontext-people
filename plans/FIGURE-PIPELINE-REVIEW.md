@@ -227,7 +227,7 @@ lower called junk. This pipeline's body is 12 000 triangles and its head 4 000.
   `lods.py`, `figure_check.py`.
 - Output: `rigged.glb`, `rigged_lod1.glb`, `rigged_lod2.glb`, `rig.json`, `check.json`.
 - What it does: it lifts the body landmarks onto the mesh, fits the donor skeleton of
-  `opengl_people.rigging`, unposes the mesh to the donor's A pose, computes skin weights from
+  `openglcontext_people.rigging`, unposes the mesh to the donor's A pose, computes skin weights from
   distance to bone segments, replaces the generated hands with the donor's hands, keeps the fitted
   MakeHuman body underneath, writes levels of detail, and checks the result: stretch,
   inversion, exposure of the body under the clothes, bone offset, patchiness, skin on garment.
@@ -297,7 +297,7 @@ solved by construction, and keep the photograph for what it is good at.
 
 Option A (recommended): a head with fixed topology and UVs, fitted to the portrait.
 
-- Use a parametric head whose licence is clear. MakeHuman is already in `opengl_people`
+- Use a parametric head whose licence is clear. MakeHuman is already in `openglcontext_people`
   (bodies, garments, the VRM skeleton); its heads have real ears, nostrils, eyelids and a mouth
   interior at 10 000 or more triangles, and shape sliders; its asset licences are per file (the
   memory notes record that pack pages mislabel some files). The flux-server's rigged path uses
@@ -316,7 +316,7 @@ Option A (recommended): a head with fixed topology and UVs, fitted to the portra
 - Hair: a shell or cards from the parametric library tinted to the photograph, or the TripoSG hair
   surface kept as a smoothed shell with the head picture's colour. Both are looser than the
   photograph, and cheaper than what we have now.
-- Cost: an integration of a head asset set into `opengl_people`, a landmark-fit step, and
+- Cost: an integration of a head asset set into `openglcontext_people`, a landmark-fit step, and
   an evaluation of the likeness it reaches. The faces will be a good generic face fitted to the
   person, not a reconstruction of the person's features; for a game character that is
   normally the right trade, and I do not know if it meets your bar for likeness.
@@ -343,7 +343,7 @@ replacement for A or B; it is a condition for either.
 My recommendation is A with C's discipline, and the head budget raised in the existing pipeline as a
 quick comparison so there is a measured before and after.
 
-Evidence for option A's geometry: the MakeHuman base body that `opengl_people.bodyshape.Shaper` produces
+Evidence for option A's geometry: the MakeHuman base body that `openglcontext_people.bodyshape.Shaper` produces
 with default sliders (14 517 vertices and 26 756 triangles for the whole body), lit by the engine with a flat skin
 colour and no texture, has an ear with a rim, a nose with nostrils, eyelids and lips, and a smooth lit surface. It
 is the topology the generated head lacks. It carries no likeness: the face is the mean face. Fitting it to a portrait
@@ -427,8 +427,8 @@ painted a skull from 75 degrees where the picture's head is larger than the skul
 
 ## 8. State of the tree
 
-- Last commit on `opengl_people`: `4e97353` (a plan note). Code last changed in `bf7387a`.
-- `opengl_people` passes preflight (lint, oglc-check, typecheck, tests) on that code. It is not
+- Last commit on `openglcontext_people`: `4e97353` (a plan note). Code last changed in `bf7387a`.
+- `openglcontext_people` passes preflight (lint, oglc-check, typecheck, tests) on that code. It is not
   tagged because `experiments/image_fit_scan/face_landmarks.json` carries an uncommitted
   one-line change from 14 November that I could not attribute.
 - All 18 figures were rebuilt at a 25 000 triangle body and a 10 000 triangle head (the defaults now: `triposg_figure.py`, `run_corpus.py`, `graft_head.py`), with the same correction rounds as before (six on the redhead) and the collar option on the redhead only. The 12 000 / 4 000 builds are kept in the scratch directory `backup_12k_4k`. All pass the rig checks except the northman, whose `skin_on_garment` is 4.4 per cent.

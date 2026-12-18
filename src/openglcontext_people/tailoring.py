@@ -179,7 +179,7 @@ def bind_blended(
     bound = [(shares, *bind_points(garment, neutral, points, place)) for shares, place in holds]
     anchors = np.concatenate([a for _, a, _, _ in bound], axis=1)
     weights = np.concatenate([s[:, None] * w for s, _, w, _ in bound], axis=1)
-    offsets = sum(s[:, None] * o for s, _, _, o in bound)
+    offsets = np.sum([s[:, None] * o for s, _, _, o in bound], axis=0)
     return anchors, weights, offsets
 
 

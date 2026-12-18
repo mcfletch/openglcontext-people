@@ -1,6 +1,6 @@
 """Project the clothes-only FLUX sheet onto the reduced mesh and blend it over the texture baked from the scan."""
 import argparse, os, sys, types, numpy as np
-sys.path.insert(0, '/workspaces/OpenGL-dev/opengl_people/experiments/image_fit_scan')
+sys.path.insert(0, '/workspaces/OpenGL-dev/openglcontext-people/experiments/image_fit_scan')
 from PIL import Image
 from scipy import ndimage as ndi
 import views as V, bake_photo as B
